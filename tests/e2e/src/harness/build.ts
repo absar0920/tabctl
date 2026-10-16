@@ -2,13 +2,15 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { CLI_BIN, DAEMON_BIN, EXTENSION_DIR, REPO_ROOT } from './paths.js';
+import { CLI_BIN, DAEMON_BIN, EXTENSION_DIR, FIREFOX_EXTENSION_DIR, REPO_ROOT } from './paths.js';
 
 const ARTIFACTS = [
   CLI_BIN,
   DAEMON_BIN,
   join(EXTENSION_DIR, 'background.js'),
   join(EXTENSION_DIR, 'page-agent.js'),
+  join(FIREFOX_EXTENSION_DIR, 'background.js'),
+  join(FIREFOX_EXTENSION_DIR, 'manifest.json'),
 ];
 const SOURCES = ['di', 'protocol', 'client', 'daemon', 'cli', 'extension'].flatMap((p) => [
   join(REPO_ROOT, 'packages', p, 'src'),

@@ -503,7 +503,9 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
 * E2E (vitest, `tests/e2e`): launches Chrome for Testing at `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`
   (env `TABCTL_CHROME` override) with `--headless=new --load-extension`, fixture server serving
   `tests/e2e/fixtures/*.html`, real daemon on a random port, real CLI binary. Cover every command
-  family. Firefox E2E is best effort (`web-ext` + Firefox if available).
+  family. `firefox.e2e.test.ts` runs the main families against real headless Firefox launched with
+  `tabctl launch --browser firefox --headless` (Firefox from `TABCTL_FIREFOX`, the `pnpm setup:firefox` cache
+  dir or PATH; the file is skipped with a message when none is found).
   Harness (`tests/e2e/src/harness/`, wired by `src/global-setup.ts`): rebuilds the packages when a
   source is newer than `packages/cli/dist/tabctl.mjs`, `packages/daemon/dist/tabctld.js` or the
   extension build (`TABCTL_E2E_BUILD=auto|always|never`); serves `tests/e2e/fixtures` plus dynamic routes

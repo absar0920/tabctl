@@ -90,3 +90,42 @@ export async function launchChrome(
   const log = await readFile(logFile, 'utf8').catch(() => '');
   throw new Error(`extension of Chrome (${options.label}) did not connect:\n${log.slice(-3000)}`);
 }
+
+export interface LaunchedFirefox {
+  pid: number;
+  instance: InstanceInfo;
+  profile: string;
+  extension: string;
+  executable: string;
+  headless: boolean;
+  log: string;
+}
+
+/**
+ * Launches headless Firefox through the real `tabctl launch --browser firefox` (web-ext, a profile
+ * under `dir`, a bootstrap copy of `dist/firefox` pointing at the test daemon) and adopts its process
+ * group for teardown. The Firefox binary is handed over as `TABCTL_FIREFOX`, as a user would.
+ */
+export async function launchFirefox(
+  processes: ProcessManager,
+  cli: Cli,
+  options: { dir: string; label: string; firefox: string; timeoutMs?: number },
+): Promise<LaunchedFirefox> {
+  const launched = await cli.ok<LaunchedFirefox>(
+    [
+      'launch',
+      '--browser',
+      'firefox',
+      '--headless',
+      '--label',
+      options.label,
+      '--profile',
+      join(options.dir, 'profile'),
+      '--timeout',
+      String(options.timeoutMs ?? 60_000),
+    ],
+    { env: { TABCTL_FIREFOX: options.firefox } },
+  );
+  processes.adopt(launched.pid);
+  return launched;
+}
