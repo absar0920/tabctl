@@ -11,7 +11,8 @@
       "@tabctl/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./bin": "./dist/tabctld.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,7 +20,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b && node build.mjs"
   },
   "dependencies": {
     "@tabctl/di": "workspace:*",
@@ -27,9 +28,10 @@
     "ws": "^8.22.0"
   },
   "devDependencies": {
-    "@types/ws": "^8.18.2"
+    "@types/ws": "^8.18.2",
+    "@tabctl/client": "workspace:*"
   },
   "bin": {
-    "tabctld": "./dist/bin.js"
+    "tabctld": "./dist/tabctld.js"
   }
 }

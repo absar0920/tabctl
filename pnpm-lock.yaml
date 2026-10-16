@@ -44,9 +44,6 @@ importers:
 
   packages/client:
     dependencies:
-      '@tabctl/di':
-        specifier: workspace:*
-        version: link:../di
       '@tabctl/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -70,6 +67,9 @@ importers:
         specifier: ^8.22.0
         version: 8.22.0
     devDependencies:
+      '@tabctl/client':
+        specifier: workspace:*
+        version: link:../client
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2

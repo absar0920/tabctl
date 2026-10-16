@@ -1,0 +1,34 @@
+import { token } from '@tabctl/di';
+import type { Authenticator } from './auth.js';
+import type { ConfigStore } from './config-store.js';
+import type { EventBus } from './events.js';
+import type { HandlerModule, HandlerTable } from './handlers/types.js';
+import type { ConnectionHub } from './hub.js';
+import type { InstanceRegistry } from './instances.js';
+import type { Logger } from './logger.js';
+import type { ResolvedOptions } from './options.js';
+import type { PidLock } from './pid-lock.js';
+import type { Router } from './router.js';
+import type { RuntimeInfo, ShutdownController } from './runtime.js';
+import type { ScriptLibrary } from './scripts.js';
+import type { Transport } from './ws-server.js';
+
+/** DI tokens of the daemon; wired in container.ts. */
+export const OPTIONS = token<ResolvedOptions>('DaemonOptions');
+export const LOGGER = token<Logger>('Logger');
+export const CONFIG_STORE = token<ConfigStore>('ConfigStore');
+export const AUTH_TOKEN = token<string>('AuthToken');
+export const AUTHENTICATOR = token<Authenticator>('Authenticator');
+export const PID_LOCK = token<PidLock>('PidLock');
+export const RUNTIME = token<RuntimeInfo>('RuntimeInfo');
+export const SHUTDOWN = token<ShutdownController>('ShutdownController');
+export const INSTANCES = token<InstanceRegistry>('InstanceRegistry');
+export const EVENT_BUS = token<EventBus>('EventBus');
+export const SCRIPT_LIBRARY = token<ScriptLibrary>('ScriptLibrary');
+export const DAEMON_HANDLERS = token<HandlerModule>('DaemonHandlers');
+export const SCRIPT_HANDLERS = token<HandlerModule>('ScriptHandlers');
+export const META_HANDLERS = token<HandlerModule>('MetaHandlers');
+export const HANDLER_TABLE = token<HandlerTable>('HandlerTable');
+export const ROUTER = token<Router>('Router');
+export const HUB = token<ConnectionHub>('ConnectionHub');
+export const TRANSPORT = token<Transport>('Transport');

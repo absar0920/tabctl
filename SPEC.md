@@ -107,6 +107,54 @@ Transport details: daemon listens on `127.0.0.1:47321` by default (`--host`, `--
 Requests have default timeout 30 s (`timeoutMs` override; `--timeout` in CLI). Daemon guarantees
 exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect → `E_BROWSER_DISCONNECTED`).
 
+### Connection lifecycle and routing (implemented in `packages/daemon`)
+
+* **Handshake.** The first frame must be `hello` within 5 s, with a `role` matching the path. On
+  failure the daemon sends `{t:'res', id:'hello', ok:false, error}` and closes with code `4400`
+  (bad request / protocol version), `4401` (unauthorized) or `4408` (no hello in time). An extension
+  whose `instanceId` is already connected replaces the old connection, which is closed with `4409`
+  (its pending requests fail with `E_BROWSER_DISCONNECTED`). Daemon shutdown closes with `1001`.
+  `hello.instance` is validated: `instanceId` and `browser{name, engine}` are required, `label`
+  defaults to the browser name, `capabilities` to `[]`.
+* **Upgrade rejections** (unknown path → HTTP 404, refused `Origin` → HTTP 403) carry a JSON body
+  `{ok:false, error}`. `GET /` answers `{name:'tabctld', version}` (identity probe, no secrets).
+* **Requests.** The daemon validates `params` against the registry (no coercion) and forwards the
+  validated params *with defaults applied* under a fresh daemon-side id (base-36 counter), plus
+  `timeoutMs` = the request budget. Unknown methods → `E_UNKNOWN_METHOD` with a "did you mean"
+  hint (tool names like `tab_open` are recognised). Commands whose registry entry has `requires` fail
+  with `E_UNSUPPORTED` before forwarding when the instance lacks the capability.
+* **Timeouts.** An explicit `timeoutMs` wins. Otherwise the budget is
+  `max(default 30 s, params.timeoutMs|params.ms + 1 s)` so a command's own wait fails with its own error.
+* **Responses.** Extensions should encode responses with `t` then `id` first (`encodeFrame(okResponse(…))`
+  does): responses ≥ 16 KiB starting with `{"t":"res","id":"` are forwarded to the client without being
+  parsed (only the id is rewritten). Late or duplicate answers are dropped.
+* **Selection** (`--browser`, `browser.use`): exact instanceId, then label, then browser name, then
+  profile, then an instanceId prefix of ≥ 4 chars (all case-insensitive); the first tier with matches
+  wins; several matches → `E_AMBIGUOUS_BROWSER` with `data.candidates`. `browser.use` persists the
+  selector string as `defaultInstance` in `config.json`; a pinned default that is not connected fails
+  with `E_NO_BROWSER` (no silent fallback).
+* **Events.** `events.subscribe` answers `{subscribed, instanceId?}` and stays active for the lifetime
+  of the connection (subscriptions accumulate; a `target` limits it to one instance). Events are
+  serialized once per fan-out; subscribers with > 8 MiB unsent data miss events.
+* **Batch.** Steps run sequentially through the same validation/routing, all against the batch's
+  `target`, sharing the batch's time budget. `batch`, `events.subscribe` and `daemon.stop` are not
+  allowed as steps (`E_BAD_REQUEST`). Result: `completed` = steps executed, `failed` = failed steps.
+* **Keepalive.** The daemon sends WebSocket pings every 20 s (`pingIntervalMs`) and terminates
+  connections with no traffic or pong for a whole interval. It answers app-level `ping` with `pong`.
+* **Files** (config dir: `$TABCTL_CONFIG_DIR` > `$XDG_CONFIG_HOME/tabctl` > `~/.config/tabctl`, mode 0700):
+  `token` (0600), `config.json` (`host`, `port`, `logLevel`, `requireExtensionToken`, `defaultInstance`),
+  `daemon.pid` (JSON `{pid, host, port, version, startedAt}`; the lock: one daemon per config dir,
+  stale files are taken over), `daemon.log` (JSON lines `{ts, level, msg, …}`, rotated to `.1` at
+  10 MiB on start), `scripts/<name>.js` (first line `// @description …` holds the description).
+* **Binary.** `tabctld [--host] [--port] [--config-dir] [--log-level debug|info|warn|error|silent]
+  [--foreground] [--require-extension-token]`; bundled to `packages/daemon/dist/tabctld.js`, exported
+  as `@tabctl/daemon/bin`. Programmatic: `createDaemon(options)` from `@tabctl/daemon`. SIGINT/SIGTERM
+  stop it gracefully (pending requests fail with `E_BROWSER_DISCONNECTED`, pid file removed).
+* **Client discovery** (`@tabctl/client`): URL = option > `TABCTL_URL` > `TABCTL_HOST`/`TABCTL_PORT` >
+  `daemon.pid` of a live daemon > `config.json` host/port > `127.0.0.1:47321`; token = option >
+  `TABCTL_TOKEN` > token file. `connectOrStart()` spawns `process.execPath <tabctld> --host --port
+  --config-dir` detached (loopback only) and polls until ready (≤ 3 s).
+
 ## 3. Security
 
 * Daemon binds loopback by default. Token file `~/.config/tabctl/token` (0600, 32 random bytes hex,
