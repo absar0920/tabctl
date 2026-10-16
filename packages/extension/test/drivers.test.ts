@@ -6,6 +6,7 @@ import { ScriptingDriver } from '../src/background/drivers/scripting.js';
 import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
 import { OptionDriverSelector } from '../src/background/drivers/selector.js';
 import { VirtualGroupProvider } from '../src/background/groups/virtual.js';
+import type { PageAgent } from '../src/background/page/agent.js';
 import { FakeBrowser } from './fakes/fake-browser.js';
 import { chromeEnv, settingsFor, silentLogger } from './fakes/helpers.js';
 
@@ -124,7 +125,12 @@ describe('CdpDriver', () => {
     browser.cdpHandler = (method, params) => {
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'F' } } };
       if (method === 'Page.createIsolatedWorld') return { executionContextId: 9 };
+      if (method === 'Runtime.releaseObjectGroup') return {};
+      if (method === 'Runtime.callFunctionOn') {
+        return { result: { type: 'object', value: { json: '{"a":[1,"<div#x>"]}', type: 'object' } } };
+      }
       const expression = (params as { expression: string }).expression;
+      if (expression === 'obj') return { result: { type: 'object', objectId: 'o1' } };
       if (expression.includes('throw')) {
         return {
           result: { type: 'object' },
@@ -136,8 +142,23 @@ describe('CdpDriver', () => {
       }
       return { result: { type: 'number', value: 42 } };
     };
-    expect(await driver.evaluate(tabId, { expression: '6*7', world: 'main', awaitPromise: true })).toBe(42);
-    expect(browser.sentCommands.at(-1)?.params).toMatchObject({ returnByValue: true, awaitPromise: true });
+    expect(await driver.evaluate(tabId, { expression: '6*7', world: 'main', awaitPromise: true })).toEqual({
+      value: 42,
+      type: 'number',
+    });
+    expect(browser.sentCommands.at(-1)?.params).toMatchObject({ returnByValue: false, awaitPromise: true });
+    // Objects are serialized in the page (JSON-safe), then the object group is released.
+    expect(await driver.evaluate(tabId, { expression: 'obj', world: 'main', awaitPromise: true })).toEqual({
+      value: { a: [1, '<div#x>'] },
+      type: 'object',
+    });
+    const methods = browser.sentCommands.map((c) => c.method);
+    expect(methods.slice(-3)).toEqual([
+      'Runtime.evaluate',
+      'Runtime.callFunctionOn',
+      'Runtime.releaseObjectGroup',
+    ]);
+    expect(browser.sentCommands.at(-2)?.params).toMatchObject({ objectId: 'o1', returnByValue: true });
     await driver.evaluate(tabId, {
       expression: 'args[0]',
       world: 'isolated',
@@ -153,6 +174,7 @@ describe('CdpDriver', () => {
     ).rejects.toMatchObject({
       code: 'E_SCRIPT_ERROR',
       message: 'Error: bad',
+      data: { stack: 'Error: bad\n    at x' },
     });
     await sessions.dispose();
   });
@@ -215,11 +237,17 @@ describe('CdpDriver', () => {
   });
 });
 
+const unusedAgent: PageAgent = {
+  call: async () => {
+    throw new Error('page agent not expected');
+  },
+};
+
 describe('ScriptingDriver', () => {
   it('runs page functions and unwraps their outcome', async () => {
     const { browser, tabId } = await setup();
     const scripts = new ScriptingPageScripts(browser.api);
-    const driver = new ScriptingDriver(browser.api, scripts);
+    const driver = new ScriptingDriver(browser.api, scripts, unusedAgent);
     const calls: { name: string; args: unknown[] }[] = [];
     browser.scriptHandler = (func, args) => {
       calls.push({ name: func.name, args });
@@ -243,7 +271,7 @@ describe('ScriptingDriver', () => {
 
   it('activates the tab before captureVisibleTab and refuses full-page captures', async () => {
     const { browser, tabId } = await setup();
-    const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api));
+    const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api), unusedAgent);
     expect(await driver.screenshot(tabId, { format: 'png' })).toEqual({ data: 'AAAA', format: 'png' });
     expect(browser.tabs.get(tabId)?.active).toBe(true);
     await expect(driver.screenshot(tabId, { format: 'png', fullPage: true })).rejects.toMatchObject({

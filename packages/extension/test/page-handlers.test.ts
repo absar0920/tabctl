@@ -1,0 +1,514 @@
+import type { RequestFrame, ResponseFrame } from '@tabctl/protocol';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Cookie, DnrRule, DownloadItem } from '../src/background/browser/api.js';
+import type { SocketLike } from '../src/background/connection/connection.js';
+import { createBackgroundContainer, startBackground } from '../src/background/container.js';
+import type { PageAgent } from '../src/background/page/agent.js';
+import { TOKENS } from '../src/background/tokens.js';
+import type { AgentOp, ProbeResult } from '../src/page/protocol.js';
+import { FakeBrowser, FakeEvent } from './fakes/fake-browser.js';
+import { chromeEnv, silentLogger } from './fakes/helpers.js';
+
+const idleSocket = (): SocketLike => ({
+  readyState: 0,
+  send() {},
+  close() {},
+  onopen: null,
+  onmessage: null,
+  onclose: null,
+  onerror: null,
+});
+
+/** Page agent double: answers ops from a table and records every call. */
+class FakeAgent implements PageAgent {
+  readonly calls: { op: string; args: unknown }[] = [];
+  answers: Partial<Record<AgentOp, (args: never) => unknown>> = {};
+
+  async call(_tabId: number, op: AgentOp, args: unknown): Promise<never> {
+    this.calls.push({ op, args });
+    const answer = this.answers[op];
+    if (!answer) throw new Error(`unexpected agent op ${op}`);
+    return (await answer(args as never)) as never;
+  }
+
+  ops(): string[] {
+    return this.calls.map((c) => c.op);
+  }
+}
+
+const probe = (over: Partial<ProbeResult> = {}): ProbeResult => ({
+  ref: 'e7',
+  targetRef: 'e7',
+  count: 1,
+  tag: 'button',
+  visible: true,
+  enabled: true,
+  editable: false,
+  draggable: false,
+  rect: { x: 10, y: 20, width: 100, height: 40 },
+  point: { x: 60, y: 40 },
+  scroll: { x: 0, y: 500 },
+  ...over,
+});
+
+const ALL_CAPS: Parameters<typeof chromeEnv>[0] = [
+  'debugger',
+  'tabGroups',
+  'scripting',
+  'webNavigation',
+  'cookies',
+  'downloads',
+  'declarativeNetRequest',
+  'pageCapture',
+];
+
+async function boot(caps = ALL_CAPS) {
+  const browser = new FakeBrowser();
+  browser.createWindow();
+  const container = createBackgroundContainer({
+    api: browser.api,
+    environment: chromeEnv(caps),
+    logger: silentLogger,
+    socketFactory: idleSocket,
+  });
+  const agent = new FakeAgent();
+  container.override(TOKENS.pageAgent, { useValue: agent });
+  await startBackground(container);
+  const dispatcher = container.resolve(TOKENS.dispatcher);
+  let n = 0;
+  const call = (
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs = 3000,
+  ): Promise<ResponseFrame> => {
+    const req: RequestFrame = { t: 'req', id: `r${++n}`, method, params, timeoutMs };
+    return dispatcher.handle(req);
+  };
+  const ok = async <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => {
+    const res = await call(method, params);
+    if (!res.ok) throw new Error(`${method}: ${res.error.code} ${res.error.message}`);
+    return res.result as T;
+  };
+  const tab = await ok<{ id: number }>('tab.open', { url: 'https://a.test/' });
+  browser.cdpHandler = () => ({});
+  return { browser, container, agent, call, ok, tabId: tab.id };
+}
+
+const sent = (browser: FakeBrowser, method: string) =>
+  browser.sentCommands.filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
+
+describe('element handlers', () => {
+  let h: Awaited<ReturnType<typeof boot>>;
+  beforeEach(async () => {
+    h = await boot();
+  });
+
+  it('el.click waits for a stable element and clicks it with trusted CDP input', async () => {
+    h.agent.answers.probe = () => probe();
+    const result = await h.ok('el.click', { locator: 'e7', clickCount: 2, modifiers: ['Shift'] });
+    expect(result).toEqual({ ok: true, locator: 'e7', ref: 'e7', driver: 'cdp' });
+    // Two probes: stability needs the same rect twice.
+    expect(h.agent.ops()).toEqual(['probe', 'probe']);
+    expect(h.agent.calls[0]?.args).toMatchObject({
+      locator: { kind: 'ref', ref: 'e7' },
+      scroll: true,
+      hitTest: true,
+    });
+    const pressed = sent(h.browser, 'Input.dispatchMouseEvent').filter((p) => p.type === 'mousePressed');
+    expect(pressed).toEqual([
+      expect.objectContaining({ x: 60, y: 40, button: 'left', clickCount: 1, modifiers: 8 }),
+      expect.objectContaining({ clickCount: 2 }),
+    ]);
+  });
+
+  it('el.click falls back to synthetic events when the debugger is disabled', async () => {
+    await h.container.resolve(TOKENS.settings).update({ debugger: 'never' });
+    h.agent.answers.probe = () => probe();
+    h.agent.answers.click = () => ({ tag: 'button' });
+    const result = await h.ok('el.click', { locator: 'css=#go', button: 'right' });
+    expect(result.driver).toBe('scripting');
+    expect(h.agent.calls.at(-1)).toEqual({
+      op: 'click',
+      args: { ref: 'e7', button: 'right', clickCount: 1, modifiers: 0 },
+    });
+  });
+
+  it('reports covered and missing elements once the auto-wait expires', async () => {
+    h.agent.answers.probe = () => probe({ covered: 'div#overlay' });
+    let res = await h.call('el.click', { locator: '#go', timeoutMs: 120 });
+    expect(res.ok ? undefined : res.error).toMatchObject({
+      code: 'E_ELEMENT_NOT_INTERACTABLE',
+      message: expect.stringMatching(/covered by div#overlay/),
+      hint: expect.stringMatching(/overlay/),
+    });
+    h.agent.answers.probe = () => null;
+    res = await h.call('el.click', { locator: '#gone', timeoutMs: 60 });
+    expect(res.ok ? undefined : res.error.code).toBe('E_ELEMENT_NOT_FOUND');
+    // --force skips the checks.
+    h.agent.answers.probe = () => probe({ covered: 'div#overlay', visible: false });
+    expect((await h.ok('el.click', { locator: '#go', force: true })).ok).toBe(true);
+  });
+
+  it('el.fill types trusted text and falls back to setting the value when the field rejects it', async () => {
+    h.agent.answers.probe = () => probe({ tag: 'input', editable: true });
+    h.agent.answers.selectAll = () => true;
+    h.agent.answers.value = () => 'hello';
+    expect((await h.ok('el.fill', { locator: 'e7', value: 'hello' })).driver).toBe('cdp');
+    expect(sent(h.browser, 'Input.insertText').at(-1)).toEqual({ text: 'hello' });
+
+    h.agent.answers.value = () => '2024-01-01';
+    h.agent.answers.fill = () => null;
+    expect((await h.ok('el.fill', { locator: 'e7', value: '01/02/2024' })).driver).toBe('scripting');
+    expect(h.agent.calls.at(-1)).toEqual({ op: 'fill', args: { ref: 'e7', value: '01/02/2024' } });
+
+    h.agent.answers.probe = () => probe({ editable: false });
+    const res = await h.call('el.fill', { locator: 'e7', value: 'x', timeoutMs: 50 });
+    expect(res.ok ? undefined : res.error.message).toMatch(/not editable/);
+  });
+
+  it('el.check clicks only when needed and verifies the state', async () => {
+    let checked = false;
+    h.agent.answers.probe = () => probe({ ref: 'e2', targetRef: 'e1', retargeted: true });
+    h.agent.answers.checkState = () => ({ checked });
+    h.browser.cdpHandler = (method, params) => {
+      if (method === 'Input.dispatchMouseEvent' && (params as { type: string }).type === 'mouseReleased')
+        checked = true;
+      return {};
+    };
+    expect(await h.ok('el.check', { locator: '#agree' })).toMatchObject({ changed: true, ref: 'e1' });
+    expect(await h.ok('el.check', { locator: '#agree' })).toMatchObject({ changed: false });
+    const res = await h.call('el.uncheck', { locator: '#agree' });
+    expect(res.ok ? undefined : res.error.code).toBe('E_ELEMENT_NOT_INTERACTABLE');
+    expect(h.agent.calls.find((c) => c.op === 'probe')?.args).toMatchObject({ retargetLabel: true });
+  });
+
+  it('el.type focuses, optionally clears, then types key by key', async () => {
+    h.agent.answers.probe = () => probe({ editable: true });
+    h.agent.answers.focus = () => null;
+    h.agent.answers.fill = () => null;
+    await h.ok('el.type', { locator: 'e7', text: 'a\n', clear: true });
+    expect(h.agent.ops().slice(-2)).toEqual(['focus', 'fill']);
+    const keys = sent(h.browser, 'Input.dispatchKeyEvent').map((p) => `${p.type}:${p.key}`);
+    expect(keys).toEqual(['keyDown:a', 'keyUp:a', 'keyDown:Enter', 'keyUp:Enter']);
+  });
+
+  it('el.upload hands the element to CDP through a marker attribute', async () => {
+    h.agent.answers.probe = () => probe({ tag: 'input', visible: false });
+    h.agent.answers.mark = () => null;
+    h.agent.answers.unmark = () => null;
+    h.browser.cdpHandler = (method) =>
+      method === 'Runtime.evaluate' ? { result: { type: 'object', objectId: 'obj-1' } } : {};
+    expect(await h.ok('el.upload', { locator: '#file', files: ['/tmp/a.txt'] })).toMatchObject({
+      files: 1,
+      driver: 'cdp',
+    });
+    expect(sent(h.browser, 'DOM.setFileInputFiles')).toEqual([{ files: ['/tmp/a.txt'], objectId: 'obj-1' }]);
+    const mark = h.agent.calls.find((c) => c.op === 'mark')?.args as { nonce: string };
+    expect(String(sent(h.browser, 'Runtime.evaluate')[0]?.expression)).toContain(JSON.stringify(mark.nonce));
+    expect(h.agent.ops().at(-1)).toBe('unmark');
+  });
+
+  it('el.drag uses HTML5 events for draggable sources and trusted mouse moves otherwise', async () => {
+    h.agent.answers.probe = () => probe({ draggable: true });
+    h.agent.answers.dragHtml5 = () => null;
+    expect((await h.ok('el.drag', { from: 'e1', to: 'e2' })).driver).toBe('scripting');
+    h.agent.answers.probe = () => probe();
+    expect((await h.ok('el.drag', { from: 'e1', to: 'e2' })).driver).toBe('cdp');
+    const types = sent(h.browser, 'Input.dispatchMouseEvent').map((p) => p.type);
+    expect(types[0]).toBe('mouseMoved');
+    expect(types).toContain('mousePressed');
+    expect(types.at(-1)).toBe('mouseReleased');
+  });
+});
+
+describe('page, wait, js, capture and devtools handlers', () => {
+  let h: Awaited<ReturnType<typeof boot>>;
+  beforeEach(async () => {
+    h = await boot();
+  });
+
+  it('page.map parses the within locator and forwards options', async () => {
+    h.agent.answers.map = () => ({ count: 0 });
+    await h.ok('page.map', { within: 'role=main', viewportOnly: true });
+    expect(h.agent.calls[0]?.args).toEqual({
+      all: false,
+      viewportOnly: true,
+      max: 500,
+      format: 'text',
+      within: { kind: 'role', role: 'main', exact: false, attrs: {} },
+    });
+    const res = await h.call('page.text', { locator: 'role=[bad' });
+    expect(res.ok ? undefined : res.error.code).toBe('E_INVALID_PARAMS');
+  });
+
+  it('page.accessibility compacts the CDP tree', async () => {
+    h.browser.cdpHandler = (method) =>
+      method === 'Accessibility.getFullAXTree'
+        ? { nodes: [{ nodeId: '1', role: { value: 'RootWebArea' }, name: { value: 'Doc' }, childIds: [] }] }
+        : {};
+    expect(await h.ok('page.accessibility')).toEqual({ text: '- RootWebArea "Doc"' });
+    expect(await h.ok('page.accessibility', { format: 'json' })).toEqual({
+      tree: { role: 'RootWebArea', name: 'Doc', states: [], children: [] },
+    });
+  });
+
+  it('wait.selector polls until the state is met, and fails fast for vanished refs', async () => {
+    let polls = 0;
+    h.agent.answers.waitState = () => ({ met: ++polls >= 3, refMissing: false });
+    const result = await h.ok<{ waitedMs: number }>('wait.selector', { locator: '#x' });
+    expect(polls).toBe(3);
+    expect(result.waitedMs).toBeGreaterThan(0);
+    h.agent.answers.waitState = () => ({ met: false, refMissing: true });
+    const res = await h.call('wait.selector', { locator: 'e9' });
+    expect(res.ok ? undefined : res.error.code).toBe('E_REF_NOT_FOUND');
+    h.agent.answers.hasText = () => false;
+    const timeout = await h.call('wait.text', { text: 'never', timeoutMs: 80 });
+    expect(timeout.ok ? undefined : timeout.error.code).toBe('E_TIMEOUT');
+  });
+
+  it('js.run wraps the body in an async function with args', async () => {
+    h.browser.cdpHandler = (method) =>
+      method === 'Runtime.evaluate' ? { result: { type: 'number', value: 3 } } : {};
+    expect(await h.ok('js.run', { code: 'return args[0] + 1', args: [2] })).toEqual({
+      value: 3,
+      type: 'number',
+      driver: 'cdp',
+    });
+    expect(sent(h.browser, 'Runtime.evaluate').at(-1)?.expression).toBe(
+      '(async (args) => {\nreturn args[0] + 1\n})([2])',
+    );
+  });
+
+  it('js.inject registers a CDP init script and js.uninject removes it', async () => {
+    h.browser.cdpHandler = (method) =>
+      method === 'Page.addScriptToEvaluateOnNewDocument'
+        ? { identifier: '42' }
+        : { result: { type: 'undefined' } };
+    expect(await h.ok('js.inject', { code: 'window.x = 1' })).toEqual({ id: 'inj-1', driver: 'cdp' });
+    expect(sent(h.browser, 'Page.enable')).toHaveLength(1);
+    expect(await h.ok('js.uninject', { id: 'inj-9' })).toEqual({ removed: 0 });
+    expect(await h.ok('js.uninject')).toEqual({ removed: 1 });
+    expect(sent(h.browser, 'Page.removeScriptToEvaluateOnNewDocument')).toEqual([{ identifier: '42' }]);
+    expect(sent(h.browser, 'Page.disable')).toHaveLength(1);
+  });
+
+  it('capture.screenshot clips an element in document coordinates', async () => {
+    h.agent.answers.probe = () => probe();
+    const png = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 100, 0, 0, 0, 40,
+    ]);
+    h.browser.cdpHandler = (method) =>
+      method === 'Page.captureScreenshot' ? { data: png.toString('base64') } : {};
+    const shot = await h.ok('capture.screenshot', { locator: 'e7', format: 'jpeg', quality: 80 });
+    expect(shot).toMatchObject({ format: 'jpeg', width: 100, height: 40, driver: 'cdp' });
+    expect(sent(h.browser, 'Page.captureScreenshot')[0]).toMatchObject({
+      format: 'jpeg',
+      quality: 80,
+      clip: { x: 10, y: 520, width: 100, height: 40, scale: 1 },
+    });
+  });
+
+  it('capture.pdf prints with the paper size in inches', async () => {
+    h.browser.cdpHandler = (method) => (method === 'Page.printToPDF' ? { data: 'JVBERi0x' } : {});
+    expect(await h.ok('capture.pdf', { paperFormat: 'Letter', landscape: true })).toEqual({
+      data: 'JVBERi0x',
+      bytes: 6,
+    });
+    expect(sent(h.browser, 'Page.printToPDF')[0]).toMatchObject({
+      paperWidth: 8.5,
+      paperHeight: 11,
+      landscape: true,
+    });
+  });
+
+  it('console capture records CDP console events', async () => {
+    expect(await h.ok('console.start')).toEqual({ capturing: true, driver: 'cdp' });
+    expect(sent(h.browser, 'Runtime.enable')).toHaveLength(1);
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Runtime.consoleAPICalled', {
+      type: 'error',
+      args: [{ type: 'string', value: 'bad thing' }],
+      timestamp: 1,
+    });
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Runtime.consoleAPICalled', {
+      type: 'log',
+      args: [{ type: 'string', value: 'fine' }],
+      timestamp: 2,
+    });
+    const read = await h.ok<{ messages: { text: string }[] }>('console.read', { level: 'error' });
+    expect(read.messages.map((m) => m.text)).toEqual(['bad thing']);
+    expect(await h.ok('console.stop')).toEqual({ capturing: false });
+    expect(sent(h.browser, 'Runtime.disable')).toHaveLength(1);
+  });
+
+  it('network recording and HAR export use the CDP Network domain', async () => {
+    await h.ok('network.start');
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Network.requestWillBeSent', {
+      requestId: '1',
+      request: { url: 'https://a.test/api', method: 'GET' },
+      timestamp: 1,
+      wallTime: 1000,
+      type: 'Fetch',
+    });
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Network.loadingFinished', {
+      requestId: '1',
+      timestamp: 1.2,
+      encodedDataLength: 10,
+    });
+    const read = await h.ok<{ requests: { url: string; durationMs: number }[] }>('network.read', {
+      filter: 'api',
+    });
+    expect(read.requests).toEqual([expect.objectContaining({ url: 'https://a.test/api', durationMs: 200 })]);
+    const har = await h.ok<{ entries: number }>('network.har');
+    expect(har.entries).toBe(1);
+    await h.ok('network.stop');
+    const res = await h.call('network.har');
+    expect(res.ok ? undefined : res.error.code).toBe('E_BAD_REQUEST');
+  });
+
+  it('network.block manages tab-scoped declarativeNetRequest session rules', async () => {
+    let rules: DnrRule[] = [];
+    h.browser.api.declarativeNetRequest = {
+      getSessionRules: async () => rules,
+      updateSessionRules: async ({ addRules = [], removeRuleIds = [] }) => {
+        rules = [...rules.filter((r) => !removeRuleIds.includes(r.id)), ...addRules];
+      },
+    };
+    expect(await h.ok('network.block', { patterns: ['*.mp4', '||ads.test^'] })).toEqual({
+      blocked: ['*.mp4', '||ads.test^'],
+    });
+    expect(rules.every((r) => r.condition.tabIds?.[0] === h.tabId)).toBe(true);
+    expect(await h.ok('network.unblock', { patterns: ['*.mp4'] })).toEqual({ blocked: ['||ads.test^'] });
+    expect(await h.ok('network.unblock')).toEqual({ blocked: [] });
+  });
+
+  it('cookies are scoped to sites open in controlled tabs', async () => {
+    const jar: Cookie[] = [];
+    h.browser.api.cookies = {
+      getAll: async ({ url, name }) =>
+        jar.filter((c) => url?.includes(c.domain) && (!name || c.name === name)),
+      set: async (d) => {
+        const cookie: Cookie = {
+          name: d.name,
+          value: d.value,
+          domain: new URL(d.url).hostname,
+          path: d.path ?? '/',
+          secure: false,
+          httpOnly: d.httpOnly ?? false,
+          sameSite: 'lax',
+        };
+        jar.push(cookie);
+        return cookie;
+      },
+      remove: async ({ name }) => {
+        jar.splice(
+          jar.findIndex((c) => c.name === name),
+          1,
+        );
+      },
+    };
+    await h.ok('cookies.set', { name: 'sid', value: '1', httpOnly: true });
+    expect(await h.ok('cookies.get')).toEqual({
+      cookies: [expect.objectContaining({ name: 'sid', domain: 'a.test', httpOnly: true })],
+    });
+    const denied = await h.call('cookies.get', { url: 'https://b.test/' });
+    expect(denied.ok ? undefined : denied.error.code).toBe('E_PERMISSION');
+    expect(await h.ok('cookies.get', { url: 'https://b.test/', anyUrl: true })).toEqual({ cookies: [] });
+    expect(await h.ok('cookies.clear')).toEqual({ removed: 1 });
+  });
+
+  it('dialog.policy answers CDP dialogs and records them', async () => {
+    await h.ok('dialog.policy', { action: 'accept', promptText: 'yes' });
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Page.javascriptDialogOpening', {
+      type: 'prompt',
+      message: 'Name?',
+      defaultPrompt: 'x',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent(h.browser, 'Page.handleJavaScriptDialog')).toEqual([{ accept: true, promptText: 'yes' }]);
+    expect(await h.ok('dialog.list', { clear: true })).toEqual({
+      dialogs: [
+        expect.objectContaining({
+          type: 'prompt',
+          message: 'Name?',
+          defaultPrompt: 'x',
+          handled: 'accepted',
+        }),
+      ],
+    });
+    await h.ok('dialog.policy', { action: 'none' });
+    expect(sent(h.browser, 'Page.disable')).toHaveLength(1);
+    expect(await h.ok('dialog.list')).toEqual({ dialogs: [] });
+  });
+
+  it('emulation holds the debugger and validates input', async () => {
+    h.browser.cdpHandler = (method) =>
+      method === 'Runtime.evaluate' ? { result: { type: 'string', value: 'UA/1' } } : {};
+    await h.ok('emulate.device', { name: 'Pixel 8' });
+    expect(sent(h.browser, 'Emulation.setDeviceMetricsOverride')[0]).toMatchObject({
+      width: 412,
+      mobile: true,
+    });
+    expect(sent(h.browser, 'Emulation.setTouchEmulationEnabled')[0]).toMatchObject({ enabled: true });
+    const bad = await h.call('emulate.timezone', { timezoneId: 'Nowhere/City' });
+    expect(bad.ok ? undefined : bad.error.code).toBe('E_INVALID_PARAMS');
+    await h.ok('emulate.reset');
+    expect(sent(h.browser, 'Emulation.setUserAgentOverride').at(-1)).toEqual({ userAgent: 'UA/1' });
+  });
+
+  it('download.url tracks the download and waits for completion', async () => {
+    const onCreated = new FakeEvent<(item: DownloadItem) => void>();
+    const onChanged = new FakeEvent<(delta: { id: number; state?: { current?: string } }) => void>();
+    const items = new Map<number, DownloadItem>();
+    h.browser.api.downloads = {
+      download: async ({ url, filename }) => {
+        const item: DownloadItem = {
+          id: 5,
+          url,
+          filename: `/dl/${filename}`,
+          state: 'in_progress',
+          bytesReceived: 0,
+          totalBytes: 10,
+          startTime: '2024-01-01T00:00:00Z',
+        };
+        items.set(5, item);
+        setTimeout(() => {
+          Object.assign(item, { state: 'complete', bytesReceived: 10 });
+          onChanged.emit({ id: 5, state: { current: 'complete' } });
+        }, 20);
+        return 5;
+      },
+      search: async ({ id }) =>
+        id === undefined ? [...items.values()] : items.has(id) ? [items.get(id) as DownloadItem] : [],
+      onCreated,
+      onChanged: onChanged as never,
+    };
+    // Services built before the API was patched: rebuild the container with downloads available.
+    const c = createBackgroundContainer({
+      api: h.browser.api,
+      environment: chromeEnv(ALL_CAPS),
+      logger: silentLogger,
+      socketFactory: idleSocket,
+    });
+    await startBackground(c);
+    const req: RequestFrame = {
+      t: 'req',
+      id: 'd1',
+      method: 'download.url',
+      params: { url: 'https://a.test/f.zip', filename: 'f.zip', wait: true },
+      timeoutMs: 3000,
+    };
+    const res = await c.resolve(TOKENS.dispatcher).handle(req);
+    expect(res.ok ? res.result : res.error).toEqual({
+      id: 5,
+      state: 'complete',
+      filename: '/dl/f.zip',
+      bytes: 10,
+    });
+    const list = await c
+      .resolve(TOKENS.dispatcher)
+      .handle({ t: 'req', id: 'd2', method: 'download.list', params: {} });
+    expect(list.ok ? list.result : list.error).toEqual({
+      downloads: [expect.objectContaining({ id: 5, state: 'complete' })],
+    });
+  });
+});

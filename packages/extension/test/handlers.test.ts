@@ -58,9 +58,9 @@ describe('group and tab handlers (wired through the composition root)', () => {
     h = await boot();
   });
 
-  it('registers a handler for every group.* and tab.* command', () => {
+  it('registers a handler for every extension-executed command of the registry', () => {
     const registry = h.container.resolve(TOKENS.handlerRegistry);
-    const wanted = COMMANDS.filter((c) => /^(group|tab)\./.test(c.method)).map((c) => c.method);
+    const wanted = COMMANDS.filter((c) => c.executor === 'extension').map((c) => c.method);
     expect(registry.methods().sort()).toEqual(wanted.sort());
   });
 

@@ -9,6 +9,8 @@
  * 3. Points the extension at the fake daemon by writing its settings through the service worker's
  *    DevTools target (the same trick e2e tests can use), then checks the `hello` frame's InstanceInfo.
  * 4. Drives every group.* and tab.* command plus error paths over the wire and asserts the results.
+ * 5. Exercises the page-level families (map, click, fill, eval, screenshot, console, network, ...)
+ *    against the fixtures of smoke-fixtures.mjs (see smoke-pages.mjs).
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,6 +20,8 @@ import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FIXTURES } from './smoke-fixtures.mjs';
+import { runPageChecks } from './smoke-pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = join(root, 'dist', 'chrome');
@@ -70,9 +74,11 @@ function acceptWebSocket(req, socket, onText) {
             ]);
     socket.write(Buffer.concat([header, payload]));
   };
+  let fragments = [];
   socket.on('data', (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
     while (buffer.length >= 2) {
+      const fin = (buffer[0] & 0x80) !== 0;
       const opcode = buffer[0] & 0x0f;
       let len = buffer[1] & 0x7f;
       let offset = 2;
@@ -92,8 +98,15 @@ function acceptWebSocket(req, socket, onText) {
       const payload = Buffer.from(buffer.subarray(total - len, total));
       if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
       buffer = buffer.subarray(total);
-      if (opcode === 0x1) onText(payload.toString('utf8'));
-      else if (opcode === 0x8) socket.end();
+      if (opcode === 0x1 || opcode === 0x0) {
+        // Large messages arrive fragmented (text frame + continuation frames).
+        fragments.push(payload);
+        if (fin) {
+          const text = Buffer.concat(fragments).toString('utf8');
+          fragments = [];
+          onText(text);
+        }
+      } else if (opcode === 0x8) socket.end();
       else if (opcode === 0x9) send(payload, 0xa);
     }
   });
@@ -129,6 +142,12 @@ function startFakeDaemon() {
         res.writeHead(200, { 'content-type': 'text/html' });
         res.end('<!doctype html><title>Slow</title>slow');
       }, 400);
+      return;
+    }
+    const fixture = FIXTURES[url.pathname];
+    if (fixture) {
+      res.writeHead(200, { 'content-type': fixture.type, ...(fixture.headers ?? {}) });
+      res.end(fixture.body);
       return;
     }
     const html = PAGES[url.pathname];
@@ -457,6 +476,20 @@ async function main() {
       'events carry instanceId',
       daemon.events.every((e) => e.instanceId === info.instanceId),
     );
+
+    await runPageChecks({
+      call: daemon.call,
+      check,
+      log,
+      base,
+      tmp: profile,
+      events: daemon.events,
+      setSettings: (patch) =>
+        cdpEvaluate(
+          worker.webSocketDebuggerUrl,
+          `chrome.storage.local.get('settings').then((s) => chrome.storage.local.set({ settings: { ...(s.settings ?? {}), ...${JSON.stringify(patch)} } }))`,
+        ),
+    });
   } finally {
     await cleanup();
   }

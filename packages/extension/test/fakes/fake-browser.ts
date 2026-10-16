@@ -87,6 +87,8 @@ export class FakeBrowser {
   attached = new Set<number>();
   /** Answers CDP commands in tests. */
   cdpHandler: (method: string, params: object | undefined, target: DebuggerSession) => unknown = () => ({});
+  /** `scripting.executeScript({files})` calls. */
+  readonly injectedFiles: { tabId: number; files: string[] }[] = [];
   /** Runs `scripting.executeScript` funcs; default calls the function with its args. */
   scriptHandler: (func: AnyFn, args: unknown[], tabId: number) => unknown = (func, args) =>
     (func as (...a: unknown[]) => unknown)(...args);
@@ -229,6 +231,10 @@ export class FakeBrowser {
       scripting: {
         executeScript: async (inj) => {
           this.#tab(inj.target.tabId);
+          if ('files' in inj) {
+            this.injectedFiles.push({ tabId: inj.target.tabId, files: inj.files });
+            return [{ frameId: 0 }] as InjectionResult<never>[];
+          }
           const result = await this.scriptHandler(
             inj.func as AnyFn,
             (inj.args ?? []) as unknown[],

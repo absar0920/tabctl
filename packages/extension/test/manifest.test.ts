@@ -24,6 +24,7 @@ describe('manifest generator', () => {
         'cookies',
         'downloads',
         'declarativeNetRequestWithHostAccess',
+        'webRequest',
       ]),
     );
     expect(m.host_permissions).toEqual(['<all_urls>']);
@@ -39,6 +40,8 @@ describe('manifest generator', () => {
     expect(m.permissions).not.toContain('debugger');
     expect(m.permissions).not.toContain('pageCapture');
     expect(m.permissions).toContain('tabGroups');
+    expect(m.permissions).toContain('webRequest');
+    expect(m.browser_specific_settings).toMatchObject({ gecko_android: { strict_min_version: '142.0' } });
     expect(() => createManifest('safari' as never, pkg)).toThrow(/Unknown target/);
   });
 });
