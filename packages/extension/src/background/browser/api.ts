@@ -366,9 +366,13 @@ export interface PageCaptureApi {
   saveAsMHTML(details: { tabId: number }): Promise<Blob | undefined>;
 }
 
-/** One `chrome.contentSettings` type (e.g. `location`): per-origin-pattern site permissions. */
+/**
+ * One `chrome.contentSettings` type (e.g. `location`): per-origin-pattern site permissions. Rules set by
+ * the extension take precedence over the user's own; `clear` removes only the extension's rules.
+ */
 export interface ContentSetting {
   set(details: { primaryPattern: string; setting: 'allow' | 'block' | 'ask' }): Promise<void>;
+  clear(details: { scope?: 'regular' | 'incognito_session_only' }): Promise<void>;
 }
 
 export interface ContentSettingsApi {

@@ -2363,7 +2363,7 @@ tabctl emulate geolocation <latitude> <longitude> [flags]
 
 method `emulate.geolocation` · runs in extension · tab-scoped · requires: debugger
 
-Also grants the geolocation permission prompt automatically where possible.
+Also allows the location permission for the tab's origin where possible (Chromium content setting). That grant is browser-wide, so it is revoked (the user's own setting applies again) on emulate.reset, when the debugger detaches, when the tab leaves agent control and on pause.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

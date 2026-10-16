@@ -3,6 +3,7 @@ import type { BrowserApi } from '../browser/api.js';
 import type { CdpSessions } from '../drivers/cdp-sessions.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { CdpDomains } from './cdp-domains.js';
+import type { GeolocationGrants } from './geolocation-grants.js';
 
 /** True for IANA timezone ids known to the JS engine. */
 export function isValidTimezone(timezoneId: string): boolean {
@@ -27,8 +28,6 @@ export function originPattern(url: string | undefined): string | undefined {
 
 interface TabEmulation {
   releaseHold: () => void;
-  /** Origin patterns granted the geolocation permission for this tab (reverted on reset). */
-  geolocationGrants?: Set<string>;
   originalUserAgent?: string;
   releaseNetwork?: () => Promise<void>;
 }
@@ -48,14 +47,21 @@ export class EmulationService {
   readonly #tabs = new Map<number, TabEmulation>();
 
   constructor(
-    private readonly api: Pick<BrowserApi, 'tabs' | 'contentSettings'>,
+    private readonly api: Pick<BrowserApi, 'tabs'>,
     private readonly sessions: CdpSessions,
     private readonly domains: CdpDomains,
+    private readonly grants: GeolocationGrants,
     groups: GroupProvider,
   ) {
-    sessions.onDetach(({ tabId }) => this.#tabs.delete(tabId));
+    // Overrides die with the debugger session; the browser-wide permission must go with them.
+    sessions.onDetach(({ tabId }) => {
+      this.#tabs.delete(tabId);
+      void grants.revoke(tabId).catch(() => undefined);
+    });
     groups.onEvent((event) => {
-      if (event.type === 'tab.removed') this.#tabs.get(event.tabId)?.releaseHold();
+      if (event.type !== 'tab.removed') return;
+      this.#tabs.get(event.tabId)?.releaseHold();
+      void grants.revoke(event.tabId).catch(() => undefined);
     });
   }
 
@@ -113,14 +119,8 @@ export class EmulationService {
     await this.#send(tabId, 'Emulation.setGeolocationOverride', p);
     // Grant the permission for the tab's origin so the page gets the position instead of a prompt
     // (headless browsers deny prompts). Tab debuggers cannot use CDP Browser.grantPermissions.
-    const location = this.api.contentSettings?.location;
     const pattern = originPattern((await this.api.tabs.get(tabId)).url);
-    if (location && pattern) {
-      await location.set({ primaryPattern: pattern, setting: 'allow' });
-      const state = await this.#state(tabId);
-      state.geolocationGrants ??= new Set();
-      state.geolocationGrants.add(pattern);
-    }
+    if (pattern) await this.grants.grant(tabId, pattern);
     return { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy };
   }
 
@@ -185,7 +185,7 @@ export class EmulationService {
 
   /**
    * Drops every override's bookkeeping without CDP commands (pause: the debugger is detached next,
-   * which clears the overrides) and reverts the browser-wide geolocation grants.
+   * which clears the overrides) and revokes the browser-wide geolocation grants.
    */
   async releaseAll(): Promise<void> {
     await Promise.all([...this.#tabs].map(([tabId, state]) => this.#release(tabId, state)));
@@ -195,12 +195,7 @@ export class EmulationService {
     if (this.#tabs.get(tabId) === state) this.#tabs.delete(tabId);
     await state.releaseNetwork?.().catch(() => undefined);
     delete state.releaseNetwork;
-    for (const pattern of state.geolocationGrants ?? []) {
-      await this.api.contentSettings?.location
-        ?.set({ primaryPattern: pattern, setting: 'ask' })
-        .catch(() => undefined);
-    }
-    state.geolocationGrants?.clear();
+    await this.grants.revoke(tabId).catch(() => undefined);
     state.releaseHold();
   }
 

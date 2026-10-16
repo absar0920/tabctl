@@ -340,7 +340,8 @@ export const emulateCommands = [
   defineCommand({
     method: 'emulate.geolocation',
     summary: 'Override the geolocation reported to the page (debugger).',
-    description: 'Also grants the geolocation permission prompt automatically where possible.',
+    description:
+      "Also allows the location permission for the tab's origin where possible (Chromium content setting). That grant is browser-wide, so it is revoked (the user's own setting applies again) on emulate.reset, when the debugger detaches, when the tab leaves agent control and on pause.",
     params: {
       latitude: { type: 'number', minimum: -90, maximum: 90, description: 'Latitude in degrees.' },
       longitude: { type: 'number', minimum: -180, maximum: 180, description: 'Longitude in degrees.' },

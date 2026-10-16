@@ -499,11 +499,14 @@ describe('page, wait, js, capture and devtools handlers', () => {
   });
 
   it('emulate.geolocation grants the permission for the tab origin; reset reverts it', async () => {
-    const settings: { primaryPattern: string; setting: string }[] = [];
+    const settings: ({ primaryPattern: string; setting: string } | 'clear')[] = [];
     h.browser.api.contentSettings = {
       location: {
         set: async (details) => {
           settings.push(details);
+        },
+        clear: async () => {
+          settings.push('clear');
         },
       },
     };
@@ -518,7 +521,9 @@ describe('page, wait, js, capture and devtools handlers', () => {
     expect(sent(h.browser, 'Emulation.setGeolocationOverride')[0]).toMatchObject({ latitude: 1.5 });
     expect(settings).toEqual([{ primaryPattern: pattern, setting: 'allow' }]);
     await h.ok('emulate.reset');
-    expect(settings.at(-1)).toEqual({ primaryPattern: pattern, setting: 'ask' });
+    // The extension's rule is removed (the user's own setting applies again), not overwritten.
+    expect(settings.at(-1)).toBe('clear');
+    expect(h.container.resolve(TOKENS.geolocationGrants).patterns()).toEqual([]);
     expect(originPattern('about:blank')).toBeUndefined();
     expect(originPattern('http://127.0.0.1:8080/a?b')).toBe('http://127.0.0.1:8080/*');
   });

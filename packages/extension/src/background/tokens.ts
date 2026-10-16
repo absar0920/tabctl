@@ -13,6 +13,7 @@ import type { DialogService } from './devtools/dialogs.js';
 import type { DocumentScripts } from './devtools/document-scripts.js';
 import type { DownloadTracker } from './devtools/downloads.js';
 import type { EmulationService } from './devtools/emulation.js';
+import type { GeolocationGrants } from './devtools/geolocation-grants.js';
 import type { InjectionService } from './devtools/injections.js';
 import type { NetworkService } from './devtools/network.js';
 import type { Dispatcher } from './dispatch/dispatcher.js';
@@ -58,6 +59,7 @@ export const TOKENS = {
   console: token<ConsoleService>('ConsoleService'),
   network: token<NetworkService>('NetworkService'),
   blocker: token<RequestBlocker>('RequestBlocker'),
+  geolocationGrants: token<GeolocationGrants>('GeolocationGrants'),
   emulation: token<EmulationService | undefined>('EmulationService'),
   dialogs: token<DialogService>('DialogService'),
   downloads: token<DownloadTracker>('DownloadTracker'),

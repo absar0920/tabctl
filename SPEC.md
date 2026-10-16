@@ -322,7 +322,12 @@ scroll it into view.
   `wait.idle` tracks in-flight requests with CDP, else the in-page resource-timing probe.
 * **Geolocation.** `emulate.geolocation` also allows the `location` content setting for the tab's origin
   (`chrome.contentSettings`, Chromium manifest permission `contentSettings`; CDP `Browser.grantPermissions`
-  is not available to tab debuggers); `emulate.reset` sets it back to `ask`.
+  is not available to tab debuggers). The setting applies to that origin in every tab of the profile, so
+  `GeolocationGrants` keeps it only while an agent tab with an override needs it: it is revoked on
+  `emulate.reset`, debugger detach (e.g. the user cancels the infobar), when the tab leaves agent control
+  and on pause. Revoking clears the extension's `location` rules (the user's own setting, e.g. `block`,
+  applies again) and re-grants the patterns still in use; granted patterns are persisted in
+  `storage.local` and any left at startup are cleared.
 * **Events.** `tab.created`/`tab.updated` carry `tabId` next to the tab info (`id`), like every tab event.
 * **Scoping.** `cookies.*` accept a URL whose host equals, or is a parent/subdomain of, the host of a
   controlled tab (`anyUrl` lifts it). `network.block` rules are DNR session rules with

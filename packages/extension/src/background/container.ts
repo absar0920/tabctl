@@ -14,6 +14,7 @@ import { DialogService } from './devtools/dialogs.js';
 import { NavigationDocumentScripts } from './devtools/document-scripts.js';
 import { DownloadTracker } from './devtools/downloads.js';
 import { EmulationService } from './devtools/emulation.js';
+import { GeolocationGrants } from './devtools/geolocation-grants.js';
 import { InjectionService } from './devtools/injections.js';
 import { NetworkService } from './devtools/network.js';
 import { Dispatcher } from './dispatch/dispatcher.js';
@@ -183,12 +184,19 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
     deps: [T.browser, T.drivers, T.cdpSessions, T.cdpDomains, T.eventSink, T.groups],
   });
   c.register(T.blocker, { useClass: RequestBlocker, deps: [T.browser, T.groups] });
+  c.register(T.geolocationGrants, { useClass: GeolocationGrants, deps: [T.browser] });
   c.register(T.emulation, {
     useFactory: (r) => {
       const sessions = r.resolve(T.cdpSessions);
       const domains = r.resolve(T.cdpDomains);
       return sessions && domains
-        ? new EmulationService(r.resolve(T.browser), sessions, domains, r.resolve(T.groups))
+        ? new EmulationService(
+            r.resolve(T.browser),
+            sessions,
+            domains,
+            r.resolve(T.geolocationGrants),
+            r.resolve(T.groups),
+          )
         : undefined;
     },
   });
@@ -286,6 +294,8 @@ export async function startBackground(c: Container): Promise<void> {
   await c.resolve(TOKENS.groups).init();
   c.resolve(TOKENS.events).start();
   c.resolve(TOKENS.pauseTeardown).start();
+  // Geolocation permissions granted by an earlier worker/browser session belong to nobody now.
+  void c.resolve(TOKENS.geolocationGrants).recover();
   await c.resolve(TOKENS.watchdog).start();
   c.resolve(TOKENS.connection).start();
 }
