@@ -19,6 +19,7 @@ describe('manifest generator', () => {
         'storage',
         'debugger',
         'pageCapture',
+        'contentSettings',
         'alarms',
         'webNavigation',
         'cookies',
@@ -39,6 +40,7 @@ describe('manifest generator', () => {
     });
     expect(m.permissions).not.toContain('debugger');
     expect(m.permissions).not.toContain('pageCapture');
+    expect(m.permissions).not.toContain('contentSettings');
     expect(m.permissions).toContain('tabGroups');
     expect(m.permissions).toContain('webRequest');
     expect(m.browser_specific_settings).toMatchObject({ gecko_android: { strict_min_version: '142.0' } });

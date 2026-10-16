@@ -26,12 +26,33 @@ describe('DebuggerSessions', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('never detaches for idleness while a command is still running', async () => {
+    const { browser, tabId, sessions } = await setup();
+    let finish: (value: unknown) => void = () => undefined;
+    browser.cdpHandler = (method) =>
+      method === 'Slow.command' ? new Promise((resolve) => (finish = resolve)) : {};
+    const slow = sessions.send(tabId, 'Slow.command');
+    await vi.advanceTimersByTimeAsync(5000); // 5× the idle time
+    expect(sessions.isAttached(tabId)).toBe(true);
+    finish({ done: true });
+    await expect(slow).resolves.toEqual({ done: true });
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(sessions.isAttached(tabId)).toBe(false);
+    await sessions.dispose();
+  });
+
   it('attaches lazily once, detaches after idle time', async () => {
     const { browser, tabId, sessions } = await setup();
     expect(browser.attached.size).toBe(0);
     await Promise.all([sessions.send(tabId, 'A.one'), sessions.send(tabId, 'A.two')]);
     expect(browser.attached.has(tabId)).toBe(true);
-    expect(browser.sentCommands.map((c) => c.method)).toEqual(['A.one', 'A.two']);
+    // Focus emulation comes first on every attach (hidden tabs would never dispatch mouse moves).
+    expect(browser.sentCommands.map((c) => c.method)).toEqual([
+      'Emulation.setFocusEmulationEnabled',
+      'A.one',
+      'A.two',
+    ]);
+    expect(browser.sentCommands[0]?.params).toEqual({ enabled: true });
     await vi.advanceTimersByTimeAsync(900);
     await sessions.send(tabId, 'A.three'); // resets the idle timer
     await vi.advanceTimersByTimeAsync(900);
@@ -191,6 +212,8 @@ describe('CdpDriver', () => {
   it('dispatches trusted key and mouse sequences', async () => {
     const { browser, tabId, sessions } = await setup();
     const driver = new CdpDriver(sessions);
+    await sessions.send(tabId, 'Page.enable'); // attach first: only input commands are recorded below
+    browser.sentCommands.length = 0;
     await driver.press(tabId, 'Control+a');
     const keys = browser.sentCommands.map(
       (c) => c.params as { type: string; key: string; modifiers: number },
@@ -227,7 +250,12 @@ describe('CdpDriver', () => {
       fullPage: true,
     });
     expect(shot).toEqual({ data: 'BASE64', format: 'jpeg' });
-    expect(browser.sentCommands.at(-1)?.params).toMatchObject({
+    expect(browser.sentCommands.map((c) => c.method).slice(-3)).toEqual([
+      'Page.startScreencast',
+      'Page.captureScreenshot',
+      'Page.stopScreencast',
+    ]);
+    expect(browser.sentCommands.at(-2)?.params).toMatchObject({
       format: 'jpeg',
       quality: 70,
       captureBeyondViewport: true,

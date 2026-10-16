@@ -26,7 +26,7 @@ export const consoleCommands = [
     method: 'console.start',
     summary: 'Start capturing console messages and uncaught errors of a tab.',
     description:
-      'Messages are buffered per tab (last 1000) until read. Uses the debugger when available, otherwise a main-world hook (messages logged before start are not captured).',
+      'Messages are buffered per tab (last 1000) until read. Uses the debugger when available, otherwise a main-world hook. Only messages logged after start are captured (earlier ones are not replayed).',
     result: '{capturing: true, driver}',
     examples: ['tabctl console start'],
   }),

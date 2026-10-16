@@ -178,7 +178,9 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
     useFactory: (r) => {
       const sessions = r.resolve(T.cdpSessions);
       const domains = r.resolve(T.cdpDomains);
-      return sessions && domains ? new EmulationService(sessions, domains, r.resolve(T.groups)) : undefined;
+      return sessions && domains
+        ? new EmulationService(r.resolve(T.browser), sessions, domains, r.resolve(T.groups))
+        : undefined;
     },
   });
   c.register(T.dialogs, {

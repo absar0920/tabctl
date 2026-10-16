@@ -184,6 +184,10 @@ describe('group and tab handlers (wired through the composition root)', () => {
     expect(sent.map((s) => s.event)).toEqual(
       expect.arrayContaining(['group.created', 'tab.created', 'tab.updated', 'tab.navigated']),
     );
+    // Every tab event names its tab as `tabId` (tab info payloads keep `id` too).
+    for (const s of sent.filter((e) => e.event.startsWith('tab.'))) {
+      expect(s.data, s.event).toMatchObject({ tabId: tab.id });
+    }
     await h.ok('tab.close', { tab: tab.id });
     expect(sent.map((s) => s.event)).toEqual(expect.arrayContaining(['tab.removed', 'group.released']));
     h.browser.createTab({ url: 'https://uncontrolled.test' });

@@ -1,4 +1,5 @@
 import { DEVICES, type DeviceName, TabctlError } from '@tabctl/protocol';
+import type { BrowserApi } from '../browser/api.js';
 import type { CdpSessions } from '../drivers/cdp-sessions.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { CdpDomains } from './cdp-domains.js';
@@ -13,8 +14,21 @@ export function isValidTimezone(timezoneId: string): boolean {
   }
 }
 
+/** Content-settings pattern of a page's origin (`http://127.0.0.1:8080/*`), or undefined (about:, file:). */
+export function originPattern(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return /^https?:$/.test(parsed.protocol) ? `${parsed.protocol}//${parsed.host}/*` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 interface TabEmulation {
   releaseHold: () => void;
+  /** Origin patterns granted the geolocation permission for this tab (reverted on reset). */
+  geolocationGrants?: Set<string>;
   originalUserAgent?: string;
   releaseNetwork?: () => Promise<void>;
 }
@@ -34,6 +48,7 @@ export class EmulationService {
   readonly #tabs = new Map<number, TabEmulation>();
 
   constructor(
+    private readonly api: Pick<BrowserApi, 'tabs' | 'contentSettings'>,
     private readonly sessions: CdpSessions,
     private readonly domains: CdpDomains,
     groups: GroupProvider,
@@ -96,10 +111,16 @@ export class EmulationService {
 
   async geolocation(tabId: number, p: { latitude: number; longitude: number; accuracy: number }) {
     await this.#send(tabId, 'Emulation.setGeolocationOverride', p);
-    // Pre-grant the permission so the page is not stuck on a prompt (not allowed for every target).
-    await this.sessions
-      .send(tabId, 'Browser.grantPermissions', { permissions: ['geolocation'] })
-      .catch(() => undefined);
+    // Grant the permission for the tab's origin so the page gets the position instead of a prompt
+    // (headless browsers deny prompts). Tab debuggers cannot use CDP Browser.grantPermissions.
+    const location = this.api.contentSettings?.location;
+    const pattern = originPattern((await this.api.tabs.get(tabId)).url);
+    if (location && pattern) {
+      await location.set({ primaryPattern: pattern, setting: 'allow' });
+      const state = await this.#state(tabId);
+      state.geolocationGrants ??= new Set();
+      state.geolocationGrants.add(pattern);
+    }
     return { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy };
   }
 
@@ -158,6 +179,11 @@ export class EmulationService {
         uploadThroughput: -1,
       });
       await state.releaseNetwork();
+    }
+    for (const pattern of state.geolocationGrants ?? []) {
+      await this.api.contentSettings?.location
+        ?.set({ primaryPattern: pattern, setting: 'ask' })
+        .catch(() => undefined);
     }
     this.#tabs.delete(tabId);
     state.releaseHold();

@@ -22,7 +22,7 @@ const COMMON_PERMISSIONS = [
   'webRequest',
   'alarms',
 ];
-const CHROME_ONLY_PERMISSIONS = ['debugger', 'pageCapture'];
+const CHROME_ONLY_PERMISSIONS = ['debugger', 'pageCapture', 'contentSettings'];
 
 const ICONS = {
   16: 'icons/icon-16.png',

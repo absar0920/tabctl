@@ -366,6 +366,15 @@ export interface PageCaptureApi {
   saveAsMHTML(details: { tabId: number }): Promise<Blob | undefined>;
 }
 
+/** One `chrome.contentSettings` type (e.g. `location`): per-origin-pattern site permissions. */
+export interface ContentSetting {
+  set(details: { primaryPattern: string; setting: 'allow' | 'block' | 'ask' }): Promise<void>;
+}
+
+export interface ContentSettingsApi {
+  location?: ContentSetting;
+}
+
 export interface DnrRule {
   id: number;
   priority?: number;
@@ -422,6 +431,7 @@ export interface BrowserApi {
   pageCapture?: PageCaptureApi;
   declarativeNetRequest?: DeclarativeNetRequestApi;
   webRequest?: WebRequestApi;
+  contentSettings?: ContentSettingsApi;
 }
 
 /**

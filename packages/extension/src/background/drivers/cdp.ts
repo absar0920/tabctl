@@ -47,6 +47,9 @@ export function scriptError(details: ExceptionDetails): TabctlError {
 const SERIALIZE_DECLARATION = `function (max) { return (${toJsonSafe.toString()})(this, max); }`;
 const OBJECT_GROUP = 'tabctl-eval';
 
+/** Smallest possible screencast: only used to make hidden tabs render frames (frames are not acked). */
+const SCREENCAST_KEEPALIVE = { format: 'jpeg', quality: 1, maxWidth: 8, maxHeight: 8, everyNthFrame: 1 };
+
 const UNSERIALIZABLE: Readonly<Record<string, number>> = {
   NaN: Number.NaN,
   Infinity: Number.POSITIVE_INFINITY,
@@ -208,8 +211,15 @@ export class CdpDriver implements Driver {
       const vp = metrics.cssVisualViewport;
       params.clip = { x: vp.pageX, y: vp.pageY, width: vp.clientWidth, height: vp.clientHeight, scale };
     }
-    const { data } = await this.sessions.send<{ data: string }>(tabId, 'Page.captureScreenshot', params);
-    return { data, format: options.format };
+    // Background tabs are hidden and produce no compositor frames, so a capture can wait forever
+    // for one. A tiny screencast keeps the tab rendering for the duration of the capture.
+    await this.sessions.send(tabId, 'Page.startScreencast', SCREENCAST_KEEPALIVE);
+    try {
+      const { data } = await this.sessions.send<{ data: string }>(tabId, 'Page.captureScreenshot', params);
+      return { data, format: options.format };
+    } finally {
+      await this.sessions.send(tabId, 'Page.stopScreencast').catch(() => undefined);
+    }
   }
 
   #key(tabId: number, type: string, chord: KeyChord, modifiers: number): Promise<unknown> {

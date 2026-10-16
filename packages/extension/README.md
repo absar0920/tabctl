@@ -5,7 +5,7 @@ commands, but only on tabs inside **agent tab groups**. One codebase is built fo
 
 | target | browsers | manifest differences |
 |---|---|---|
-| `dist/chrome` | Chrome, Chromium, Edge, Brave, Vivaldi, Opera | `background.service_worker`, `debugger` + `pageCapture` permissions |
+| `dist/chrome` | Chrome, Chromium, Edge, Brave, Vivaldi, Opera | `background.service_worker`, `debugger` + `pageCapture` + `contentSettings` permissions |
 | `dist/firefox` | Firefox ≥ 140 (and forks) | `background.scripts`, `browser_specific_settings.gecko` (`tabctl@tabctl.dev`) |
 
 ## Build and test

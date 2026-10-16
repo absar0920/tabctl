@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Cookie, DnrRule, DownloadItem } from '../src/background/browser/api.js';
 import type { SocketLike } from '../src/background/connection/connection.js';
 import { createBackgroundContainer, startBackground } from '../src/background/container.js';
+import { originPattern } from '../src/background/devtools/emulation.js';
 import type { PageAgent } from '../src/background/page/agent.js';
 import { TOKENS } from '../src/background/tokens.js';
 import type { AgentOp, ProbeResult } from '../src/page/protocol.js';
@@ -306,6 +307,11 @@ describe('page, wait, js, capture and devtools handlers', () => {
       quality: 80,
       clip: { x: 10, y: 520, width: 100, height: 40, scale: 1 },
     });
+    // Hidden background tabs only render (and so only capture) while a screencast runs.
+    const methods = h.browser.sentCommands.map((c) => c.method);
+    const capture = methods.indexOf('Page.captureScreenshot');
+    expect(methods.lastIndexOf('Page.startScreencast', capture)).toBeGreaterThan(-1);
+    expect(methods.indexOf('Page.stopScreencast', capture)).toBeGreaterThan(capture);
   });
 
   it('capture.pdf prints with the paper size in inches', async () => {
@@ -324,16 +330,16 @@ describe('page, wait, js, capture and devtools handlers', () => {
   it('console capture records CDP console events', async () => {
     expect(await h.ok('console.start')).toEqual({ capturing: true, driver: 'cdp' });
     expect(sent(h.browser, 'Runtime.enable')).toHaveLength(1);
-    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Runtime.consoleAPICalled', {
-      type: 'error',
-      args: [{ type: 'string', value: 'bad thing' }],
-      timestamp: 1,
-    });
-    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Runtime.consoleAPICalled', {
-      type: 'log',
-      args: [{ type: 'string', value: 'fine' }],
-      timestamp: 2,
-    });
+    const now = Date.now();
+    const log = (type: string, value: string, timestamp: number) =>
+      h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Runtime.consoleAPICalled', {
+        type,
+        args: [{ type: 'string', value }],
+        timestamp,
+      });
+    log('error', 'replayed from before start', now - 60_000);
+    log('error', 'bad thing', now + 1);
+    log('log', 'fine', now + 2);
     const read = await h.ok<{ messages: { text: string }[] }>('console.read', { level: 'error' });
     expect(read.messages.map((m) => m.text)).toEqual(['bad thing']);
     expect(await h.ok('console.stop')).toEqual({ capturing: false });
@@ -453,6 +459,31 @@ describe('page, wait, js, capture and devtools handlers', () => {
     expect(bad.ok ? undefined : bad.error.code).toBe('E_INVALID_PARAMS');
     await h.ok('emulate.reset');
     expect(sent(h.browser, 'Emulation.setUserAgentOverride').at(-1)).toEqual({ userAgent: 'UA/1' });
+  });
+
+  it('emulate.geolocation grants the permission for the tab origin; reset reverts it', async () => {
+    const settings: { primaryPattern: string; setting: string }[] = [];
+    h.browser.api.contentSettings = {
+      location: {
+        set: async (details) => {
+          settings.push(details);
+        },
+      },
+    };
+    const tab = await h.browser.api.tabs.get(h.tabId);
+    const pattern = originPattern(tab.url);
+    expect(pattern).toMatch(/^https?:\/\/[^/]+\/\*$/);
+    expect(await h.ok('emulate.geolocation', { latitude: 1.5, longitude: 2.5 })).toEqual({
+      latitude: 1.5,
+      longitude: 2.5,
+      accuracy: 10,
+    });
+    expect(sent(h.browser, 'Emulation.setGeolocationOverride')[0]).toMatchObject({ latitude: 1.5 });
+    expect(settings).toEqual([{ primaryPattern: pattern, setting: 'allow' }]);
+    await h.ok('emulate.reset');
+    expect(settings.at(-1)).toEqual({ primaryPattern: pattern, setting: 'ask' });
+    expect(originPattern('about:blank')).toBeUndefined();
+    expect(originPattern('http://127.0.0.1:8080/a?b')).toBe('http://127.0.0.1:8080/*');
   });
 
   it('download.url tracks the download and waits for completion', async () => {

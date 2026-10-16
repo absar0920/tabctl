@@ -214,6 +214,11 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   Scripting. Each command result includes `driver: 'cdp' | 'scripting'` when relevant.
   `DriverSelector.select('required' | 'preferred' | 'none')`; `always` prefers CDP for everything,
   `never` disables it (commands whose registry entry `requires: ['debugger']` then fail with `E_UNSUPPORTED`).
+* Hidden tabs: agent tabs are usually background tabs, which Chromium hides (no compositor frames, so
+  rAF-aligned input such as `mouseMoved` and `Page.captureScreenshot` can wait forever). Every debugger
+  attach therefore enables `Emulation.setFocusEmulationEnabled` (the page sees itself visible and focused
+  while the debugger is attached), and CDP screenshots run inside a tiny `Page.startScreencast` that keeps
+  the tab rendering. A debugger session is never detached for idleness while a command is in flight.
 * Load states: `domcontentloaded`/`load` come from `webNavigation` (fallback `tabs.onUpdated`);
   `networkidle` = load, then no resource-timing entry for 500 ms (in-page `PerformanceObserver` probe).
 * Extension handler modules: see `packages/extension/src/background/dispatch/handler.ts` (one class per
@@ -282,12 +287,17 @@ scroll it into view.
 * **Devtools state** is per tab and dropped when the tab leaves agent control. `console.*` and
   `network.*` use CDP (`Runtime`/`Log`, `Network`) or, without the debugger, a main-world console hook
   (re-installed on every navigation) and `webRequest` events (the manifest requests `webRequest`).
-  `console.read`/`network.read` start capture implicitly; `network.har` needs a debugger recording
+  `console.read`/`network.read` start capture implicitly; console capture only records messages logged
+  after it started (CDP replays older messages on `Runtime.enable`; they are dropped by timestamp); `network.har` needs a debugger recording
   (`E_BAD_REQUEST` otherwise). Features that keep CDP state (capture, emulation, dialog policies, init
   scripts) hold the debugger session so it is not detached for idleness; `emulate.reset` releases it.
   Without the debugger, dialog policies and `js.inject` use main-world scripts injected at each
   navigation commit (subject to page CSP). `dialog.list` lists dialogs seen while a policy was active.
   `wait.idle` tracks in-flight requests with CDP, else the in-page resource-timing probe.
+* **Geolocation.** `emulate.geolocation` also allows the `location` content setting for the tab's origin
+  (`chrome.contentSettings`, Chromium manifest permission `contentSettings`; CDP `Browser.grantPermissions`
+  is not available to tab debuggers); `emulate.reset` sets it back to `ask`.
+* **Events.** `tab.created`/`tab.updated` carry `tabId` next to the tab info (`id`), like every tab event.
 * **Scoping.** `cookies.*` accept a URL whose host equals, or is a parent/subdomain of, the host of a
   controlled tab (`anyUrl` lifts it). `network.block` rules are DNR session rules with
   `condition.tabIds = [tab]`, rebuilt from `getSessionRules()` (stateless). Downloads count as the
@@ -462,7 +472,12 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   forwarding without re-serialising params where possible.
 * Extension: lazily attach debugger; cache injected helper (content function injected once per
   document, guarded by a version flag); `page.map` on a 5 000-node page < 150 ms.
-* Batch command to amortise round trips. Benchmark script `pnpm bench` reporting p50/p95 latencies.
+* Batch command to amortise round trips. Benchmark script `pnpm bench` (`scripts/bench.mjs`) reporting
+  p50/p95/max: self-contained by default (temp config dir, daemon on a free port, `tabctl launch --headless`,
+  a local server for `tests/e2e/fixtures/big.html`), `--attach` uses the current environment. Scenarios:
+  `--version` cold start, `status`, 200 sequential `tab list` (CLI wall clock), 200 `tab.list` over a warm
+  SDK connection, `page.map` on the 5 000-element page (SDK and CLI), a 3-step batch. `--strict` exits 1
+  when a p50 exceeds its budget.
 
 ## 10. Testing
 
@@ -483,7 +498,12 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   `TABCTL_*` variables are dropped) and `--json`. Every process gets its own process group and is killed
   (SIGTERM, then SIGKILL) at teardown or on runner exit; `TABCTL_E2E_KEEP=1` keeps the temp dir. One
   browser is shared by all files (they run serially, each in its own agent group); files needing more
-  browsers launch them (`instances.e2e.test.ts` also exercises `tabctl launch`).
+  browsers launch them (`instances.e2e.test.ts` also exercises `tabctl launch`). The browser profile sets
+  its download directory to `<run>/browser-main/downloads` (`downloadDir` in the provided context). Extra
+  fixtures: `interact.html` (every `el.*`/`input.*`/`wait.*` target), `big.html` (5 000 elements), route
+  `/headers` (echoes request headers). `streams.e2e.test.ts` drives `tabctl events` as a live NDJSON stream
+  and `tabctl mcp` through the MCP SDK client; `perf.e2e.test.ts` prints p50/p95 and fails when a median
+  exceeds budget × `TABCTL_E2E_PERF_SLACK` (default 1.5).
 * `pnpm verify` = lint + typecheck + unit + build + e2e. Must pass green.
 
 ## 11. Docs (`docs/`)

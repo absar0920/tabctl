@@ -50,7 +50,7 @@ export class EventForwarder {
         return;
       case 'tab.added':
         this.api.tabs.get(event.tabId).then(
-          (tab) => this.#emit('tab.created', toTabInfo(tab, this.groups)),
+          (tab) => this.#emit('tab.created', { tabId: tab.id, ...toTabInfo(tab, this.groups) }),
           () => undefined,
         );
         return;
@@ -65,7 +65,7 @@ export class EventForwarder {
   readonly #onTabUpdated = (tabId: number, change: TabChangeInfo, tab: Tab): void => {
     if (this.groups.groupOf(tabId) === undefined) return;
     if (change.status === undefined && change.url === undefined && change.title === undefined) return;
-    this.#emit('tab.updated', toTabInfo(tab, this.groups));
+    this.#emit('tab.updated', { tabId, ...toTabInfo(tab, this.groups) });
   };
 
   readonly #onCommitted = (details: WebNavigationDetails): void => {

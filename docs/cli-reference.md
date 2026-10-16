@@ -1875,7 +1875,7 @@ tabctl console start [flags]
 
 method `console.start` · runs in extension · tab-scoped
 
-Messages are buffered per tab (last 1000) until read. Uses the debugger when available, otherwise a main-world hook (messages logged before start are not captured).
+Messages are buffered per tab (last 1000) until read. Uses the debugger when available, otherwise a main-world hook. Only messages logged after start are captured (earlier ones are not replayed).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

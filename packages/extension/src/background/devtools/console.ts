@@ -141,15 +141,21 @@ export class ConsoleService {
     const sessions = this.sessions;
     const domains = this.domains;
     if (!sessions || !domains) throw new Error('CDP console capture without a debugger.');
+    // Enabling Runtime/Log replays messages the page logged earlier (even ones already read and
+    // cleared before a stop): capture starts now, like the main-world hook.
+    const since = Date.now();
+    const live = (message: ConsoleMessage) => {
+      if (message.ts >= since) this.#record(tabId, buffer, message);
+    };
     const offs = [
       sessions.on(tabId, 'Runtime.consoleAPICalled', (p) =>
-        this.#record(tabId, buffer, fromConsoleApi(p as Parameters<typeof fromConsoleApi>[0])),
+        live(fromConsoleApi(p as Parameters<typeof fromConsoleApi>[0])),
       ),
       sessions.on(tabId, 'Runtime.exceptionThrown', (p) =>
-        this.#record(tabId, buffer, fromException(p as Parameters<typeof fromException>[0])),
+        live(fromException(p as Parameters<typeof fromException>[0])),
       ),
       sessions.on(tabId, 'Log.entryAdded', (p) =>
-        this.#record(tabId, buffer, fromLogEntry(p as Parameters<typeof fromLogEntry>[0])),
+        live(fromLogEntry(p as Parameters<typeof fromLogEntry>[0])),
       ),
     ];
     const releases: (() => Promise<void>)[] = [];

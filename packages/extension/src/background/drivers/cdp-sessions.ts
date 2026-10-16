@@ -12,6 +12,8 @@ export type CdpEventListener = (params: unknown, method: string, sessionId?: str
 interface TabSession {
   attached: Promise<void>;
   holds: number;
+  /** Commands awaiting their response: a session is never idle while one runs. */
+  inflight: number;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -58,7 +60,8 @@ export class DebuggerSessions implements CdpSessions {
   async send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
     const session = this.#session(tabId);
     await session.attached;
-    this.#touch(tabId, session);
+    session.inflight++;
+    this.#clearIdle(session);
     const target: DebuggerSession = sessionId ? { tabId, sessionId } : { tabId };
     try {
       return (await this.debuggerApi.sendCommand(target, method, params)) as T;
@@ -74,6 +77,9 @@ export class DebuggerSessions implements CdpSessions {
         }
       }
       throw cdpError(method, error);
+    } finally {
+      session.inflight--;
+      if (this.#sessions.get(tabId) === session) this.#touch(tabId, session);
     }
   }
 
@@ -147,23 +153,39 @@ export class DebuggerSessions implements CdpSessions {
   #session(tabId: number): TabSession {
     let session = this.#sessions.get(tabId);
     if (session) return session;
-    const attached = this.debuggerApi.attach({ tabId }, CDP_VERSION).catch((error: unknown) => {
-      const message = errorMessage(error);
-      // Attached by an earlier service-worker instance: adopt the existing attachment.
-      if (/already attached/i.test(message) && !/another debugger/i.test(message)) return;
-      if (this.#sessions.get(tabId) === session) this.#sessions.delete(tabId);
-      throw cdpError('attach', error);
-    });
-    session = { attached, holds: 0, idleTimer: undefined };
+    const attached = this.debuggerApi
+      .attach({ tabId }, CDP_VERSION)
+      .catch((error: unknown) => {
+        const message = errorMessage(error);
+        // Attached by an earlier service-worker instance: adopt the existing attachment.
+        if (/already attached/i.test(message) && !/another debugger/i.test(message)) return;
+        if (this.#sessions.get(tabId) === session) this.#sessions.delete(tabId);
+        throw cdpError('attach', error);
+      })
+      .then(() => this.#emulateFocus(tabId));
+    session = { attached, holds: 0, inflight: 0, idleTimer: undefined };
     this.#sessions.set(tabId, session);
     return session;
   }
 
+  /**
+   * Agent tabs are usually background tabs, which are hidden: they produce no animation frames, so
+   * rAF-aligned input (`mouseMoved`) is never dispatched and `Input.dispatchMouseEvent` hangs. Focus
+   * emulation makes the page visible and focused while the debugger is attached (cleared on detach).
+   */
+  async #emulateFocus(tabId: number): Promise<void> {
+    try {
+      await this.debuggerApi.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true });
+    } catch (error) {
+      this.logger.debug(`focus emulation unavailable for tab ${tabId}: ${errorMessage(error)}`);
+    }
+  }
+
   #touch(tabId: number, session: TabSession): void {
     this.#clearIdle(session);
-    if (session.holds > 0) return;
+    if (session.holds > 0 || session.inflight > 0) return;
     session.idleTimer = setTimeout(() => {
-      if (this.#sessions.get(tabId) === session && session.holds === 0) {
+      if (this.#sessions.get(tabId) === session && session.holds === 0 && session.inflight === 0) {
         this.logger.debug(`detaching idle debugger from tab ${tabId}`);
         void this.detach(tabId);
       }
