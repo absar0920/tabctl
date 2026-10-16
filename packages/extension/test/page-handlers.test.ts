@@ -127,7 +127,7 @@ describe('element handlers', () => {
   it('el.click waits for a stable element and clicks it with trusted CDP input', async () => {
     h.agent.answers.probe = () => probe();
     const result = await h.ok('el.click', { locator: 'e7', clickCount: 2, modifiers: ['Shift'] });
-    expect(result).toEqual({ ok: true, locator: 'e7', ref: 'e7', driver: 'cdp' });
+    expect(result).toEqual({ ok: true, locator: 'e7', ref: 'e7', count: 1, driver: 'cdp' });
     // Two probes: stability needs the same rect twice.
     expect(h.agent.ops()).toEqual(['probe', 'probe']);
     expect(h.agent.calls[0]?.args).toMatchObject({
@@ -140,6 +140,34 @@ describe('element handlers', () => {
       expect.objectContaining({ x: 60, y: 40, button: 'left', clickCount: 1, modifiers: 8 }),
       expect.objectContaining({ clickCount: 2 }),
     ]);
+  });
+
+  it('element actions report how many elements an ambiguous locator matched, with a warning', async () => {
+    h.agent.answers.probe = () => probe({ count: 12 });
+    const click = await h.ok('el.click', { locator: 'text=Delete' });
+    expect(click).toMatchObject({ ok: true, locator: 'text=Delete', ref: 'e7', count: 12, driver: 'cdp' });
+    expect(click.warning).toMatch(/text=Delete matched 12 elements; acted on the first visible one/);
+    expect(click.warning).toMatch(/tabctl map/);
+    h.agent.answers.focus = () => null;
+    expect(await h.ok('el.focus', { locator: 'text=Delete' })).toMatchObject({
+      count: 12,
+      warning: expect.any(String),
+    });
+    h.agent.answers.probe = () => probe({ count: 2, draggable: true });
+    h.agent.answers.dragHtml5 = () => null;
+    const drag = await h.ok('el.drag', { from: '.card', to: 'e9' });
+    expect(drag).toMatchObject({ fromCount: 2, toCount: 2, fromRef: 'e7', toRef: 'e7' });
+    expect(drag.warning).toMatch(/\.card matched 2 elements/);
+    // A unique match has no warning.
+    h.agent.answers.probe = () => probe();
+    expect(await h.ok('el.click', { locator: 'e7' })).not.toHaveProperty('warning');
+    // The registry's result strings (tool descriptions say "Returns: …") name every key returned.
+    const documented = (method: string, result: Record<string, unknown>) => {
+      for (const key of Object.keys(result))
+        expect(getCommand(method)?.result, `${method} ${key}`).toMatch(new RegExp(`\\b${key}\\b`));
+    };
+    documented('el.click', click);
+    documented('el.drag', drag);
   });
 
   it('el.click falls back to synthetic events when the debugger is disabled', async () => {
@@ -196,7 +224,9 @@ describe('element handlers', () => {
         checked = true;
       return {};
     };
-    expect(await h.ok('el.check', { locator: '#agree' })).toMatchObject({ changed: true, ref: 'e1' });
+    const first = await h.ok('el.check', { locator: '#agree' });
+    expect(first).toMatchObject({ changed: true, ref: 'e1', count: 1 });
+    for (const key of Object.keys(first)) expect(getCommand('el.check')?.result).toContain(key);
     expect(await h.ok('el.check', { locator: '#agree' })).toMatchObject({ changed: false });
     const res = await h.call('el.uncheck', { locator: '#agree' });
     expect(res.ok ? undefined : res.error.code).toBe('E_ELEMENT_NOT_INTERACTABLE');

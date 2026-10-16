@@ -15,6 +15,8 @@ interface ActionResult {
   ref?: string;
   driver: 'cdp' | 'scripting';
   changed?: boolean;
+  count?: number;
+  warning?: string;
 }
 
 let group: CreatedGroup;
@@ -57,6 +59,17 @@ describe('el.click with every locator kind', () => {
     await act('click', '//span[@class="xp"]');
     await act('click', 'xpath=//button[@id="counter"]');
     expect(await value('[window.clicks, window.xpathClicked]')).toEqual([6, true]);
+  });
+
+  it('reports how many elements a locator matched, and warns when it was ambiguous', async () => {
+    const unique = await cli.ok<ActionResult>(t('focus', 'css=button#counter'));
+    expect(unique).toMatchObject({ ok: true, count: 1 });
+    expect(unique.warning).toBeUndefined();
+    const ambiguous = await cli.ok<ActionResult>(t('focus', 'css=button'));
+    expect(ambiguous.count).toBeGreaterThan(1);
+    expect(ambiguous.warning).toMatch(
+      new RegExp(`matched ${ambiguous.count} elements; acted on the first visible one`),
+    );
   });
 
   it('scrolls far elements into view before clicking', async () => {

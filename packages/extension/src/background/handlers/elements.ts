@@ -52,6 +52,21 @@ const FIND_MARKED = `(() => {
 const DRAG_STEPS = 5;
 
 /**
+ * Warning for a locator that matched several elements: the action used the first visible one, which
+ * may not be the one the agent meant (`text=Delete` in a table of rows).
+ */
+export function ambiguityWarning(locator: string, count: number): string | undefined {
+  if (count <= 1) return undefined;
+  return `${locator} matched ${count} elements; acted on the first visible one. Use a ref from \`tabctl map\` (or \`tabctl find\`) to pick a specific one.`;
+}
+
+/** Joins warnings (type: unfocused target; any: ambiguous locator) into the result's `warning`. */
+const withWarnings = (...warnings: (string | undefined)[]): { warning?: string } => {
+  const present = warnings.filter((w): w is string => w !== undefined);
+  return present.length === 0 ? {} : { warning: present.join(' ') };
+};
+
+/**
  * `el.*` commands: locate + auto-wait through the page agent, then act with trusted CDP input when
  * the debugger is available, else synthetic events in the page. Every acting command runs under the
  * tab's action lock ({@link TabLocks}), so a concurrent one cannot scroll or move focus between the
@@ -79,7 +94,7 @@ export class ElementHandlers implements HandlerModule {
         const driver = this.drivers.select('preferred');
         if (driver.kind === 'cdp') await driver.mouse(ctx.tabId, { action: 'move', ...target.point });
         else await this.agent.call(ctx.tabId, 'hover', { ref: target.ref });
-        return this.#ok(p.locator, target, driver);
+        return this.#acted(p.locator, target, driver.kind);
       }),
 
     'el.type': (
@@ -99,7 +114,7 @@ export class ElementHandlers implements HandlerModule {
           ref: target.ref,
           values: p.values,
         });
-        return { ok: true, selected, ref: target.ref, driver: 'scripting' };
+        return this.#acted(p.locator, target, 'scripting', { selected });
       }),
 
     'el.check': (p: ForceParams, ctx: HandlerContext) =>
@@ -112,14 +127,14 @@ export class ElementHandlers implements HandlerModule {
       this.#locked(ctx, async () => {
         const target = await this.#wait(ctx, p, { enabled: false });
         await this.agent.call(ctx.tabId, 'focus', { ref: target.ref });
-        return { ok: true, locator: p.locator, ref: target.ref, driver: 'scripting' };
+        return this.#acted(p.locator, target, 'scripting');
       }),
 
     'el.scrollIntoView': (p: LocatorParams, ctx: HandlerContext) =>
       this.#locked(ctx, async () => {
         const target = await this.#wait(ctx, p, { enabled: false });
         await this.agent.call(ctx.tabId, 'scrollIntoView', { ref: target.ref });
-        return { ok: true, locator: p.locator, ref: target.ref, driver: 'scripting' };
+        return this.#acted(p.locator, target, 'scripting');
       }),
 
     'el.upload': (p: LocatorParams & { files: string[] }, ctx: HandlerContext) =>
@@ -179,13 +194,8 @@ export class ElementHandlers implements HandlerModule {
     }
     const driver = this.drivers.select('preferred');
     await driver.type(ctx.tabId, p.text, p.delayMs);
-    return {
-      ok: true,
-      locator: p.locator ?? null,
-      ...(target ? { ref: target.ref } : {}),
-      driver: driver.kind,
-      ...(warning ? { warning } : {}),
-    };
+    if (target && p.locator !== undefined) return this.#acted(p.locator, target, driver.kind);
+    return { ok: true, locator: null, driver: driver.kind, ...withWarnings(warning) };
   }
 
   async #upload(p: LocatorParams & { files: string[] }, ctx: HandlerContext) {
@@ -221,7 +231,7 @@ export class ElementHandlers implements HandlerModule {
     } finally {
       await this.agent.call(ctx.tabId, 'unmark', { ref: target.ref, attr: MARK_ATTR }).catch(() => undefined);
     }
-    return { ok: true, files: p.files.length, ref: target.ref, driver: 'cdp' };
+    return this.#acted(p.locator, target, 'cdp', { files: p.files.length });
   }
 
   async #drag(p: { from: string; to: string; force?: boolean; timeoutMs: number }, ctx: HandlerContext) {
@@ -231,14 +241,25 @@ export class ElementHandlers implements HandlerModule {
       { stable: true, hitTest: true, force: p.force === true },
     );
     const target = await this.#wait(ctx, { locator: p.to, timeoutMs: p.timeoutMs }, { enabled: false });
+    const result = (kind: Driver['kind']) => ({
+      ok: true,
+      from: p.from,
+      to: p.to,
+      fromRef: source.ref,
+      toRef: target.ref,
+      fromCount: source.count,
+      toCount: target.count,
+      driver: kind,
+      ...withWarnings(ambiguityWarning(p.from, source.count), ambiguityWarning(p.to, target.count)),
+    });
     if (source.draggable) {
       await this.agent.call(ctx.tabId, 'dragHtml5', { from: source.ref, to: target.ref });
-      return { ok: true, driver: 'scripting' };
+      return result('scripting');
     }
     const driver = this.drivers.select('preferred');
     if (driver.kind !== 'cdp') {
       await this.agent.call(ctx.tabId, 'dragMouse', { from: source.ref, to: target.ref });
-      return { ok: true, driver: driver.kind };
+      return result(driver.kind);
     }
     const from = source.point;
     const to = target.point;
@@ -253,7 +274,7 @@ export class ElementHandlers implements HandlerModule {
       });
     }
     await driver.mouse(ctx.tabId, { action: 'up', ...to });
-    return { ok: true, driver: driver.kind };
+    return result(driver.kind);
   }
 
   #wait(
@@ -267,8 +288,26 @@ export class ElementHandlers implements HandlerModule {
     });
   }
 
-  #ok(locator: string, target: ProbeResult, driver: Driver) {
-    return { ok: true, locator, ref: target.ref, driver: driver.kind };
+  /**
+   * The result of an element action: `{ok, locator, ref, count, driver, …extra}`. `count` is how many
+   * elements the locator matched; above 1 the result carries a `warning` (the first visible one was used).
+   */
+  #acted<E extends Record<string, unknown>>(
+    locator: string,
+    target: ProbeResult,
+    driver: Driver['kind'],
+    extra?: E,
+    ref: string = target.ref,
+  ) {
+    return {
+      ok: true as const,
+      locator,
+      ref,
+      count: target.count,
+      ...(extra ?? ({} as E)),
+      driver,
+      ...withWarnings(ambiguityWarning(locator, target.count)),
+    };
   }
 
   async #click(p: Omit<ClickParams, 'clickCount'>, ctx: HandlerContext, clickCount: number) {
@@ -280,7 +319,7 @@ export class ElementHandlers implements HandlerModule {
       clickCount,
       modifierBits(p.modifiers),
     );
-    return this.#ok(p.locator, target, driver);
+    return this.#acted(p.locator, target, driver.kind);
   }
 
   async #clickTarget(
@@ -307,11 +346,11 @@ export class ElementHandlers implements HandlerModule {
       if (value) await driver.insertText(ctx.tabId, value);
       else await driver.press(ctx.tabId, 'Delete');
       const now = await this.agent.call(ctx.tabId, 'value', { ref: target.ref });
-      if (now === null || now === value) return this.#ok(p.locator, target, driver);
+      if (now === null || now === value) return this.#acted(p.locator, target, driver.kind);
       // Masked/typed fields (date, number formats) may reject typed text: set the value directly.
     }
     await this.agent.call(ctx.tabId, 'fill', { ref: target.ref, value });
-    return { ok: true, locator: p.locator, ref: target.ref, driver: 'scripting' };
+    return this.#acted(p.locator, target, 'scripting');
   }
 
   async #setChecked(p: ForceParams, checked: boolean, ctx: HandlerContext) {
@@ -323,7 +362,7 @@ export class ElementHandlers implements HandlerModule {
     });
     const before = await this.agent.call(ctx.tabId, 'checkState', { ref: target.targetRef });
     if (before.checked === checked)
-      return { ok: true, locator: p.locator, ref: target.targetRef, changed: false, driver: 'scripting' };
+      return this.#acted(p.locator, target, 'scripting', { changed: false }, target.targetRef);
     const driver = await this.#clickTarget(ctx.tabId, target, 'left', 1, 0);
     const after = await this.agent.call(ctx.tabId, 'checkState', { ref: target.targetRef });
     if (after.checked !== checked) {
@@ -337,6 +376,6 @@ export class ElementHandlers implements HandlerModule {
         },
       );
     }
-    return { ok: true, locator: p.locator, ref: target.targetRef, changed: true, driver: driver.kind };
+    return this.#acted(p.locator, target, driver.kind, { changed: true }, target.targetRef);
   }
 }
