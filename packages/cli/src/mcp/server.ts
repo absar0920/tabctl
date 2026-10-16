@@ -19,8 +19,8 @@ export async function runMcpServer(options: ToolExecutorOptions): Promise<void> 
     { capabilities: { tools: { listChanged: false } }, instructions: MCP_INSTRUCTIONS },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools as never }));
-  server.setRequestHandler(CallToolRequestSchema, async (request) =>
-    executor.execute(request.params.name, request.params.arguments),
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
+    executor.execute(request.params.name, request.params.arguments, extra.signal),
   );
   const transport = new StdioServerTransport();
   const closed = new Promise<void>((resolve) => {

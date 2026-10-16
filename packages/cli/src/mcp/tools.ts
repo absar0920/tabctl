@@ -65,24 +65,39 @@ export class McpToolExecutor {
     this.#options = options;
   }
 
-  async execute(name: string, args: Record<string, unknown> | undefined): Promise<McpToolResult> {
+  /**
+   * Runs one tool call. Only the commands `tools/list` advertises (`tool: true`) can be called: the
+   * others (`daemon.stop`, `events.subscribe`, …) would act on the shared daemon or the server's own
+   * connection. `signal` is the MCP request's: a cancelled call stops waiting for its answer.
+   */
+  async execute(
+    name: string,
+    args: Record<string, unknown> | undefined,
+    signal?: AbortSignal,
+  ): Promise<McpToolResult> {
     try {
       const method = getCommand(name) ? name : methodFromToolName(name);
       const command = method === undefined ? undefined : getCommand(method);
-      if (!command) throw new TabctlError('E_UNKNOWN_METHOD', `Unknown tool "${name}"`);
+      if (!command?.tool) throw new TabctlError('E_UNKNOWN_METHOD', `Unknown tool "${name}"`);
       const params = validateParams(command, args ?? {});
       if (CHUNKED_READS.has(command.method) && params.maxChars === undefined)
         params.maxChars = MCP_DEFAULT_MAX_CHARS;
-      const result = await this.#call(command.method, params);
+      const result = await this.#call(command.method, params, signal);
       return await this.#shape(command.method, result);
     } catch (error) {
       return errorResult(error);
     }
   }
 
-  async #call(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async #call(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     const client = await this.#options.client();
-    return client.call(method, params, this.#options.call);
+    const base = this.#options.call;
+    const signals = [base.signal, signal].filter((s): s is AbortSignal => s !== undefined);
+    const options: CallOptions =
+      signals.length === 0
+        ? base
+        : { ...base, signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals) };
+    return client.call(method, params, options);
   }
 
   async #shape(method: string, result: unknown): Promise<McpToolResult> {
