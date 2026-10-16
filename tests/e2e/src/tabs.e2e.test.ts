@@ -141,6 +141,21 @@ describe('tabs', () => {
     expect(await cli.ok(['tab', 'reload', '--hard', '--tab', tab])).toMatchObject({ title: 'Page B' });
   });
 
+  it('navigate --wait networkidle in a background tab', async () => {
+    const tab = String(opened.id);
+    const started = Date.now();
+    expect(await cli.ok(['goto', url('/page-a.html'), '--wait', 'networkidle', '--tab', tab])).toMatchObject({
+      url: url('/page-a.html'),
+      status: 'complete',
+      navigated: true,
+    });
+    // Quiet is measured from the load on: at least the 500 ms idle window, far from the page's throttled timers.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+    expect(await cli.ok(['tab', 'wait', '--state', 'networkidle', '--tab', tab])).toMatchObject({
+      status: 'complete',
+    });
+  });
+
   it('navigate follows redirects and normalizes bare localhost URLs', async () => {
     const tab = String(opened.id);
     expect(await cli.ok(['goto', url('/redirect?to=/page-a.html'), '--tab', tab])).toMatchObject({

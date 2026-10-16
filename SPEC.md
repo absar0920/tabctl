@@ -279,7 +279,9 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
   while the debugger is attached), and CDP screenshots run inside a tiny `Page.startScreencast` that keeps
   the tab rendering. A debugger session is never detached for idleness while a command is in flight.
 * Load states: `domcontentloaded`/`load` come from `webNavigation` (fallback `tabs.onUpdated`);
-  `networkidle` = load, then no resource-timing entry for 500 ms (in-page `PerformanceObserver` probe).
+  `networkidle` = load, then no resource-timing entry for 500 ms: an in-page tracker (`PerformanceObserver`
+  plus the resource-timing buffer, installed once per document) only records when the last resource
+  finished; the service worker polls it and owns the deadline (page timers are throttled in background tabs).
   An aborted top-frame load (`net::ERR_ABORTED`, Gecko's NS_BINDING_ABORTED "Error code 2152398850", which
   Firefox also reports when it restarts a navigation in another process) is not an error: the wait goes on
   until a document loads. `tab.back`/`tab.forward` are no-ops without an entry; Firefox's

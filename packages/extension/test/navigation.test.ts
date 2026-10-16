@@ -163,19 +163,59 @@ describe('BrowserNavigationWaiter', () => {
     await waiting;
   });
 
-  it('networkidle runs the in-page probe after load', async () => {
+  it('networkidle polls the in-page activity tracker after load', async () => {
     const { browser, tabId, waiter } = setup();
     const probes: unknown[][] = [];
+    const quietSince = Date.now() - 600;
     browser.scriptHandler = (_f, args) => {
       probes.push(args);
-      return true;
+      return { last: quietSince, now: Date.now() };
     };
     await waiter.waitForState(tabId, 'networkidle', 1000);
-    expect(probes).toEqual([[500, 1000]]);
-    browser.scriptHandler = () => false;
-    await expect(waiter.waitForState(tabId, 'networkidle', 1000)).rejects.toMatchObject({
+    expect(probes).toEqual([['__tabctlNetworkActivity']]);
+    // Busy for good: E_TIMEOUT once the budget is spent.
+    browser.scriptHandler = () => ({ last: Date.now(), now: Date.now() });
+    await expect(waiter.waitForState(tabId, 'networkidle', 300)).rejects.toMatchObject({
       code: 'E_TIMEOUT',
     });
+  });
+
+  it('networkidle waits in the service worker: it ends at the deadline whatever the page does', async () => {
+    const { browser, tabId, waiter } = setup();
+    // The page answers late (throttled timers do not matter: the page only reports timestamps) …
+    let probes = 0;
+    browser.scriptHandler = () => {
+      probes++;
+      return { last: Date.now(), now: Date.now() };
+    };
+    let started = Date.now();
+    expect(await waiter.networkIdle(tabId, 500, 250)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(probes).toBeGreaterThan(1);
+    // … or not at all (a hung page call, e.g. under a dialog).
+    browser.scriptHandler = () => new Promise(() => undefined);
+    started = Date.now();
+    expect(await waiter.networkIdle(tabId, 500, 250)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(400);
+    // Activity that stops: idle once the page has been quiet for idleMs.
+    const busyUntil = Date.now() + 150;
+    browser.scriptHandler = () => ({ last: Math.min(Date.now(), busyUntil), now: Date.now() });
+    started = Date.now();
+    expect(await waiter.networkIdle(tabId, 100, 2000)).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(240);
+  });
+
+  it('networkidle retries a probe that hit a navigation', async () => {
+    const { browser, tabId, waiter } = setup();
+    browser.scriptHandler = () => ({ last: 0, now: Date.now() });
+    const scripting = browser.api.scripting as NonNullable<typeof browser.api.scripting>;
+    const run = scripting.executeScript.bind(scripting);
+    let calls = 0;
+    // The first probe finds no frame (the document was replaced): E_NAVIGATION, retried.
+    scripting.executeScript = ((options: never) =>
+      ++calls === 1 ? Promise.resolve([]) : run(options)) as never;
+    expect(await waiter.networkIdle(tabId, 100, 1000)).toBe(true);
+    expect(calls).toBe(2);
   });
 
   it('waitForUrl matches the current or a future URL', async () => {

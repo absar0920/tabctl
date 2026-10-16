@@ -7,6 +7,7 @@ import type {
   WebRequestDetails,
 } from '../browser/api.js';
 import type { PageScripts } from '../drivers/scripts.js';
+import { backoffInterval, sleep, unlessNavigating } from '../util/time.js';
 import { compileUrlPattern } from './url-pattern.js';
 
 export type LoadState = 'domcontentloaded' | 'load' | 'networkidle';
@@ -54,31 +55,58 @@ const timeoutError = (what: string, ms: number) =>
 
 const closedError = (tabId: number) => new TabctlError('E_TAB_NOT_FOUND', `Tab ${tabId} was closed.`);
 
-/** In-page probe: resolves true once no resource entry was added for `idleMs` (false on timeout). */
-function pageNetworkIdle(idleMs: number, timeoutMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const start = performance.now();
-    let last = start;
-    let observer: PerformanceObserver | undefined;
+/** Isolated-world global holding the per-document network activity tracker. */
+const ACTIVITY_KEY = '__tabctlNetworkActivity';
+
+/** What one in-page read of the tracker reports (page clock, epoch ms). */
+export interface NetworkActivity {
+  /** When the last resource finished loading, or when the tracker was installed if later. */
+  last: number;
+  now: number;
+}
+
+/**
+ * In-page read of network activity. The first call in a document installs a tracker (a
+ * `PerformanceObserver` for resource entries; its install time counts as activity, so quiet is measured
+ * from the first probe on); every call also scans the resource-timing buffer, which sees entries the
+ * observer has not delivered yet. Only reads and stores timestamps: the waiting (and its deadline) runs
+ * in the service worker, because page timers are throttled in background tabs (agent tabs are).
+ */
+function pageNetworkActivity(key: string): NetworkActivity {
+  const clock = () => performance.timeOrigin + performance.now();
+  const store = window as unknown as Record<string, { last: number } | undefined>;
+  let tracker = store[key];
+  if (!tracker) {
+    const created = { last: clock() };
+    tracker = created;
+    store[key] = created;
     try {
-      observer = new PerformanceObserver(() => {
-        last = performance.now();
-      });
-      observer.observe({ type: 'resource', buffered: false });
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const end = performance.timeOrigin + (entry as PerformanceResourceTiming).responseEnd;
+          if (end > created.last) created.last = end;
+        }
+      }).observe({ type: 'resource', buffered: false });
     } catch {
-      observer = undefined;
+      // No observer: the buffer scan below still sees entries (until the buffer is full).
     }
-    const tick = () => {
-      const now = performance.now();
-      if (now - last >= idleMs || now - start >= timeoutMs) {
-        observer?.disconnect();
-        resolve(now - last >= idleMs);
-      } else {
-        setTimeout(tick, Math.min(50, idleMs));
-      }
-    };
-    tick();
-  });
+  }
+  for (const entry of performance.getEntriesByType('resource')) {
+    const end = performance.timeOrigin + (entry as PerformanceResourceTiming).responseEnd;
+    if (end > tracker.last) tracker.last = end;
+  }
+  return { last: tracker.last, now: clock() };
+}
+
+/** Resolves undefined when `promise` has not settled within `ms` (its later outcome is ignored). */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -281,7 +309,27 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     });
   }
 
-  networkIdle(tabId: number, idleMs: number, timeoutMs: number): Promise<boolean> {
-    return this.scripts.run(tabId, pageNetworkIdle, [idleMs, timeoutMs]);
+  /**
+   * Polls the page's activity tracker ({@link pageNetworkActivity}) from the service worker until no
+   * resource finished loading for `idleMs`; false once `timeoutMs` ran out (a hung page call, e.g. under
+   * a dialog, counts as not idle). A probe that hits a navigation is retried.
+   */
+  async networkIdle(tabId: number, idleMs: number, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    for (let attempt = 0; ; attempt++) {
+      const left = deadline - Date.now();
+      const probe = this.scripts.run(tabId, pageNetworkActivity, [ACTIVITY_KEY], { injectImmediately: true });
+      probe.catch(() => undefined); // may settle after the deadline
+      const activity = await within(
+        unlessNavigating(() => probe),
+        Math.max(0, left),
+      );
+      const quietFor = activity ? activity.now - activity.last : 0;
+      if (activity && quietFor >= idleMs) return true;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      const interval = activity ? Math.max(10, Math.min(100, idleMs - quietFor)) : backoffInterval(attempt);
+      await sleep(Math.min(interval, remaining));
+    }
   }
 }
