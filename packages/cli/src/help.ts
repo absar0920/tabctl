@@ -66,7 +66,10 @@ function paramRows(c: CommandSpec): [string, string][] {
   return Object.entries(c.params.properties).map(([name, s]) => {
     const notes: string[] = [];
     if (required.has(name)) notes.push('required');
-    if (s.default !== undefined) notes.push(`default ${JSON.stringify(s.default)}`);
+    // Most descriptions already state their default.
+    if (s.default !== undefined && !/default/i.test(s.description ?? '')) {
+      notes.push(`default ${JSON.stringify(s.default)}`);
+    }
     const short = name === 'tab' ? 't' : undefined;
     return [
       flagLeft(name, short, s.type === 'boolean' ? undefined : typeLabel(s)),
@@ -155,11 +158,12 @@ export function renderNamespaceHelp(words: readonly string[], width: number): st
 
 export function renderRootHelp(width: number): string {
   const namespaces = new Map<string, string[]>();
-  for (const c of COMMANDS) {
-    if (c.cli.path.length < 2) continue;
-    const ns = c.cli.path[0] as string;
-    namespaces.set(ns, [...(namespaces.get(ns) ?? []), c.cli.path.slice(1).join(' ')]);
-  }
+  const addToNamespace = (path: readonly string[]) => {
+    const ns = path[0] as string;
+    namespaces.set(ns, [...(namespaces.get(ns) ?? []), path.slice(1).join(' ')]);
+  };
+  for (const c of COMMANDS) if (c.cli.path.length > 1) addToNamespace(c.cli.path);
+  for (const c of CLI_COMMANDS) if (c.path.length > 1) addToNamespace(c.path);
   const single = COMMANDS.filter((c) => c.cli.path.length === 1).map(
     (c) => [positionalsLabel(c), c.summary] as [string, string],
   );
@@ -170,7 +174,10 @@ export function renderRootHelp(width: number): string {
     ([ns, subs]) =>
       [ns, `${NAMESPACE_TITLES[namespaceOf(ns)] ?? ns}: ${subs.join(', ')}`] as [string, string],
   );
-  const cliRows = CLI_COMMANDS.map((c) => [c.path.join(' '), c.summary] as [string, string]);
+  const cliRows = CLI_COMMANDS.filter((c) => c.path.length === 1).map((c) => {
+    const usage = c.usage.replace(/^tabctl /, '');
+    return [usage.length > 34 ? `${c.path.join(' ')} [flags]` : usage, c.summary] as [string, string];
+  });
   return [
     `tabctl ${TABCTL_VERSION} - control real browsers from the command line, built for AI agents`,
     '',
