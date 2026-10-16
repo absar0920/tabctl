@@ -4,6 +4,7 @@ export * from './errors.js';
 export * from './events.js';
 export * from './frames.js';
 export * from './locator.js';
+export * from './pid.js';
 export { NAMESPACE_TITLES, renderCliReference, usageOf } from './reference.js';
 export { CLI_COMMANDS, GLOBAL_FLAGS } from './registry/cli.js';
 export { kebab } from './registry/define.js';

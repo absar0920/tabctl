@@ -1,9 +1,11 @@
-import { writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { procStatStartTime } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { discover, parseDaemonUrl } from '../src/discovery.js';
+import { discover, isPidFileDaemonRunning, parseDaemonUrl } from '../src/discovery.js';
 
 let dir: string;
 beforeEach(async () => {
@@ -73,6 +75,29 @@ describe('discover', () => {
     writeFileSync(join(dir, 'daemon.pid'), JSON.stringify({ pid: 2 ** 22 + 4321, port: 4100 }));
     expect(discover({ configDir: dir, env: {} }).source).toBe('default');
   });
+
+  it.runIf(process.platform === 'linux')(
+    'ignores a pid file whose pid was reused by another process',
+    async () => {
+      const sleeper = spawn('sleep', ['30'], { stdio: 'ignore' });
+      try {
+        const pid = sleeper.pid as number;
+        for (const record of [{ pid: 1 }, { pid }, { pid, startTime: '1' }]) {
+          writeFileSync(join(dir, 'daemon.pid'), JSON.stringify({ ...record, port: 4100 }));
+          expect(discover({ configDir: dir, env: {} }).source, JSON.stringify(record)).toBe('default');
+          expect(isPidFileDaemonRunning(record)).toBe(false);
+        }
+        // Same pid and start time: still the process that wrote the file.
+        const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+        const startTime = procStatStartTime(stat);
+        expect(startTime).toMatch(/^\d+$/);
+        writeFileSync(join(dir, 'daemon.pid'), JSON.stringify({ pid, startTime, port: 4100 }));
+        expect(discover({ configDir: dir, env: {} }).source).toBe('pidfile');
+      } finally {
+        sleeper.kill();
+      }
+    },
+  );
 
   it('takes the token from option > env > file', () => {
     writeFileSync(join(dir, 'token'), 'file');

@@ -1,8 +1,9 @@
+import { unlinkSync } from 'node:fs';
 import { TabctlError } from '@tabctl/protocol';
 import type { DaemonConnector } from '../connector.js';
 import type { Io } from '../io.js';
 import type { Outcome, Printer } from '../output/printer.js';
-import { isAlive, readPid } from '../pid.js';
+import { isAlive, readPid, readPidInfo } from '../pid.js';
 import type { CommandHook, WireContext } from './types.js';
 
 /**
@@ -84,7 +85,12 @@ export class DaemonStopHook implements CommandHook {
       client = await this.#connector.connect({ autostart: false });
     } catch (error) {
       if (error instanceof TabctlError && error.code === 'E_DAEMON_UNAVAILABLE') {
-        return { result: { stopping: false, running: false }, method, human: 'The daemon is not running.' };
+        const stale = await this.#removeStalePidFile();
+        return {
+          result: { stopping: false, running: false, ...(stale ? { removedStalePidFile: stale } : {}) },
+          method,
+          human: `The daemon is not running.${stale ? ` Removed the stale ${stale}.` : ''}`,
+        };
       }
       throw error;
     }
@@ -98,5 +104,23 @@ export class DaemonStopHook implements CommandHook {
     const result: Record<string, unknown> = { stopping: true };
     if (pid !== undefined) result.pid = pid;
     return { result, method, human: `Daemon stopped${pid === undefined ? '' : ` (pid ${pid})`}.` };
+  }
+
+  /**
+   * A pid file whose process is gone, or is not the daemon that wrote it (pid reused), would only
+   * mislead discovery: remove it. Returns its path when removed.
+   */
+  async #removeStalePidFile(): Promise<string | undefined> {
+    const path = this.#connector.paths().pid;
+    const info = readPidInfo(path);
+    if (!info) return undefined;
+    const { isPidFileDaemonRunning } = await import('@tabctl/client');
+    if (isPidFileDaemonRunning(info)) return undefined;
+    try {
+      unlinkSync(path);
+      return path;
+    } catch {
+      return undefined;
+    }
   }
 }

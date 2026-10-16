@@ -11,9 +11,11 @@ import {
   exitCodeFor,
   type Frame,
   isErrorCode,
+  isPidFileOwnerRunning,
   isTabctlError,
   normalizeUrl,
   okResponse,
+  procStatStartTime,
   resolveConfigPaths,
   TABCTL_VERSION,
   TabctlError,
@@ -197,5 +199,29 @@ describe('normalizeUrl', () => {
     ['127.0.0.1:8080', 'http://127.0.0.1:8080'],
   ])('%s -> %s', (input, expected) => {
     expect(normalizeUrl(input)).toBe(expected);
+  });
+});
+
+describe('pid file owner identity', () => {
+  const stat =
+    '4242 (tabctld (node) x) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 1945853057 1000';
+  it('reads the start time even when the command name has spaces and parentheses', () => {
+    expect(procStatStartTime(stat)).toBe('1945853057');
+    expect(procStatStartTime('garbage')).toBeUndefined();
+  });
+
+  it('prefers the start time, then the command line, then liveness', () => {
+    expect(isPidFileOwnerRunning({}, { alive: false })).toBe(false);
+    expect(isPidFileOwnerRunning({ startTime: '5' }, { alive: true, startTime: '5', cmdline: 'x' })).toBe(
+      true,
+    );
+    expect(
+      isPidFileOwnerRunning({ startTime: '5' }, { alive: true, startTime: '6', cmdline: 'tabctld' }),
+    ).toBe(false);
+    expect(isPidFileOwnerRunning({}, { alive: true, startTime: '6', cmdline: '/sbin/init' })).toBe(false);
+    expect(isPidFileOwnerRunning({}, { alive: true, cmdline: 'node /x/dist/tabctld.js --foreground' })).toBe(
+      true,
+    );
+    expect(isPidFileOwnerRunning({}, { alive: true })).toBe(true);
   });
 });

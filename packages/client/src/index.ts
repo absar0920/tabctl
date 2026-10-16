@@ -23,6 +23,7 @@ export {
   type DiscoveryOptions,
   discover,
   type EndpointSource,
+  isPidFileDaemonRunning,
   parseDaemonUrl,
 } from './discovery.js';
 export { EventStream, eventMatches } from './events.js';

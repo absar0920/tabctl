@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ import { DefaultInstanceRegistry } from '../src/instances.js';
 import { JsonLogger, MemoryLogSink } from '../src/logger.js';
 import { parseDaemonArgs } from '../src/main.js';
 import { isLoopback, resolveOptions } from '../src/options.js';
-import { PidLock, readPidFile } from '../src/pid-lock.js';
+import { PidLock, probePid, readPidFile } from '../src/pid-lock.js';
 import { FileScriptLibrary } from '../src/scripts.js';
 import { closest } from '../src/suggest.js';
 import { ensureTokenFile } from '../src/token-store.js';
@@ -135,6 +136,54 @@ describe('pid lock', () => {
     next.acquire();
     expect(readPidFile(path)?.pid).toBe(process.pid);
     next.release();
+  });
+
+  it('takes over a pid file whose pid now belongs to another process (or to this one)', async () => {
+    const path = join(dir, 'daemon.pid');
+    // A previous incarnation of this very process (same pid after a container restart).
+    writeFileSync(path, JSON.stringify({ pid: process.pid, port: 1 }));
+    const own = new PidLock(path);
+    own.acquire();
+    own.release();
+    // pid 1 / a live unrelated process: alive, but not the daemon that wrote the file.
+    const sleeper = spawn('sleep', ['30'], { stdio: 'ignore' });
+    try {
+      for (const pid of [1, sleeper.pid as number]) {
+        writeFileSync(path, JSON.stringify({ pid, port: 38163 }));
+        const lock = new PidLock(path);
+        lock.acquire();
+        expect(readPidFile(path)?.pid).toBe(process.pid);
+        lock.release();
+      }
+      // The recorded start time decides when the command line is not enough.
+      const probe = probePid(sleeper.pid as number);
+      expect(probe.alive).toBe(true);
+      if (probe.startTime !== undefined) {
+        writeFileSync(path, JSON.stringify({ pid: sleeper.pid, startTime: probe.startTime }));
+        expect(() => new PidLock(path).acquire()).toThrow(/already running/);
+        writeFileSync(path, JSON.stringify({ pid: sleeper.pid, startTime: '1' }));
+        const lock = new PidLock(path);
+        lock.acquire();
+        lock.release();
+      }
+    } finally {
+      sleeper.kill();
+    }
+  });
+
+  it('records its start time and names the pid file in the refusal hint', () => {
+    const path = join(dir, 'daemon.pid');
+    const lock = new PidLock(path);
+    lock.acquire();
+    if (process.platform === 'linux') expect(readPidFile(path)?.startTime).toMatch(/^\d+$/);
+    try {
+      new PidLock(path).acquire();
+      expect.unreachable();
+    } catch (error) {
+      expect((error as { hint?: string }).hint).toContain(path);
+    } finally {
+      lock.release();
+    }
   });
 });
 

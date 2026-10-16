@@ -145,8 +145,13 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   connections with no traffic or pong for a whole interval. It answers app-level `ping` with `pong`.
 * **Files** (config dir: `$TABCTL_CONFIG_DIR` > `$XDG_CONFIG_HOME/tabctl` > `~/.config/tabctl`, mode 0700):
   `token` (0600), `config.json` (`host`, `port`, `logLevel`, `requireExtensionToken`, `defaultInstance`),
-  `daemon.pid` (JSON `{pid, host, port, version, startedAt}`; the lock: one daemon per config dir,
-  stale files are taken over), `daemon.log` (JSON lines `{ts, level, msg, …}`, rotated to `.1` at
+  `daemon.pid` (JSON `{pid, startTime?, host, port, version, startedAt}`; the lock: one daemon per config
+  dir, stale files are taken over. A pid alone is not proof: the owner counts as running only if it is a
+  process of this user (EPERM = someone else's), with the recorded `startTime` (Linux `/proc/<pid>/stat`)
+  where both are known, else a command line naming `tabctld` where readable — so a pid reused after a
+  crash/reboot/container restart, or this very process, does not block the daemon or autostart.
+  Discovery applies the same check, and `daemon stop` deletes a stale file when no daemon answers;
+  the refusal hint names the pid file), `daemon.log` (JSON lines `{ts, level, msg, …}`, rotated to `.1` at
   10 MiB on start), `scripts/<name>.js` (first line `// @description …` holds the description).
 * **Binary.** `tabctld [--host] [--port] [--config-dir] [--log-level debug|info|warn|error|silent]
   [--foreground] [--require-extension-token]`; bundled to `packages/daemon/dist/tabctld.js`, exported

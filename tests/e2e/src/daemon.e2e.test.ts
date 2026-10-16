@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { InstanceInfo } from '@tabctl/protocol';
 import { describe, expect, inject, it } from 'vitest';
@@ -146,6 +148,45 @@ describe('errors and auth', () => {
       code: 'E_DAEMON_UNAVAILABLE',
       exitCode: 12,
     });
+  });
+});
+
+describe('stale daemon.pid', () => {
+  it('a pid file naming a reused pid does not block autostart; daemon stop clears a stale file', async () => {
+    const sleeper = spawn('sleep', ['60'], { stdio: 'ignore' });
+    let daemonPid: number | undefined;
+    try {
+      // pid 1 (another user's process) and a live process of ours that is not tabctld.
+      for (const [i, stalePid] of [1, sleeper.pid as number].entries()) {
+        const dir = `${ctx.root}/stale-pid-${i}`;
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        const port = await unusedPort();
+        await writeFile(`${dir}/config.json`, JSON.stringify({ port }));
+        await writeFile(`${dir}/daemon.pid`, JSON.stringify({ pid: stalePid, port: await unusedPort() }));
+        const isolated = new Cli({ TABCTL_CONFIG_DIR: dir });
+        const status = await isolated.ok<{ pid: number; port: number }>(['status']);
+        daemonPid = status.pid;
+        expect(status.port).toBe(port);
+        expect(status.pid).not.toBe(stalePid);
+        expect(JSON.parse(await readFile(`${dir}/daemon.pid`, 'utf8'))).toMatchObject({
+          pid: status.pid,
+          port,
+        });
+        expect(await isolated.ok(['daemon', 'stop'])).toMatchObject({ stopping: true, pid: status.pid });
+        daemonPid = undefined;
+
+        // A stale file left behind is removed by `daemon stop` instead of misleading discovery.
+        await writeFile(`${dir}/daemon.pid`, JSON.stringify({ pid: stalePid, port }));
+        expect(await isolated.ok(['daemon', 'stop', '--no-autostart'])).toMatchObject({
+          stopping: false,
+          running: false,
+          removedStalePidFile: `${dir}/daemon.pid`,
+        });
+      }
+    } finally {
+      sleeper.kill();
+      if (daemonPid !== undefined) process.kill(daemonPid, 'SIGTERM');
+    }
   });
 });
 

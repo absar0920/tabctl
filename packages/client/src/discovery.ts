@@ -6,6 +6,9 @@ import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   ENV,
+  isPidFileOwnerRunning,
+  type PidProbe,
+  procStatStartTime,
   resolveConfigPaths,
   TabctlError,
 } from '@tabctl/protocol';
@@ -56,14 +59,29 @@ const readText = (path: string): string | undefined => {
   }
 };
 
-const alive = (pid: number): boolean => {
+/**
+ * Whether the daemon recorded in a pid file still runs. Not just "the pid is alive": after a crash,
+ * reboot or container restart the pid may belong to another process. Compares the recorded start time
+ * (else the command line) through `/proc` where available: cheap enough for every CLI call.
+ */
+export function isPidFileDaemonRunning(info: { pid: number; startTime?: string }): boolean {
+  if (info.pid === process.pid) return true; // a daemon embedded in this very process
+  // Only a process of this user can be the daemon of our (0700) config dir: EPERM means someone else's.
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    process.kill(info.pid, 0);
+  } catch {
+    return false;
   }
-};
+  const probe: PidProbe = { alive: true };
+  try {
+    const startTime = procStatStartTime(readFileSync(`/proc/${info.pid}/stat`, 'utf8'));
+    if (startTime !== undefined) probe.startTime = startTime;
+    probe.cmdline = readFileSync(`/proc/${info.pid}/cmdline`, 'utf8').split('\0').join(' ').trim();
+  } catch {
+    // No /proc (macOS, Windows): the pid being alive is all we know.
+  }
+  return isPidFileOwnerRunning(info, probe);
+}
 
 const validPort = (value: unknown): number | undefined => {
   const n = typeof value === 'string' && value !== '' ? Number(value) : value;
@@ -130,7 +148,15 @@ export function discover(options: DiscoveryOptions = {}): DaemonEndpoint {
   } else {
     const pid = readJson(paths.pid);
     const pidPort = validPort(pid?.port);
-    if (pid && pidPort && typeof pid.pid === 'number' && alive(pid.pid)) {
+    if (
+      pid &&
+      pidPort &&
+      typeof pid.pid === 'number' &&
+      isPidFileDaemonRunning({
+        pid: pid.pid,
+        ...(typeof pid.startTime === 'string' ? { startTime: pid.startTime } : {}),
+      })
+    ) {
       found = make(typeof pid.host === 'string' ? pid.host : DEFAULT_HOST, pidPort, 'pidfile');
     } else {
       const config = readJson(paths.config);
