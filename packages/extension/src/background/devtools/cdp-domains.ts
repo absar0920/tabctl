@@ -45,8 +45,8 @@ export class RefCountedDomains implements CdpDomains {
       const left = (current?.get(domain) ?? 0) - 1;
       if (current && left <= 0) {
         current.delete(domain);
-        if (this.sessions.isAttached(tabId))
-          await this.sessions.send(tabId, `${domain}.disable`).catch(() => undefined);
+        // Never re-attaches (the tab may have left agent control): a detached session has no domains.
+        await this.sessions.sendIfAttached(tabId, `${domain}.disable`).catch(() => undefined);
       } else current?.set(domain, left);
       releaseHold();
     };

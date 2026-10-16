@@ -43,6 +43,7 @@ import { TabHandlers } from './handlers/tabs.js';
 import { WaitHandlers } from './handlers/wait.js';
 import { ProbeActionability } from './page/actionability.js';
 import { ScriptingPageAgent } from './page/agent.js';
+import { AgentTabAccess } from './tabs/access.js';
 import { GroupTabGuard } from './tabs/guard.js';
 import { BrowserNavigationWaiter } from './tabs/navigation.js';
 import { HANDLERS, TOKENS } from './tokens.js';
@@ -114,14 +115,21 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
         : new VirtualGroupProvider(r.resolve(T.browser)),
   });
   c.register(T.tabGuard, { useClass: GroupTabGuard, deps: [T.browser, T.groups] });
-  c.register(T.pageScripts, { useClass: ScriptingPageScripts, deps: [T.browser] });
+  c.register(T.tabAccess, { useClass: AgentTabAccess, deps: [T.groups, T.control] });
+  c.register(T.pageScripts, { useClass: ScriptingPageScripts, deps: [T.browser, T.tabAccess] });
   c.register(T.navigation, { useClass: BrowserNavigationWaiter, deps: [T.browser, T.pageScripts] });
 
   c.register(T.cdpSessions, {
     useFactory: (r) => {
       const api = r.resolve(T.browser);
       return api.debugger
-        ? new DebuggerSessions(api.debugger, api.tabs, r.resolve(T.groups), r.resolve(T.logger))
+        ? new DebuggerSessions(
+            api.debugger,
+            api.tabs,
+            r.resolve(T.groups),
+            r.resolve(T.tabAccess),
+            r.resolve(T.logger),
+          )
         : undefined;
     },
   });
@@ -131,7 +139,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
       return sessions ? new CdpDriver(sessions) : undefined;
     },
   });
-  c.register(T.pageAgent, { useClass: ScriptingPageAgent, deps: [T.browser] });
+  c.register(T.pageAgent, { useClass: ScriptingPageAgent, deps: [T.browser, T.tabAccess] });
   c.register(T.actionability, { useClass: ProbeActionability, deps: [T.pageAgent] });
   c.register(T.scriptingDriver, { useClass: ScriptingDriver, deps: [T.browser, T.pageScripts, T.pageAgent] });
   c.register(T.drivers, {

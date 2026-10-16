@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
 import { BrowserNavigationWaiter, isAbortedNavigation } from '../src/background/tabs/navigation.js';
 import { FakeBrowser, settle } from './fakes/fake-browser.js';
+import { allowAllTabs } from './fakes/helpers.js';
 
 function setup(options: { webNavigation?: boolean } = {}) {
   const browser = new FakeBrowser({ autoLoad: false, ...options });
   browser.createWindow();
   const tab = browser.createTab({ url: 'https://a.test/' });
-  const waiter = new BrowserNavigationWaiter(browser.api, new ScriptingPageScripts(browser.api));
+  const waiter = new BrowserNavigationWaiter(
+    browser.api,
+    new ScriptingPageScripts(browser.api, allowAllTabs),
+  );
   return { browser, tabId: tab.id as number, waiter };
 }
 

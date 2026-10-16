@@ -27,6 +27,7 @@ import type { EventForwarder } from './events.js';
 import type { GroupProvider } from './groups/provider.js';
 import type { Actionability } from './page/actionability.js';
 import type { PageAgent } from './page/agent.js';
+import type { TabAccess } from './tabs/access.js';
 import type { TabGuard } from './tabs/guard.js';
 import type { NavigationWaiter } from './tabs/navigation.js';
 import type { UiBridge } from './ui/bridge.js';
@@ -42,6 +43,7 @@ export const TOKENS = {
   control: token<ControlState>('ControlState'),
   groups: token<GroupProvider>('GroupProvider'),
   tabGuard: token<TabGuard>('TabGuard'),
+  tabAccess: token<TabAccess>('TabAccess'),
   navigation: token<NavigationWaiter>('NavigationWaiter'),
   pageScripts: token<PageScripts>('PageScripts'),
   cdpSessions: token<CdpSessions | undefined>('CdpSessions'),

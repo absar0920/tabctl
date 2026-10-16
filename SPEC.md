@@ -236,6 +236,12 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
 * Extension handler modules: see `packages/extension/src/background/dispatch/handler.ts` (one class per
   command family, registered in the composition root; the dispatcher validates params, checks
   `requires`, the pause switch and resolves the guarded tab before a handler runs).
+* Agent control is re-checked at every page-level step, not only at dispatch (`tabs/access.ts`): each CDP
+  command or hold (`CdpSessions.send/hold`, also before and after attaching), each `scripting.executeScript`
+  and each page-agent call fails with `E_TAB_NOT_CONTROLLED` once the tab left its group (and `E_PERMISSION`
+  while paused), so multi-step commands (typing with a delay, polling waits, auto-wait then click) stop at
+  their next step. Cleanup of the agent's own effects never attaches (`sendIfAttached`) or runs as an
+  explicit `cleanup` script.
 
 ## 6. Element addressing (the "mapper")
 

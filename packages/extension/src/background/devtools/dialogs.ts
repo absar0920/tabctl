@@ -204,16 +204,16 @@ export class DialogService {
     await this.documents.set(tabId, SCRIPT_KEY, install);
     return async () => {
       this.documents.delete(tabId, SCRIPT_KEY);
-      await this.#drain(tabId, this.#state(tabId));
+      await this.#drain(tabId, this.#state(tabId), true);
       await this.scripts
-        .run(tabId, installDialogPolicy, [HOOK_KEY, 'none', null], { world: 'MAIN' })
+        .run(tabId, installDialogPolicy, [HOOK_KEY, 'none', null], { world: 'MAIN', cleanup: true })
         .catch(() => undefined);
     };
   }
 
-  async #drain(tabId: number, state: TabDialogs): Promise<void> {
+  async #drain(tabId: number, state: TabDialogs, cleanup = false): Promise<void> {
     const raw = (await this.scripts
-      .run(tabId, drainDialogs, [HOOK_KEY], { world: 'MAIN' })
+      .run(tabId, drainDialogs, [HOOK_KEY], { world: 'MAIN', cleanup })
       .catch(() => [])) as DialogRecord[];
     for (const record of raw) this.#record(tabId, state, record);
   }

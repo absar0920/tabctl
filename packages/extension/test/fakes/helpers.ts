@@ -1,12 +1,16 @@
 import type { Capability } from '@tabctl/protocol';
 import { createBackgroundContainer, startBackground } from '../../src/background/container.js';
 import { StaticEnvironment } from '../../src/background/env/instance.js';
+import type { TabAccess } from '../../src/background/tabs/access.js';
 import { TOKENS } from '../../src/background/tokens.js';
 import type { Logger } from '../../src/shared/logger.js';
 import { StorageSettingsStore } from '../../src/shared/settings-store.js';
 import { FakeBrowser } from './fake-browser.js';
 
 export const silentLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/** Tab access for unit tests of page-level services that run outside agent groups. */
+export const allowAllTabs: TabAccess = { assert() {} };
 
 export const chromeEnv = (
   caps: Capability[] = ['debugger', 'tabGroups', 'scripting', 'webNavigation', 'cookies'],

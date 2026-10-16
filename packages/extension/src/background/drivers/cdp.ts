@@ -119,7 +119,7 @@ export class CdpDriver implements Driver {
       return { value: JSON.parse(json), type };
     } finally {
       void this.sessions
-        .send(tabId, 'Runtime.releaseObjectGroup', { objectGroup: OBJECT_GROUP })
+        .sendIfAttached(tabId, 'Runtime.releaseObjectGroup', { objectGroup: OBJECT_GROUP })
         .catch(() => undefined);
     }
   }

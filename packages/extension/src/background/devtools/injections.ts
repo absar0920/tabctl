@@ -64,8 +64,9 @@ export class InjectionService {
       injection = {
         driver: 'cdp',
         remove: async () => {
+          // Cleanup never re-attaches: a detached session took its init scripts with it.
           await sessions
-            .send(tabId, 'Page.removeScriptToEvaluateOnNewDocument', { identifier })
+            .sendIfAttached(tabId, 'Page.removeScriptToEvaluateOnNewDocument', { identifier })
             .catch(() => undefined);
           await release();
         },

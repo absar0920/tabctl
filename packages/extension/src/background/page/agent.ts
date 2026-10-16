@@ -11,6 +11,7 @@ import {
 } from '../../page/protocol.js';
 import type { BrowserApi } from '../browser/api.js';
 import { scriptFailure } from '../drivers/scripts.js';
+import type { TabAccess } from '../tabs/access.js';
 
 /**
  * Calls operations of the page agent (`src/page`), injecting it on first use in each document. The
@@ -31,7 +32,10 @@ function callAgent(key: string, version: string, missing: string, op: string, ar
 }
 
 export class ScriptingPageAgent implements PageAgent {
-  constructor(private readonly api: BrowserApi) {}
+  constructor(
+    private readonly api: BrowserApi,
+    private readonly access: TabAccess,
+  ) {}
 
   async call<K extends AgentOp>(tabId: number, op: K, args: AgentArgs<K>): Promise<AgentResult<K>> {
     let response = await this.#exec(tabId, op, args);
@@ -61,6 +65,8 @@ export class ScriptingPageAgent implements PageAgent {
   }
 
   async #exec(tabId: number, op: string, args: unknown): Promise<unknown> {
+    // Every agent call is a step of its own: stop when the tab left agent control or the user paused.
+    this.access.assert(tabId);
     try {
       const [first] = await this.#scripting().executeScript({
         target: { tabId, frameIds: [0] },
@@ -77,6 +83,7 @@ export class ScriptingPageAgent implements PageAgent {
   }
 
   async #inject(tabId: number): Promise<void> {
+    this.access.assert(tabId);
     try {
       await this.#scripting().executeScript({
         target: { tabId, frameIds: [0] },

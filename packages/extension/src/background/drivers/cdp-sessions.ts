@@ -12,6 +12,7 @@ import {
 } from '../browser/api.js';
 import { toTabctlError } from '../dispatch/errors.js';
 import type { GroupProvider } from '../groups/provider.js';
+import type { TabAccess } from '../tabs/access.js';
 import { extensionPageError, isExtensionUrl } from '../tabs/url-policy.js';
 
 export const CDP_VERSION = '1.3';
@@ -34,7 +35,17 @@ interface TabSession {
  * from) a tab showing an extension page: CDP there would evaluate code with the extension's privileges.
  */
 export interface CdpSessions {
+  /**
+   * Sends a command, attaching first when needed. Refused (E_TAB_NOT_CONTROLLED / E_PERMISSION) when the
+   * tab is not under agent control right now (see {@link TabAccess}), so multi-step commands stop at
+   * their next step when the tab leaves its group or the user pauses.
+   */
   send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T>;
+  /**
+   * Cleanup path: sends only over an existing attachment and never attaches (resolves undefined when
+   * the debugger is not attached). Not subject to {@link TabAccess}: it undoes the agent's own effects.
+   */
+  sendIfAttached<T = unknown>(tabId: number, method: string, params?: object): Promise<T | undefined>;
   /** Keeps the debugger attached (e.g. console/network capture) until the returned release is called. */
   hold(tabId: number): Promise<() => void>;
   /** Subscribes to a CDP event of a tab (`*` for all). Does not attach by itself. */
@@ -56,6 +67,7 @@ export class DebuggerSessions implements CdpSessions {
     private readonly debuggerApi: DebuggerApi,
     private readonly tabs: Pick<TabsApi, 'get' | 'onUpdated'>,
     groups: GroupProvider,
+    private readonly access: TabAccess,
     private readonly logger: Logger,
     private readonly idleMs = DEBUGGER_IDLE_DETACH_MS,
   ) {
@@ -70,8 +82,7 @@ export class DebuggerSessions implements CdpSessions {
   }
 
   async send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
-    const session = this.#session(tabId);
-    await session.attached;
+    const session = await this.#ready(tabId);
     session.inflight++;
     this.#clearIdle(session);
     const target: DebuggerSession = sessionId ? { tabId, sessionId } : { tabId };
@@ -79,9 +90,9 @@ export class DebuggerSessions implements CdpSessions {
       return (await this.debuggerApi.sendCommand(target, method, params)) as T;
     } catch (error) {
       if (/not attached/i.test(errorMessage(error))) {
-        // Detached behind our back (e.g. renderer swap): re-attach once and retry.
+        // Detached behind our back (e.g. renderer swap): re-attach once (if still allowed) and retry.
         this.#forget(tabId);
-        await this.#session(tabId).attached;
+        await this.#ready(tabId);
         try {
           return (await this.debuggerApi.sendCommand(target, method, params)) as T;
         } catch (retryError) {
@@ -95,9 +106,25 @@ export class DebuggerSessions implements CdpSessions {
     }
   }
 
+  async sendIfAttached<T = unknown>(tabId: number, method: string, params?: object): Promise<T | undefined> {
+    const session = this.#sessions.get(tabId);
+    if (!session) return undefined;
+    try {
+      await session.attached;
+    } catch {
+      return undefined;
+    }
+    if (this.#sessions.get(tabId) !== session) return undefined;
+    try {
+      return (await this.debuggerApi.sendCommand({ tabId }, method, params)) as T;
+    } catch (error) {
+      if (/not attached/i.test(errorMessage(error))) return undefined;
+      throw cdpError(method, error);
+    }
+  }
+
   async hold(tabId: number): Promise<() => void> {
-    const session = this.#session(tabId);
-    await session.attached;
+    const session = await this.#ready(tabId);
     session.holds++;
     this.#clearIdle(session);
     let released = false;
@@ -109,6 +136,23 @@ export class DebuggerSessions implements CdpSessions {
       session.holds = Math.max(0, session.holds - 1);
       this.#touch(tabId, session);
     };
+  }
+
+  /**
+   * The attached session of a tab the agent may act on now. Checked before attaching and again once
+   * attached: a tab that left agent control while the attach was in flight is detached at once.
+   */
+  async #ready(tabId: number): Promise<TabSession> {
+    this.access.assert(tabId);
+    const session = this.#session(tabId);
+    await session.attached;
+    try {
+      this.access.assert(tabId);
+    } catch (error) {
+      void this.detach(tabId);
+      throw error;
+    }
+    return session;
   }
 
   on(tabId: number, method: string, listener: CdpEventListener): () => void {

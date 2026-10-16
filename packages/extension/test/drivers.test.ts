@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StoredControlState } from '../src/background/control.js';
 import { CdpDriver, remoteValue, withArgs } from '../src/background/drivers/cdp.js';
 import { DebuggerSessions } from '../src/background/drivers/cdp-sessions.js';
 import type { Driver } from '../src/background/drivers/driver.js';
@@ -8,9 +9,10 @@ import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
 import { OptionDriverSelector } from '../src/background/drivers/selector.js';
 import { VirtualGroupProvider } from '../src/background/groups/virtual.js';
 import type { PageAgent } from '../src/background/page/agent.js';
+import { AgentTabAccess } from '../src/background/tabs/access.js';
 import { MAX_RESULT_BYTES, toJsonSafe } from '../src/shared/json-safe.js';
 import { FakeBrowser } from './fakes/fake-browser.js';
-import { chromeEnv, settingsFor, silentLogger } from './fakes/helpers.js';
+import { allowAllTabs, chromeEnv, settingsFor, silentLogger } from './fakes/helpers.js';
 
 async function setup() {
   const browser = new FakeBrowser();
@@ -20,8 +22,10 @@ async function setup() {
   const { tabId } = await groups.create({ title: 'A', color: 'blue' });
   const debuggerApi = browser.api.debugger;
   if (!debuggerApi) throw new Error('no debugger');
-  const sessions = new DebuggerSessions(debuggerApi, browser.api.tabs, groups, silentLogger, 1000);
-  return { browser, groups, tabId, sessions };
+  const control = new StoredControlState(browser.local);
+  const access = new AgentTabAccess(groups, control);
+  const sessions = new DebuggerSessions(debuggerApi, browser.api.tabs, groups, access, silentLogger, 1000);
+  return { browser, groups, tabId, sessions, control };
 }
 
 describe('DebuggerSessions', () => {
@@ -61,6 +65,50 @@ describe('DebuggerSessions', () => {
     expect(sessions.isAttached(tabId)).toBe(true);
     await vi.advanceTimersByTimeAsync(200);
     expect(sessions.isAttached(tabId)).toBe(false);
+    expect(browser.attached.has(tabId)).toBe(false);
+  });
+
+  it('refuses (and never re-attaches) once the tab left its agent group', async () => {
+    const { browser, groups, tabId, sessions } = await setup();
+    await sessions.send(tabId, 'A.one');
+    expect(browser.attached.has(tabId)).toBe(true);
+    await groups.removeTab(tabId); // dragged out / released: tab.removed detaches
+    await vi.advanceTimersByTimeAsync(0);
+    expect(browser.attached.has(tabId)).toBe(false);
+    await expect(sessions.send(tabId, 'A.two')).rejects.toMatchObject({ code: 'E_TAB_NOT_CONTROLLED' });
+    await expect(sessions.hold(tabId)).rejects.toMatchObject({ code: 'E_TAB_NOT_CONTROLLED' });
+    // Cleanup never attaches.
+    expect(await sessions.sendIfAttached(tabId, 'Page.removeScriptToEvaluateOnNewDocument')).toBeUndefined();
+    expect(browser.attached.has(tabId)).toBe(false);
+    expect(browser.sentCommands.map((c) => c.method)).not.toContain('A.two');
+  });
+
+  it('a tab that leaves while the attach is in flight is detached again', async () => {
+    const { browser, groups, tabId, sessions } = await setup();
+    const pending = sessions.send(tabId, 'A.one');
+    await groups.removeTab(tabId);
+    await expect(pending).rejects.toMatchObject({ code: 'E_TAB_NOT_CONTROLLED' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(browser.attached.has(tabId)).toBe(false);
+    expect(browser.sentCommands.map((c) => c.method)).not.toContain('A.one');
+  });
+
+  it('typing with a delay stops at the next keystroke when the tab leaves the group', async () => {
+    const { browser, groups, tabId, sessions } = await setup();
+    const driver = new CdpDriver(sessions);
+    const typing = driver.type(tabId, 'abcdef', 100);
+    const outcome = typing.then(
+      () => 'done',
+      (error: { code?: string }) => error.code,
+    );
+    await vi.advanceTimersByTimeAsync(150); // 'a', 'b' typed
+    await groups.removeTab(tabId);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await outcome).toBe('E_TAB_NOT_CONTROLLED');
+    const typed = browser.sentCommands.filter((c) => c.method.startsWith('Input.')).length;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(browser.sentCommands.filter((c) => c.method.startsWith('Input.')).length).toBe(typed);
+    expect(typed).toBeLessThan(6 * 2);
     expect(browser.attached.has(tabId)).toBe(false);
   });
 
@@ -175,12 +223,14 @@ describe('CdpDriver', () => {
       value: { a: [1, '<div#x>'] },
       type: 'object',
     });
-    const methods = browser.sentCommands.map((c) => c.method);
-    expect(methods.slice(-3)).toEqual([
-      'Runtime.evaluate',
-      'Runtime.callFunctionOn',
-      'Runtime.releaseObjectGroup',
-    ]);
+    // The release is fire-and-forget.
+    await vi.waitFor(() =>
+      expect(browser.sentCommands.map((c) => c.method).slice(-3)).toEqual([
+        'Runtime.evaluate',
+        'Runtime.callFunctionOn',
+        'Runtime.releaseObjectGroup',
+      ]),
+    );
     expect(browser.sentCommands.at(-2)?.params).toMatchObject({ objectId: 'o1', returnByValue: true });
     await driver.evaluate(tabId, {
       expression: 'args[0]',
@@ -276,7 +326,7 @@ const unusedAgent: PageAgent = {
 describe('ScriptingDriver', () => {
   it('runs page functions and unwraps their outcome', async () => {
     const { browser, tabId } = await setup();
-    const scripts = new ScriptingPageScripts(browser.api);
+    const scripts = new ScriptingPageScripts(browser.api, allowAllTabs);
     const driver = new ScriptingDriver(browser.api, scripts, unusedAgent);
     const calls: { name: string; args: unknown[] }[] = [];
     browser.scriptHandler = (func, args) => {
@@ -301,7 +351,11 @@ describe('ScriptingDriver', () => {
 
   it('isolated-world eval blocked by the extension CSP (Firefox MV3) is E_UNSUPPORTED', async () => {
     const { browser, tabId } = await setup();
-    const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api), unusedAgent);
+    const driver = new ScriptingDriver(
+      browser.api,
+      new ScriptingPageScripts(browser.api, allowAllTabs),
+      unusedAgent,
+    );
     browser.scriptHandler = () => ({
       ok: false,
       error: 'EvalError: call to Function() blocked by CSP',
@@ -321,7 +375,11 @@ describe('ScriptingDriver', () => {
 
   it('activates the tab before captureVisibleTab and refuses full-page captures', async () => {
     const { browser, tabId } = await setup();
-    const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api), unusedAgent);
+    const driver = new ScriptingDriver(
+      browser.api,
+      new ScriptingPageScripts(browser.api, allowAllTabs),
+      unusedAgent,
+    );
     expect(await driver.screenshot(tabId, { format: 'png' })).toEqual({ data: 'AAAA', format: 'png' });
     expect(browser.tabs.get(tabId)?.active).toBe(true);
     await expect(driver.screenshot(tabId, { format: 'png', fullPage: true })).rejects.toMatchObject({
@@ -333,9 +391,9 @@ describe('ScriptingDriver', () => {
     const browser = new FakeBrowser();
     browser.createWindow();
     const tab = browser.createTab({});
-    const scripts = new ScriptingPageScripts({ ...browser.api, scripting: undefined } as never);
+    const scripts = new ScriptingPageScripts({ ...browser.api, scripting: undefined } as never, allowAllTabs);
     await expect(scripts.run(tab.id as number, () => 1, [])).rejects.toMatchObject({ code: 'E_UNSUPPORTED' });
-    const real = new ScriptingPageScripts(browser.api);
+    const real = new ScriptingPageScripts(browser.api, allowAllTabs);
     browser.scriptHandler = () => {
       throw new Error('ReferenceError: x is not defined');
     };

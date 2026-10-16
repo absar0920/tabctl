@@ -1,5 +1,6 @@
 import { TabctlError } from '@tabctl/protocol';
 import type { BrowserApi, ExecutionWorld, InjectionResult } from '../browser/api.js';
+import type { TabAccess } from '../tabs/access.js';
 
 export interface RunOptions {
   /** Default `ISOLATED` (the page cannot tamper with tabctl's helpers there). */
@@ -8,6 +9,11 @@ export interface RunOptions {
   frameId?: number;
   /** Run as soon as possible instead of waiting for the document to be idle. */
   injectImmediately?: boolean;
+  /**
+   * Undoes the agent's own effects (restoring dialog functions, draining hooks): allowed even when the
+   * tab just left agent control or the user paused. Everything else is checked with {@link TabAccess}.
+   */
+  cleanup?: boolean;
 }
 
 /**
@@ -24,7 +30,10 @@ export interface PageScripts {
 }
 
 export class ScriptingPageScripts implements PageScripts {
-  constructor(private readonly api: BrowserApi) {}
+  constructor(
+    private readonly api: BrowserApi,
+    private readonly access: TabAccess,
+  ) {}
 
   async run<A extends unknown[], R>(
     tabId: number,
@@ -36,6 +45,7 @@ export class ScriptingPageScripts implements PageScripts {
     if (!scripting) {
       throw new TabctlError('E_UNSUPPORTED', 'The scripting API is unavailable in this browser.');
     }
+    if (!options.cleanup) this.access.assert(tabId);
     let results: InjectionResult<Awaited<R>>[];
     try {
       results = await scripting.executeScript<A, R>({
