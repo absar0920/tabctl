@@ -7,7 +7,11 @@
   "author": "Justin Rondeau",
   "type": "module",
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b && node scripts/build.mjs",
+    "build:dev": "node scripts/build.mjs --dev",
+    "smoke": "node scripts/smoke.mjs",
+    "lint:firefox": "web-ext lint --source-dir dist/firefox --self-hosted",
+    "package:firefox": "web-ext build --source-dir dist/firefox --artifacts-dir dist/artifacts --overwrite-dest"
   },
   "dependencies": {
     "@tabctl/di": "workspace:*",

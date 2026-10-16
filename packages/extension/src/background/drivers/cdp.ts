@@ -1,0 +1,186 @@
+import { TabctlError } from '@tabctl/protocol';
+import type { CdpSessions } from './cdp-sessions.js';
+import type { Driver, EvaluateOptions, MouseInput, Screenshot, ScreenshotOptions } from './driver.js';
+import { type KeyChord, MODIFIER_BITS, parseChord } from './keys.js';
+
+interface RemoteObject {
+  type: string;
+  subtype?: string;
+  value?: unknown;
+  unserializableValue?: string;
+  description?: string;
+}
+
+interface EvaluateResult {
+  result: RemoteObject;
+  exceptionDetails?: { text: string; exception?: RemoteObject; lineNumber?: number; columnNumber?: number };
+}
+
+const UNSERIALIZABLE: Readonly<Record<string, number>> = {
+  NaN: Number.NaN,
+  Infinity: Number.POSITIVE_INFINITY,
+  '-Infinity': Number.NEGATIVE_INFINITY,
+  '-0': -0,
+};
+
+/** Wraps an expression so `args` is in scope: `((args) => (expr))([...])`. */
+export const withArgs = (expression: string, args: readonly unknown[] | undefined): string =>
+  args === undefined ? expression : `((args) => (${expression}\n))(${JSON.stringify(args)})`;
+
+/** Converts a by-value CDP result to plain JSON (undefined → null, NaN/Infinity kept as numbers). */
+export function remoteValue(object: RemoteObject): unknown {
+  if (object.unserializableValue !== undefined) {
+    const special = UNSERIALIZABLE[object.unserializableValue];
+    if (special !== undefined) return special;
+    if (object.unserializableValue.endsWith('n')) return object.unserializableValue; // BigInt
+    return null;
+  }
+  if (object.type === 'undefined') return null;
+  return object.value ?? null;
+}
+
+const BUTTONS = { left: 'left', right: 'right', middle: 'middle' } as const;
+const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
+
+/**
+ * Chromium DevTools-protocol driver: trusted input events, evaluation that ignores the page CSP (in the
+ * main world or a private isolated world), and `Page.captureScreenshot` (full page, clip, background tabs).
+ */
+export class CdpDriver implements Driver {
+  readonly kind = 'cdp' as const;
+
+  constructor(private readonly sessions: CdpSessions) {}
+
+  async evaluate(tabId: number, options: EvaluateOptions): Promise<unknown> {
+    const params: Record<string, unknown> = {
+      expression: withArgs(options.expression, options.args),
+      awaitPromise: options.awaitPromise,
+      returnByValue: true,
+      userGesture: true,
+      replMode: false,
+    };
+    if (options.world === 'isolated') params.contextId = await this.#isolatedContext(tabId);
+    const response = await this.sessions.send<EvaluateResult>(tabId, 'Runtime.evaluate', params);
+    if (response.exceptionDetails) {
+      const details = response.exceptionDetails;
+      const message = details.exception?.description ?? details.exception?.value ?? details.text;
+      throw new TabctlError('E_SCRIPT_ERROR', String(message).split('\n    at ')[0] ?? 'Script error', {
+        data: { line: details.lineNumber, column: details.columnNumber },
+      });
+    }
+    return remoteValue(response.result);
+  }
+
+  async mouse(tabId: number, input: MouseInput): Promise<void> {
+    const button = BUTTONS[input.button ?? 'left'];
+    const base = { x: input.x, y: input.y, modifiers: input.modifiers ?? 0 };
+    const send = (type: string, extra: Record<string, unknown> = {}) =>
+      this.sessions.send(tabId, 'Input.dispatchMouseEvent', { type, ...base, ...extra });
+    switch (input.action) {
+      case 'move':
+        await send('mouseMoved');
+        return;
+      case 'down':
+        await send('mousePressed', {
+          button,
+          buttons: BUTTON_MASK[button],
+          clickCount: input.clickCount ?? 1,
+        });
+        return;
+      case 'up':
+        await send('mouseReleased', { button, clickCount: input.clickCount ?? 1 });
+        return;
+      case 'wheel':
+        await send('mouseWheel', { deltaX: input.deltaX ?? 0, deltaY: input.deltaY ?? 0 });
+        return;
+      case 'click': {
+        const count = input.clickCount ?? 1;
+        await send('mouseMoved');
+        for (let i = 1; i <= count; i++) {
+          await send('mousePressed', { button, buttons: BUTTON_MASK[button], clickCount: i });
+          await send('mouseReleased', { button, clickCount: i });
+        }
+        return;
+      }
+    }
+  }
+
+  async press(tabId: number, chord: string): Promise<void> {
+    const parsed = parseChord(chord);
+    let bits = 0;
+    for (const modifier of parsed.modifiers) {
+      bits |= MODIFIER_BITS[modifier];
+      await this.#key(tabId, 'rawKeyDown', parseChord(modifier), bits);
+    }
+    await this.#key(tabId, parsed.key.text ? 'keyDown' : 'rawKeyDown', parsed, bits);
+    await this.#key(tabId, 'keyUp', parsed, bits);
+    for (const modifier of [...parsed.modifiers].reverse()) {
+      bits &= ~MODIFIER_BITS[modifier];
+      await this.#key(tabId, 'keyUp', parseChord(modifier), bits);
+    }
+  }
+
+  async insertText(tabId: number, text: string): Promise<void> {
+    await this.sessions.send(tabId, 'Input.insertText', { text });
+  }
+
+  async screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot> {
+    const params: Record<string, unknown> = { format: options.format, fromSurface: true };
+    if (options.quality !== undefined && options.format !== 'png') params.quality = options.quality;
+    const scale = options.scale ?? 1;
+    if (options.clip) {
+      params.clip = { ...options.clip, scale };
+      params.captureBeyondViewport = true;
+    } else if (options.fullPage) {
+      const metrics = await this.sessions.send<{ cssContentSize?: { width: number; height: number } }>(
+        tabId,
+        'Page.getLayoutMetrics',
+      );
+      const size = metrics.cssContentSize;
+      if (size) {
+        params.clip = { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale };
+        params.captureBeyondViewport = true;
+      }
+    } else if (scale !== 1) {
+      const metrics = await this.sessions.send<{
+        cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number };
+      }>(tabId, 'Page.getLayoutMetrics');
+      const vp = metrics.cssVisualViewport;
+      params.clip = { x: vp.pageX, y: vp.pageY, width: vp.clientWidth, height: vp.clientHeight, scale };
+    }
+    const { data } = await this.sessions.send<{ data: string }>(tabId, 'Page.captureScreenshot', params);
+    return { data, format: options.format };
+  }
+
+  #key(tabId: number, type: string, chord: KeyChord, modifiers: number): Promise<unknown> {
+    const { key } = chord;
+    const params: Record<string, unknown> = {
+      type,
+      modifiers,
+      key: key.key,
+      code: key.code,
+      windowsVirtualKeyCode: key.keyCode,
+      nativeVirtualKeyCode: key.keyCode,
+    };
+    if (key.location !== undefined) params.location = key.location;
+    if (type === 'keyDown' && key.text) {
+      params.text = key.text;
+      params.unmodifiedText = key.text;
+    }
+    return this.sessions.send(tabId, 'Input.dispatchKeyEvent', params);
+  }
+
+  /** A private JS world in the top frame (CSP-proof, invisible to page scripts). */
+  async #isolatedContext(tabId: number): Promise<number> {
+    const { frameTree } = await this.sessions.send<{ frameTree: { frame: { id: string } } }>(
+      tabId,
+      'Page.getFrameTree',
+    );
+    const { executionContextId } = await this.sessions.send<{ executionContextId: number }>(
+      tabId,
+      'Page.createIsolatedWorld',
+      { frameId: frameTree.frame.id, worldName: 'tabctl' },
+    );
+    return executionContextId;
+  }
+}

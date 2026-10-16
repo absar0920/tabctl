@@ -1,0 +1,214 @@
+import { DEBUGGER_IDLE_DETACH_MS, TabctlError } from '@tabctl/protocol';
+import { Emitter } from '../../shared/emitter.js';
+import type { Logger } from '../../shared/logger.js';
+import { type Debuggee, type DebuggerApi, type DebuggerSession, errorMessage } from '../browser/api.js';
+import { toTabctlError } from '../dispatch/errors.js';
+import type { GroupProvider } from '../groups/provider.js';
+
+export const CDP_VERSION = '1.3';
+
+export type CdpEventListener = (params: unknown, method: string, sessionId?: string) => void;
+
+interface TabSession {
+  attached: Promise<void>;
+  holds: number;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
+/**
+ * Manages `chrome.debugger` attachments: attaches lazily per tab on first use, detaches after
+ * {@link DEBUGGER_IDLE_DETACH_MS} without commands (unless held by a long-running capture), when the tab
+ * leaves its agent group, or when the user cancels the debugging infobar. One browser `onEvent`
+ * listener fans CDP events out to per-tab, per-method subscribers.
+ */
+export interface CdpSessions {
+  send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T>;
+  /** Keeps the debugger attached (e.g. console/network capture) until the returned release is called. */
+  hold(tabId: number): Promise<() => void>;
+  /** Subscribes to a CDP event of a tab (`*` for all). Does not attach by itself. */
+  on(tabId: number, method: string, listener: CdpEventListener): () => void;
+  /** Fires after the debugger detached from a tab (any reason). */
+  onDetach(listener: (event: { tabId: number; reason: string }) => void): () => void;
+  isAttached(tabId: number): boolean;
+  detach(tabId: number): Promise<void>;
+}
+
+export class DebuggerSessions implements CdpSessions {
+  readonly #sessions = new Map<number, TabSession>();
+  /** tabId → method → listeners. Independent of attachment so subscriptions survive re-attaching. */
+  readonly #listeners = new Map<number, Map<string, Set<CdpEventListener>>>();
+  readonly #detached = new Emitter<{ tabId: number; reason: string }>();
+  readonly #unsubscribeGroups: () => void;
+
+  constructor(
+    private readonly debuggerApi: DebuggerApi,
+    groups: GroupProvider,
+    private readonly logger: Logger,
+    private readonly idleMs = DEBUGGER_IDLE_DETACH_MS,
+  ) {
+    debuggerApi.onEvent.addListener(this.#onEvent);
+    debuggerApi.onDetach.addListener(this.#onDetach);
+    this.#unsubscribeGroups = groups.onEvent((event) => {
+      if (event.type !== 'tab.removed') return;
+      this.#listeners.delete(event.tabId);
+      void this.detach(event.tabId);
+    });
+  }
+
+  async send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
+    const session = this.#session(tabId);
+    await session.attached;
+    this.#touch(tabId, session);
+    const target: DebuggerSession = sessionId ? { tabId, sessionId } : { tabId };
+    try {
+      return (await this.debuggerApi.sendCommand(target, method, params)) as T;
+    } catch (error) {
+      if (/not attached/i.test(errorMessage(error))) {
+        // Detached behind our back (e.g. renderer swap): re-attach once and retry.
+        this.#forget(tabId);
+        await this.#session(tabId).attached;
+        try {
+          return (await this.debuggerApi.sendCommand(target, method, params)) as T;
+        } catch (retryError) {
+          throw cdpError(method, retryError);
+        }
+      }
+      throw cdpError(method, error);
+    }
+  }
+
+  async hold(tabId: number): Promise<() => void> {
+    const session = this.#session(tabId);
+    await session.attached;
+    session.holds++;
+    this.#clearIdle(session);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const current = this.#sessions.get(tabId);
+      if (current !== session) return;
+      session.holds = Math.max(0, session.holds - 1);
+      this.#touch(tabId, session);
+    };
+  }
+
+  on(tabId: number, method: string, listener: CdpEventListener): () => void {
+    let byMethod = this.#listeners.get(tabId);
+    if (!byMethod) {
+      byMethod = new Map();
+      this.#listeners.set(tabId, byMethod);
+    }
+    let set = byMethod.get(method);
+    if (!set) {
+      set = new Set();
+      byMethod.set(method, set);
+    }
+    set.add(listener);
+    return () => {
+      const methods = this.#listeners.get(tabId);
+      const current = methods?.get(method);
+      if (!methods || !current) return;
+      current.delete(listener);
+      if (current.size === 0) methods.delete(method);
+      if (methods.size === 0) this.#listeners.delete(tabId);
+    };
+  }
+
+  onDetach(listener: (event: { tabId: number; reason: string }) => void): () => void {
+    return this.#detached.on(listener);
+  }
+
+  isAttached(tabId: number): boolean {
+    return this.#sessions.has(tabId);
+  }
+
+  async detach(tabId: number): Promise<void> {
+    const session = this.#sessions.get(tabId);
+    if (!session) return;
+    this.#forget(tabId);
+    try {
+      await session.attached;
+      await this.debuggerApi.detach({ tabId });
+    } catch {
+      // Already detached or the tab is gone.
+    }
+    this.#detached.emit({ tabId, reason: 'detached' });
+  }
+
+  async dispose(): Promise<void> {
+    this.debuggerApi.onEvent.removeListener(this.#onEvent);
+    this.debuggerApi.onDetach.removeListener(this.#onDetach);
+    this.#unsubscribeGroups();
+    await Promise.all([...this.#sessions.keys()].map((tabId) => this.detach(tabId)));
+    this.#detached.clear();
+  }
+
+  #session(tabId: number): TabSession {
+    let session = this.#sessions.get(tabId);
+    if (session) return session;
+    const attached = this.debuggerApi.attach({ tabId }, CDP_VERSION).catch((error: unknown) => {
+      const message = errorMessage(error);
+      // Attached by an earlier service-worker instance: adopt the existing attachment.
+      if (/already attached/i.test(message) && !/another debugger/i.test(message)) return;
+      if (this.#sessions.get(tabId) === session) this.#sessions.delete(tabId);
+      throw cdpError('attach', error);
+    });
+    session = { attached, holds: 0, idleTimer: undefined };
+    this.#sessions.set(tabId, session);
+    return session;
+  }
+
+  #touch(tabId: number, session: TabSession): void {
+    this.#clearIdle(session);
+    if (session.holds > 0) return;
+    session.idleTimer = setTimeout(() => {
+      if (this.#sessions.get(tabId) === session && session.holds === 0) {
+        this.logger.debug(`detaching idle debugger from tab ${tabId}`);
+        void this.detach(tabId);
+      }
+    }, this.idleMs);
+  }
+
+  #clearIdle(session: TabSession): void {
+    clearTimeout(session.idleTimer);
+    session.idleTimer = undefined;
+  }
+
+  #forget(tabId: number): void {
+    const session = this.#sessions.get(tabId);
+    if (!session) return;
+    this.#clearIdle(session);
+    this.#sessions.delete(tabId);
+  }
+
+  readonly #onEvent = (source: DebuggerSession, method: string, params?: unknown): void => {
+    if (source.tabId === undefined) return;
+    const listeners = this.#listeners.get(source.tabId);
+    if (!listeners) return;
+    for (const key of [method, '*']) {
+      const set = listeners.get(key);
+      if (!set) continue;
+      for (const listener of set) {
+        try {
+          listener(params, method, source.sessionId);
+        } catch (error) {
+          this.logger.error(`CDP listener for ${method} failed`, error);
+        }
+      }
+    }
+  };
+
+  readonly #onDetach = (source: Debuggee, reason: string): void => {
+    if (source.tabId === undefined || !this.#sessions.has(source.tabId)) return;
+    this.#forget(source.tabId);
+    this.#detached.emit({ tabId: source.tabId, reason });
+  };
+}
+
+/** Maps CDP failures: protocol errors keep their message; access errors get E_PERMISSION etc. */
+function cdpError(method: string, error: unknown): TabctlError {
+  const mapped = toTabctlError(error);
+  if (mapped.code !== 'E_INTERNAL') return mapped;
+  return new TabctlError('E_INTERNAL', `CDP ${method} failed: ${mapped.message}`, { cause: error });
+}

@@ -1,0 +1,63 @@
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+h1 {
+  font-size: 20px;
+}
+.card {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.small {
+  font-size: 12px;
+  word-break: break-all;
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 8px 0 0;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  margin: 0;
+}
+label {
+  display: block;
+  margin: 10px 0;
+  font-weight: 500;
+}
+label input,
+label select {
+  margin-top: 4px;
+}
+label small {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+}
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 400;
+}
+label.check input {
+  width: auto;
+  margin: 0;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 20px;
+}
+code {
+  font-size: 12px;
+}

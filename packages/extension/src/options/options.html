@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>tabctl options</title>
+  <link rel="stylesheet" href="../static/common.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>tabctl options</h1>
+    <p class="muted">The extension dials out to the tabctl daemon and only controls tabs in agent tab groups.</p>
+
+    <section class="card">
+      <div><span id="dot" class="dot"></span><strong id="state">…</strong></div>
+      <div id="detail" class="muted small"></div>
+      <dl id="instance" class="muted small"></dl>
+    </section>
+
+    <form id="form">
+      <h2>Connection</h2>
+      <label>Daemon URL
+        <input id="daemonUrl" type="url" required placeholder="ws://127.0.0.1:47321/ext" spellcheck="false">
+        <small class="muted">The daemon's extension endpoint (<code>tabctl status</code> shows host and port).</small>
+      </label>
+      <label>Pairing token
+        <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="(not required on loopback)">
+        <small class="muted">Needed when the daemon requires extension tokens (always when it listens on a non-loopback address). Find it in <code>~/.config/tabctl/token</code>.</small>
+      </label>
+      <label>Instance label
+        <input id="label" type="text" spellcheck="false" placeholder="e.g. work-chrome">
+        <small class="muted">Select this browser with <code>tabctl --browser &lt;label&gt;</code>. Empty = browser name + id.</small>
+      </label>
+
+      <h2>Agent groups</h2>
+      <label>Default group title
+        <input id="groupTitle" type="text" required>
+        <small class="muted">Also used to recover agent groups after a browser restart.</small>
+      </label>
+      <label>Default group color
+        <select id="groupColor"></select>
+      </label>
+      <label class="check">
+        <input id="autoCreateGroup" type="checkbox">
+        Create an agent group automatically when the agent opens a tab and none exists
+      </label>
+
+      <h2>Automation</h2>
+      <label>Debugger (Chrome DevTools protocol) usage
+        <select id="debugger">
+          <option value="auto">auto — use it when a command benefits (trusted input, full-page screenshots)</option>
+          <option value="always">always — prefer it for every command</option>
+          <option value="never">never — scripting only (no "is being debugged" bar; CDP-only commands fail)</option>
+        </select>
+      </label>
+
+      <div class="actions">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="reset">Restore defaults</button>
+        <span id="saved" class="muted"></span>
+      </div>
+    </form>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

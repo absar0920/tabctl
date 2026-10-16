@@ -71,7 +71,8 @@ container throws (use `c.override(token, provider)` in tests); a singleton depen
 via transients) on a `scoped` service throws a *captive dependency* error; `useValue` instances are owned
 by the caller and only disposed with `{ useValue, dispose: true | fn }`; factories/classes accept
 `dispose: false | (instance) => …`; scopes can `register` local providers; `await using` is supported. Every service in daemon,
-CLI and extension is composed in a single `composition root` file (`src/container.ts`) per package.
+CLI and extension is composed in a single `composition root` file (`src/container.ts`) per package
+(extension: `src/background/container.ts`, since popup/options pages are separate bundles without DI).
 Services depend on **interfaces + tokens**, never on concrete classes (testability: tests swap fakes).
 
 ---
@@ -165,7 +166,8 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   extension must send the pairing token (set in the extension options page).
 * Extension only operates on tabs inside **controlled groups** (see §4). Commands targeting other
   tabs fail with `E_TAB_NOT_CONTROLLED`. `tab.open` always opens inside a controlled group.
-* The extension popup shows connection state and offers a kill switch ("Pause agent control").
+* The extension popup shows connection state and offers a kill switch ("Pause agent control"). While
+  paused the extension stays connected but rejects every command with `E_PERMISSION`.
 
 ## 4. Controlled tab groups
 
@@ -174,8 +176,13 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   browser restart by matching group title prefix (default title: `🤖 Agent`, configurable).
 * `GroupProvider` interface with two implementations, chosen at startup by capability detection:
   * `NativeGroupProvider` — Chromium browsers and Firefox ≥ 138 (`tabGroups` API).
-  * `VirtualGroupProvider` — fallback: extension-tracked set of tab ids (+ optional title prefix badge),
-    persisted in `storage.session`/`storage.local`.
+  * `VirtualGroupProvider` — fallback: extension-tracked set of tab ids (member tabs get an "AI"
+    toolbar badge), persisted in `storage.session`/`storage.local`. Group ids are small integers
+    (1, 2, …); tabs opened from a member tab (links, `window.open`) join its group.
+* Recovery detail: each persisted record whose group id vanished re-adopts one live group, first by equal
+  title, then by the configured title prefix; released groups are dropped from the records and are never
+  re-adopted. Browsers cannot keep pinned tabs inside tab groups, so `tab.pin` (pinned=true) fails with
+  `E_UNSUPPORTED` for native groups (it would silently drop the tab out of agent control).
 * Popup actions: *Create agent group* (from current tab or new tab), *Add current tab to agent group*,
   *Remove current tab*, *Release group*, *Pause/Resume*, shows instance label + connection status.
 * Options page: daemon URL (default `ws://127.0.0.1:47321/ext`), pairing token, instance label,
@@ -196,6 +203,13 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   Synthetic events, `captureVisibleTab` screenshots (activates tab first), DOM-based everything else.
 * Selection: option `debugger: auto` → CDP when the capability exists and the command benefits, else
   Scripting. Each command result includes `driver: 'cdp' | 'scripting'` when relevant.
+  `DriverSelector.select('required' | 'preferred' | 'none')`; `always` prefers CDP for everything,
+  `never` disables it (commands whose registry entry `requires: ['debugger']` then fail with `E_UNSUPPORTED`).
+* Load states: `domcontentloaded`/`load` come from `webNavigation` (fallback `tabs.onUpdated`);
+  `networkidle` = load, then no resource-timing entry for 500 ms (in-page `PerformanceObserver` probe).
+* Extension handler modules: see `packages/extension/src/background/dispatch/handler.ts` (one class per
+  command family, registered in the composition root; the dispatcher validates params, checks
+  `requires`, the pause switch and resolves the guarded tab before a handler runs).
 
 ## 6. Element addressing (the "mapper")
 

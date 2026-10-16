@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>tabctl</title>
+  <link rel="stylesheet" href="../static/common.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>tabctl</h1>
+      <div id="instance" class="muted">…</div>
+    </div>
+    <button type="button" id="options" title="Options">⚙</button>
+  </header>
+
+  <section class="status">
+    <div><span id="dot" class="dot"></span><span id="state">Starting…</span></div>
+    <div id="detail" class="muted small"></div>
+  </section>
+
+  <div id="paused" class="banner hidden">Agent control is paused. Commands are rejected.</div>
+
+  <h2>This tab</h2>
+  <div id="tab-state" class="muted">…</div>
+  <div class="row">
+    <button type="button" id="add-tab">Add to agent group</button>
+    <button type="button" id="remove-tab" class="hidden">Remove from agent group</button>
+  </div>
+
+  <h2>Agent groups</h2>
+  <ul id="groups"></ul>
+  <div class="row">
+    <button type="button" id="create-from-tab" class="primary">New group from this tab</button>
+    <button type="button" id="create-new">New group + tab</button>
+  </div>
+  <div class="row">
+    <button type="button" id="release" class="danger">Release group</button>
+    <button type="button" id="pause">Pause agent control</button>
+  </div>
+  <div class="row">
+    <button type="button" id="reconnect">Reconnect</button>
+  </div>
+  <div id="error" class="error hidden"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
