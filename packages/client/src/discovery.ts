@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import {
+  CLIENT_PATH,
+  type ConfigPaths,
+  DEFAULT_HOST,
+  DEFAULT_PORT,
+  ENV,
+  resolveConfigPaths,
+  TabctlError,
+} from '@tabctl/protocol';
+
+export interface DiscoveryOptions {
+  /** Daemon URL (`ws://host:port`, path optional). Wins over everything else. */
+  url?: string;
+  /** Auth token. Default: env TABCTL_TOKEN, then the token file. */
+  token?: string;
+  /** Config directory (default: env TABCTL_CONFIG_DIR, XDG_CONFIG_HOME/tabctl, ~/.config/tabctl). */
+  configDir?: string;
+  /** Environment to read (default process.env). */
+  env?: Readonly<Record<string, string | undefined>>;
+}
+
+export type EndpointSource = 'option' | 'env' | 'pidfile' | 'config' | 'default';
+
+export interface DaemonEndpoint {
+  /** Full client URL, e.g. ws://127.0.0.1:47321/client. */
+  url: string;
+  host: string;
+  port: number;
+  token: string | undefined;
+  paths: ConfigPaths;
+  /** Where the address came from. */
+  source: EndpointSource;
+  /** True when the daemon is on this machine (autostart is possible). */
+  local: boolean;
+}
+
+const LOOPBACK = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/i;
+
+const readJson = (path: string): Record<string, unknown> | undefined => {
+  try {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const readText = (path: string): string | undefined => {
+  try {
+    const text = readFileSync(path, 'utf8').trim();
+    return text === '' ? undefined : text;
+  } catch {
+    return undefined;
+  }
+};
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+const validPort = (value: unknown): number | undefined => {
+  const n = typeof value === 'string' && value !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 65_535 ? n : undefined;
+};
+
+export function configPaths(options: Pick<DiscoveryOptions, 'configDir' | 'env'> = {}): ConfigPaths {
+  const env = options.env ?? process.env;
+  return resolveConfigPaths(
+    options.configDir ? { ...env, [ENV.configDir]: options.configDir } : env,
+    homedir(),
+  );
+}
+
+/** Parses `ws://h:p[/path]`, `http(s)://…` or `h:p` into a client URL. */
+export function parseDaemonUrl(input: string): { url: string; host: string; port: number } {
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input) ? input : `ws://${input}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    throw new TabctlError('E_INVALID_PARAMS', `Invalid daemon URL "${input}"`, {
+      hint: 'Use ws://127.0.0.1:47321 (env TABCTL_URL or --daemon-url).',
+    });
+  }
+  if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
+  else if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
+  if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+    throw new TabctlError('E_INVALID_PARAMS', `Unsupported daemon URL scheme "${parsed.protocol}"`);
+  }
+  if (parsed.pathname === '' || parsed.pathname === '/') parsed.pathname = CLIENT_PATH;
+  const port = parsed.port === '' ? (parsed.protocol === 'wss:' ? 443 : 80) : Number(parsed.port);
+  return { url: parsed.toString(), host: parsed.hostname, port };
+}
+
+const make = (
+  host: string,
+  port: number,
+  source: EndpointSource,
+): { url: string; host: string; port: number; source: EndpointSource } => ({
+  url: `ws://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}${CLIENT_PATH}`,
+  host,
+  port,
+  source,
+});
+
+/**
+ * Finds the daemon: `url` option > TABCTL_URL > TABCTL_HOST/TABCTL_PORT > pid file of a running
+ * daemon > config.json host/port > 127.0.0.1:47321. Token: option > TABCTL_TOKEN > token file.
+ */
+export function discover(options: DiscoveryOptions = {}): DaemonEndpoint {
+  const env = options.env ?? process.env;
+  const paths = configPaths(options);
+  let found: { url: string; host: string; port: number; source: EndpointSource };
+  const envUrl = env[ENV.url];
+  const envHost = env[ENV.host];
+  const envPort = validPort(env[ENV.port]);
+  if (options.url) {
+    found = { ...parseDaemonUrl(options.url), source: 'option' };
+  } else if (envUrl) {
+    found = { ...parseDaemonUrl(envUrl), source: 'env' };
+  } else if (envHost || envPort) {
+    found = make(envHost || DEFAULT_HOST, envPort ?? DEFAULT_PORT, 'env');
+  } else {
+    const pid = readJson(paths.pid);
+    const pidPort = validPort(pid?.port);
+    if (pid && pidPort && typeof pid.pid === 'number' && alive(pid.pid)) {
+      found = make(typeof pid.host === 'string' ? pid.host : DEFAULT_HOST, pidPort, 'pidfile');
+    } else {
+      const config = readJson(paths.config);
+      const host = typeof config?.host === 'string' ? config.host : undefined;
+      const port = validPort(config?.port);
+      found =
+        host || port
+          ? make(host ?? DEFAULT_HOST, port ?? DEFAULT_PORT, 'config')
+          : make(DEFAULT_HOST, DEFAULT_PORT, 'default');
+    }
+  }
+  const token = options.token ?? (env[ENV.token] || undefined) ?? readText(paths.token);
+  return { ...found, token, paths, local: LOOPBACK.test(found.host) };
+}

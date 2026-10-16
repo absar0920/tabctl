@@ -1,0 +1,100 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { connectOrStart, type DaemonSpawner, ensureDaemon } from '../src/autostart.js';
+
+const FAKE_DAEMON = fileURLToPath(new URL('./fixtures/fake-daemon.mjs', import.meta.url));
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => resolve(port));
+    });
+  });
+
+let dir: string;
+let port: number;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'tabctl-autostart-'));
+  port = await freePort();
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe('connectOrStart', () => {
+  it('spawns a detached daemon and connects to it on the discovered address', async () => {
+    const client = await connectOrStart({
+      configDir: dir,
+      env: { TABCTL_PORT: String(port) },
+      daemonEntry: FAKE_DAEMON,
+    });
+    const info = await client.call<{ pid: number; args: string[] }>('daemon.status');
+    expect(info.pid).not.toBe(process.pid);
+    expect(info.args).toEqual(['--host', '127.0.0.1', '--port', String(port), '--config-dir', dir]);
+    expect(client.daemonVersion).toBe('fake');
+    // Already running: no second spawn.
+    const spawner = vi.fn<DaemonSpawner>();
+    const again = await connectOrStart({ configDir: dir, env: { TABCTL_PORT: String(port) }, spawner });
+    expect(spawner).not.toHaveBeenCalled();
+    await again.close();
+    await client.call('daemon.stop');
+    await client.closed;
+  });
+
+  it('does not spawn when autostart is off or the daemon is remote', async () => {
+    const spawner = vi.fn<DaemonSpawner>();
+    await expect(
+      connectOrStart({ configDir: dir, env: { TABCTL_PORT: String(port) }, autostart: false, spawner }),
+    ).rejects.toMatchObject({ code: 'E_DAEMON_UNAVAILABLE' });
+    await expect(
+      connectOrStart({ configDir: dir, env: {}, url: 'ws://tabctl-host.invalid:1', spawner }),
+    ).rejects.toMatchObject({ code: 'E_DAEMON_UNAVAILABLE' });
+    expect(spawner).not.toHaveBeenCalled();
+  });
+
+  it('reports a daemon that exits instead of starting', async () => {
+    const spawner: DaemonSpawner = () => ({ exitCode: 1, error: undefined });
+    const started = Date.now();
+    const error = await connectOrStart({
+      configDir: dir,
+      env: { TABCTL_PORT: String(port) },
+      spawner,
+      daemonEntry: 'unused',
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'E_DAEMON_UNAVAILABLE', message: /exited with code 1/ });
+    expect((error as { hint: string }).hint).toContain(join(dir, 'daemon.log'));
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('gives up after startTimeoutMs', async () => {
+    const spawner: DaemonSpawner = () => ({ exitCode: undefined, error: undefined });
+    const error = await connectOrStart({
+      configDir: dir,
+      env: { TABCTL_PORT: String(port) },
+      spawner,
+      daemonEntry: 'unused',
+      startTimeoutMs: 200,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'E_DAEMON_UNAVAILABLE', message: /within 200 ms/ });
+  });
+});
+
+describe('ensureDaemon', () => {
+  it('reports whether it started the daemon', async () => {
+    const options = { configDir: dir, env: { TABCTL_PORT: String(port) }, daemonEntry: FAKE_DAEMON };
+    const first = await ensureDaemon(options);
+    expect(first.started).toBe(true);
+    expect(first.endpoint.port).toBe(port);
+    const second = await ensureDaemon(options);
+    expect(second.started).toBe(false);
+    const client = await connectOrStart(options);
+    await client.call('daemon.stop');
+    await client.closed;
+  });
+});

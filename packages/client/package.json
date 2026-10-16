@@ -22,7 +22,6 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@tabctl/di": "workspace:*",
     "@tabctl/protocol": "workspace:*",
     "ws": "^8.22.0"
   },

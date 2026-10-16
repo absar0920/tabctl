@@ -1,0 +1,88 @@
+import { writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { discover, parseDaemonUrl } from '../src/discovery.js';
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'tabctl-discovery-'));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe('parseDaemonUrl', () => {
+  it('normalizes scheme and path', () => {
+    expect(parseDaemonUrl('ws://127.0.0.1:5000')).toEqual({
+      url: 'ws://127.0.0.1:5000/client',
+      host: '127.0.0.1',
+      port: 5000,
+    });
+    expect(parseDaemonUrl('localhost:7').url).toBe('ws://localhost:7/client');
+    expect(parseDaemonUrl('http://h:8/custom').url).toBe('ws://h:8/custom');
+    expect(parseDaemonUrl('https://h').url).toBe('wss://h/client');
+    expect(parseDaemonUrl('ws://[::1]:9')).toMatchObject({ host: '[::1]', port: 9 });
+    expect(() => parseDaemonUrl('ftp://x')).toThrow(/scheme/);
+    expect(() => parseDaemonUrl('ws://')).toThrow(/Invalid daemon URL/);
+  });
+});
+
+describe('discover', () => {
+  it('defaults to 127.0.0.1:47321 and reads the token file', () => {
+    writeFileSync(join(dir, 'token'), 'abc\n');
+    const endpoint = discover({ configDir: dir, env: {} });
+    expect(endpoint).toMatchObject({
+      url: 'ws://127.0.0.1:47321/client',
+      host: '127.0.0.1',
+      port: 47321,
+      token: 'abc',
+      source: 'default',
+      local: true,
+    });
+    expect(endpoint.paths.dir).toBe(dir);
+  });
+
+  it('uses config.json, then a live pid file, then env, then the option', () => {
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ port: 4000 }));
+    expect(discover({ configDir: dir, env: {} })).toMatchObject({ port: 4000, source: 'config' });
+    writeFileSync(
+      join(dir, 'daemon.pid'),
+      JSON.stringify({ pid: process.pid, host: '127.0.0.1', port: 4100 }),
+    );
+    expect(discover({ configDir: dir, env: {} })).toMatchObject({ port: 4100, source: 'pidfile' });
+    expect(discover({ configDir: dir, env: { TABCTL_PORT: '4200' } })).toMatchObject({
+      port: 4200,
+      source: 'env',
+    });
+    expect(discover({ configDir: dir, env: { TABCTL_URL: 'ws://10.0.0.5:4300' } })).toMatchObject({
+      port: 4300,
+      source: 'env',
+      local: false,
+    });
+    expect(
+      discover({ configDir: dir, env: { TABCTL_URL: 'ws://x:1' }, url: 'ws://127.0.0.1:4400' }),
+    ).toMatchObject({
+      port: 4400,
+      source: 'option',
+    });
+  });
+
+  it('ignores a pid file of a dead daemon', () => {
+    writeFileSync(join(dir, 'daemon.pid'), JSON.stringify({ pid: 2 ** 22 + 4321, port: 4100 }));
+    expect(discover({ configDir: dir, env: {} }).source).toBe('default');
+  });
+
+  it('takes the token from option > env > file', () => {
+    writeFileSync(join(dir, 'token'), 'file');
+    expect(discover({ configDir: dir, env: { TABCTL_TOKEN: 'env' } }).token).toBe('env');
+    expect(discover({ configDir: dir, env: { TABCTL_TOKEN: 'env' }, token: 'opt' }).token).toBe('opt');
+    expect(discover({ configDir: join(dir, 'missing'), env: {} }).token).toBeUndefined();
+  });
+
+  it('honours TABCTL_CONFIG_DIR and XDG_CONFIG_HOME', () => {
+    expect(discover({ env: { TABCTL_CONFIG_DIR: dir } }).paths.dir).toBe(dir);
+    expect(discover({ env: { XDG_CONFIG_HOME: dir } }).paths.dir).toBe(join(dir, 'tabctl'));
+  });
+});
