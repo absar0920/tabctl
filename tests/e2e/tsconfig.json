@@ -12,9 +12,6 @@
   "references": [
     {
       "path": "../../packages/protocol"
-    },
-    {
-      "path": "../../packages/client"
     }
   ]
 }

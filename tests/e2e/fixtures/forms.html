@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Forms</title>
+<style>body{font:16px sans-serif} label{display:block;margin:4px 0}</style>
+</head>
+<body>
+<h1>Sign up</h1>
+<form id="signup" action="/submit" method="post">
+  <label for="name">Full name</label>
+  <input id="name" name="name" placeholder="Jane Doe" required>
+  <label>Email <input id="email" name="email" type="email" value="pre@example.com"></label>
+  <label>Password <input id="password" name="password" type="password" value="hunter2"></label>
+  <label for="plan">Plan</label>
+  <select id="plan" name="plan">
+    <option value="free">Free</option>
+    <option value="pro" selected>Pro</option>
+    <option value="team">Team</option>
+  </select>
+  <label><input id="terms" type="checkbox" name="terms"> I accept the terms</label>
+  <label><input type="radio" name="size" value="s" checked> Small</label>
+  <label><input type="radio" name="size" value="l"> Large</label>
+  <label for="bio">Bio</label>
+  <textarea id="bio" name="bio">Hello</textarea>
+  <button id="submit" type="submit">Create account</button>
+  <button id="disabled-btn" type="button" disabled>Disabled action</button>
+</form>
+
+<h2>Controlled input</h2>
+<!-- Simulates React's controlled input: the value lives in JS state and the DOM value is reset from
+     state on every render. Setting input.value directly (without the native setter + input event)
+     gets reverted, exactly like React's value tracker. -->
+<div id="react-root">
+  <label for="controlled">Controlled</label>
+  <input id="controlled" name="controlled">
+  <p>State: <span id="controlled-state"></span></p>
+</div>
+<script>
+  (() => {
+    const input = document.getElementById('controlled');
+    const out = document.getElementById('controlled-state');
+    const state = { value: 'initial' };
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    let tracked = state.value;
+    // React-like value tracker: a direct `input.value = x` assignment updates the tracker, so the
+    // following input event looks like "no change" and is ignored.
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get() { return native.get.call(this); },
+      set(v) { tracked = String(v); native.set.call(this, v); },
+    });
+    function render() { native.set.call(input, state.value); tracked = state.value; out.textContent = state.value; }
+    input.addEventListener('input', () => {
+      const current = native.get.call(input);
+      if (current === tracked) return; // tracker says unchanged → React drops the event
+      state.value = current;
+      render();
+    });
+    render();
+    window.__controlledState = state;
+  })();
+  document.getElementById('signup').addEventListener('submit', (e) => {
+    e.preventDefault();
+    window.__submitted = Object.fromEntries(new FormData(e.target));
+  });
+</script>
+</body>
+</html>

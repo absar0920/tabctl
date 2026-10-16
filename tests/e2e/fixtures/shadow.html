@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Shadow DOM</title></head>
+<body>
+<h1>Shadow DOM</h1>
+<div id="open-host"></div>
+<x-closed id="closed-host"></x-closed>
+<script>
+  const open = document.getElementById('open-host').attachShadow({ mode: 'open' });
+  open.innerHTML = '<p>Inside open shadow</p><button id="open-btn">Open shadow button</button><input id="open-input" aria-label="Shadow input">';
+  open.getElementById('open-btn').addEventListener('click', () => { window.__openClicked = true; });
+  customElements.define('x-closed', class extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: 'closed' });
+      root.innerHTML = '<button id="closed-btn">Closed shadow button</button>';
+    }
+  });
+</script>
+</body></html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Noise</title></head>
+<body>
+<h1>Console and network noise</h1>
+<button type="button" id="make-noise">Make noise</button>
+<script>
+  console.log('noise: page loaded', { n: 1 });
+  console.warn('noise: a warning');
+  console.error('noise: an error');
+  document.getElementById('make-noise').addEventListener('click', () => {
+    console.info('noise: clicked');
+    fetch('/api/data.json').then((r) => r.json()).then((d) => console.log('noise: data', d.ok));
+    fetch('/api/missing.json').catch(() => {});
+  });
+  fetch('/api/data.json');
+</script>
+</body></html>

@@ -190,7 +190,9 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
   default group title/color, debugger usage (`auto|always|never`), auto-create group when agent opens a
   tab and none exists (default **on**).
 * "Current tab": each controlled group tracks the last tab the agent acted on (or the active tab of
-  that group). Commands without `--tab` use it. `tab.select` changes it explicitly.
+  that group). Commands without `--tab` use it. `tab.select` changes it explicitly. When the current
+  tab leaves the group (closed, moved, released) the previously current tab of that group takes over
+  (groups remember a short stack of recently current tabs).
 * **Bootstrap file.** If the extension package contains `bootstrap.json` (`{daemonUrl?, token?, label?}`,
   all strings), the background reads it at startup (`fetch(runtime.getURL('bootstrap.json'))`, missing file =
   no-op) and applies the present keys over the stored settings (persisting them). `tabctl launch` writes it
@@ -471,6 +473,17 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   (env `TABCTL_CHROME` override) with `--headless=new --load-extension`, fixture server serving
   `tests/e2e/fixtures/*.html`, real daemon on a random port, real CLI binary. Cover every command
   family. Firefox E2E is best effort (`web-ext` + Firefox if available).
+  Harness (`tests/e2e/src/harness/`, wired by `src/global-setup.ts`): rebuilds the packages when a
+  source is newer than `packages/cli/dist/tabctl.mjs`, `packages/daemon/dist/tabctld.js` or the
+  extension build (`TABCTL_E2E_BUILD=auto|always|never`); serves `tests/e2e/fixtures` plus dynamic routes
+  (`/slow?ms=`, `/redirect?to=`, `/api/data.json`, `/files/report.txt` attachment, a strict CSP header on
+  `/csp.html`) on a random port; starts `tabctld --foreground --port 0` with a temp config dir (port read
+  from `daemon.pid`); launches Chrome with a copy of `dist/chrome` whose `bootstrap.json` sets the daemon
+  URL and label; and runs the bundled CLI as a subprocess with `TABCTL_CONFIG_DIR` (inherited
+  `TABCTL_*` variables are dropped) and `--json`. Every process gets its own process group and is killed
+  (SIGTERM, then SIGKILL) at teardown or on runner exit; `TABCTL_E2E_KEEP=1` keeps the temp dir. One
+  browser is shared by all files (they run serially, each in its own agent group); files needing more
+  browsers launch them (`instances.e2e.test.ts` also exercises `tabctl launch`).
 * `pnpm verify` = lint + typecheck + unit + build + e2e. Must pass green.
 
 ## 11. Docs (`docs/`)

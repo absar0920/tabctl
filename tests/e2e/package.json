@@ -6,15 +6,13 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "test": "vitest run --config vitest.config.ts"
   },
   "devDependencies": {
     "@tabctl/cli": "workspace:*",
-    "@tabctl/client": "workspace:*",
     "@tabctl/daemon": "workspace:*",
     "@tabctl/extension": "workspace:*",
-    "@tabctl/protocol": "workspace:*",
-    "@types/ws": "^8.18.2",
-    "ws": "^8.22.0"
+    "@tabctl/protocol": "workspace:*"
   }
 }
