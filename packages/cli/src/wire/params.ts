@@ -1,5 +1,13 @@
 import type { CallOptions } from '@tabctl/client';
-import { type CommandSpec, ENV, formatIssues, TabctlError, usageOf, validate } from '@tabctl/protocol';
+import {
+  type CommandSpec,
+  ENV,
+  formatIssues,
+  MAX_TIMEOUT_MS,
+  TabctlError,
+  usageOf,
+  validate,
+} from '@tabctl/protocol';
 import type { GlobalOptions } from '../argv/parser.js';
 
 /**
@@ -21,7 +29,10 @@ export function validateParams(
   });
 }
 
-/** Parses `--timeout` (milliseconds; `s`/`m` suffixes accepted). */
+/**
+ * Parses `--timeout` (milliseconds; `s`/`m` suffixes accepted). Must be at least 1 ms; values above
+ * {@link MAX_TIMEOUT_MS} (≈ 24.8 days, "no limit" in practice) are clamped to it.
+ */
 export function parseTimeout(text: string | undefined): number | undefined {
   if (text === undefined) return undefined;
   const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m)?\s*$/.exec(text);
@@ -32,7 +43,13 @@ export function parseTimeout(text: string | undefined): number | undefined {
   }
   const n = Number(m[1]);
   const factor = m[2] === 's' ? 1000 : m[2] === 'm' ? 60_000 : 1;
-  return Math.round(n * factor);
+  const ms = Math.round(n * factor);
+  if (ms < 1) {
+    throw new TabctlError('E_INVALID_PARAMS', `Invalid --timeout "${text}": must be at least 1 ms`, {
+      hint: `Milliseconds, e.g. --timeout 60000 (or 60s, 2m); at most ${MAX_TIMEOUT_MS} (larger values are clamped).`,
+    });
+  }
+  return Math.min(ms, MAX_TIMEOUT_MS);
 }
 
 /** Call options from global flags: `--browser` (env TABCTL_BROWSER) and `--timeout`. */

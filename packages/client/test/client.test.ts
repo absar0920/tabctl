@@ -139,6 +139,26 @@ describe('TabctlClient.call', () => {
     }
   });
 
+  it('does not give up at once on huge timeouts (setTimeout overflow)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { channel, client } = await connected();
+      let settled = false;
+      const pending = client.call('wait.time', { ms: 3000 }, { timeoutMs: 99_999_999_999 });
+      void pending.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(false);
+      const req = channel.requests().at(-1) as RequestFrame;
+      channel.receive({ t: 'res', id: req.id, ok: true, result: { waitedMs: 3000 } });
+      await expect(pending).resolves.toEqual({ waitedMs: 3000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('supports AbortSignal', async () => {
     const { client } = await connected();
     const controller = new AbortController();

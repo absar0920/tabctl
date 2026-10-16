@@ -3,6 +3,7 @@ import {
   type EventFrame,
   encodeFrame,
   type HelloFrame,
+  MAX_TIMEOUT_MS,
   PROTOCOL_VERSION,
   type RequestFrame,
   TABCTL_VERSION,
@@ -195,10 +196,11 @@ export class TabctlClient {
       };
       if (options.timeoutMs !== undefined) {
         // The daemon answers with E_TIMEOUT; this only guards against a daemon that went silent.
+        // Clamped: a longer delay would make setTimeout fire at once (the daemon clamps too).
         pending.timer = setTimeout(() => {
           this.#take(id);
           reject(new TabctlError('E_TIMEOUT', `${method}: no answer from the daemon`));
-        }, options.timeoutMs + CLIENT_GRACE_MS);
+        }, Math.min(options.timeoutMs + CLIENT_GRACE_MS, MAX_TIMEOUT_MS));
       }
       if (signal) {
         const onAbort = () => {

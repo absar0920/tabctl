@@ -6,6 +6,7 @@ import {
   errorResponse,
   formatIssues,
   getCommand,
+  MAX_TIMEOUT_MS,
   methodFromToolName,
   okResponse,
   type RequestFrame,
@@ -19,8 +20,6 @@ import type { InstanceRegistry } from './instances.js';
 import type { Logger } from './logger.js';
 import { closest } from './suggest.js';
 
-/** Largest delay accepted by setTimeout. */
-const MAX_TIMEOUT_MS = 2_147_483_647;
 /** Extra time granted over a command's own `timeoutMs`/`ms` param so its own error wins. */
 const TIMEOUT_MARGIN_MS = 1_000;
 /** Responses at least this large are forwarded without being parsed (SPEC §9). */

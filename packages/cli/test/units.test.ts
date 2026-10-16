@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TabctlClient } from '@tabctl/client';
-import { CLI_COMMANDS, COMMANDS, NAMESPACE_TITLES, TabctlError } from '@tabctl/protocol';
+import { CLI_COMMANDS, COMMANDS, MAX_TIMEOUT_MS, NAMESPACE_TITLES, TabctlError } from '@tabctl/protocol';
 import { describe, expect, it } from 'vitest';
 import { FIREFOX_ENV, firefoxCacheDir, SystemBrowserFinder, which } from '../src/browsers/finder.js';
 import type { DaemonConnector } from '../src/connector.js';
@@ -94,6 +94,24 @@ describe('parseTimeout', () => {
     expect(parseTimeout('1.5m')).toBe(90_000);
     expect(parseTimeout(undefined)).toBeUndefined();
     expect(() => parseTimeout('soon')).toThrow(/Invalid --timeout/);
+  });
+
+  it('rejects timeouts below 1 ms instead of sending a malformed frame', () => {
+    for (const text of ['0', '0.4', '0ms', '0s']) {
+      expect(() => parseTimeout(text)).toThrow(/must be at least 1 ms/);
+      try {
+        parseTimeout(text);
+      } catch (error) {
+        expect(error).toMatchObject({ code: 'E_INVALID_PARAMS' });
+      }
+    }
+    expect(parseTimeout('0.6')).toBe(1);
+  });
+
+  it('clamps huge timeouts to the largest timer delay', () => {
+    expect(parseTimeout('99999999999')).toBe(MAX_TIMEOUT_MS);
+    expect(parseTimeout('100000m')).toBe(MAX_TIMEOUT_MS);
+    expect(parseTimeout(String(MAX_TIMEOUT_MS))).toBe(MAX_TIMEOUT_MS);
   });
 });
 

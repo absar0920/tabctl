@@ -1,5 +1,5 @@
 import { unlinkSync } from 'node:fs';
-import { TabctlError } from '@tabctl/protocol';
+import { MAX_TIMEOUT_MS, TabctlError } from '@tabctl/protocol';
 import type { DaemonConnector } from '../connector.js';
 import type { Io } from '../io.js';
 import type { Outcome, Printer } from '../output/printer.js';
@@ -39,7 +39,7 @@ export class EventsHook implements CommandHook {
       timer = setTimeout(() => {
         timedOut = true;
         stream.close();
-      }, ctx.call.timeoutMs);
+      }, Math.min(ctx.call.timeoutMs, MAX_TIMEOUT_MS));
     }
     void this.#io.interrupted().then(() => stream.close());
     let received = 0;

@@ -11,6 +11,11 @@ export const DEFAULT_EXTENSION_URL = `ws://${DEFAULT_HOST}:${DEFAULT_PORT}${EXTE
 export const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 /** Default per-request timeout enforced by the daemon. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * Largest request timeout (≈ 24.8 days, the largest delay `setTimeout` accepts; longer delays fire at
+ * once). Larger requested timeouts are clamped to it everywhere.
+ */
+export const MAX_TIMEOUT_MS = 2_147_483_647;
 /** Application-level ping interval (also keeps the MV3 service worker alive). */
 export const PING_INTERVAL_MS = 20_000;
 /** How long the CLI waits for an auto-started daemon to become ready. */
