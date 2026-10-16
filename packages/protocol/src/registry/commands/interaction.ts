@@ -270,7 +270,7 @@ export const inputCommands = [
     method: 'input.scroll',
     summary: 'Scroll the page or an element by pixels, or to the top/bottom.',
     description:
-      'x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or bottom. With a locator, scrolls that scrollable element instead of the page. Useful to trigger lazy loading.',
+      'x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or bottom. With a locator, scrolls that element. Without one it scrolls the page, or, when the page itself cannot scroll (app shells with an `overflow: auto` pane), the scroll container under the viewport center (else the largest visible one); `target` says which. If that is not the list you meant, pass --locator. `moved: false` means nothing scrolled; `atBottom` is only true for a target that can scroll. Useful to trigger lazy loading.',
     params: {
       x: { type: 'number', default: 0, description: 'Horizontal delta in px.' },
       y: { type: 'number', default: 0, description: 'Vertical delta in px.' },
@@ -279,9 +279,11 @@ export const inputCommands = [
         enum: ['top', 'bottom'],
         description: 'Scroll to the top or bottom (overrides x/y).',
       },
-      locator: optionalLocator('Scroll inside this element (default: the page).'),
+      locator: optionalLocator(
+        "Scroll inside this element (default: the page, or the app's inner scroll container).",
+      ),
     },
-    result: '{scroll:{x,y}, atBottom}',
+    result: "{scroll:{x,y}, atBottom, moved, scrollable, target: 'page' | element}",
     cli: { aliases: [['scroll']] },
     examples: ['tabctl scroll --y 800', 'tabctl scroll --to bottom'],
   }),

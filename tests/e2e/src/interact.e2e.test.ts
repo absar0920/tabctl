@@ -223,8 +223,7 @@ describe('keyboard and mouse', () => {
     const down = await cli.ok<{ scroll: { x: number; y: number }; atBottom: boolean }>(
       t('scroll', '--y', '400'),
     );
-    expect(down.scroll.y).toBe(400);
-    expect(down.atBottom).toBe(false);
+    expect(down).toMatchObject({ scroll: { y: 400 }, atBottom: false, moved: true, target: 'page' });
     expect(await cli.ok(t('scroll', '--to', 'bottom'))).toMatchObject({ atBottom: true });
     expect(await value('Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight')).toBe(
       true,
@@ -233,6 +232,27 @@ describe('keyboard and mouse', () => {
     expect(await value('scrollY')).toBe(0);
     await cli.ok(t('scroll', '--y', '250', '--locator', '#scroller'));
     expect(await value('scroller.scrollTop')).toBe(250);
+  });
+
+  it('scroll on an app shell moves its inner list, and never claims atBottom when nothing scrolls', async () => {
+    await cli.ok(t('goto', url('/app-shell.html')));
+    const down = await cli.ok(t('scroll', '--y', '800'));
+    expect(down).toMatchObject({
+      scroll: { y: 800 },
+      atBottom: false,
+      moved: true,
+      scrollable: true,
+      target: 'div#list',
+    });
+    expect(await value('list.scrollTop')).toBe(800);
+    expect(await cli.ok(t('scroll', '--to', 'bottom'))).toMatchObject({ atBottom: true, target: 'div#list' });
+    await value('list.replaceChildren(), 1');
+    expect(await cli.ok(t('scroll', '--y', '800'))).toMatchObject({
+      atBottom: false,
+      moved: false,
+      scrollable: false,
+      target: 'page',
+    });
   });
 
   it('mouse move/down/up/click at viewport coordinates are trusted events', async () => {

@@ -3,6 +3,7 @@ import { pageKeyboard } from '../background/drivers/page-input.js';
 import { checkedState } from './aria.js';
 import {
   composedContains,
+  composedParent,
   deepActiveElement,
   describe,
   frameOffset,
@@ -419,16 +420,82 @@ export function scrollIntoView(refs: RefStore, ref: string): null {
   return null;
 }
 
+type Axis = 'x' | 'y';
+
+/** Room left to scroll along an axis (content larger than the box). */
+const scrollRoom = (el: Element, axis: Axis): number =>
+  axis === 'y' ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+
+/** An element the user can scroll: overflow auto/scroll/overlay with content larger than its box. */
+function isScrollContainer(el: Element, axis: Axis): boolean {
+  if (scrollRoom(el, axis) <= 1) return false;
+  const style = getComputedStyle(el);
+  return /^(auto|scroll|overlay)$/.test(axis === 'y' ? style.overflowY : style.overflowX);
+}
+
+/** The top document can scroll along the axis (its content is larger than the viewport). */
+function pageScrolls(axis: Axis): boolean {
+  const root = document.scrollingElement ?? document.documentElement;
+  return axis === 'y' ? root.scrollHeight > innerHeight + 1 : root.scrollWidth > innerWidth + 1;
+}
+
+/**
+ * App shells (`body {overflow: hidden}` around an `overflow: auto` pane) scroll an inner container: the
+ * nearest scroll container around the viewport center (through open shadow roots), else the scroll
+ * container with the largest visible area.
+ */
+function innerScroller(axis: Axis): Element | null {
+  const x = innerWidth / 2;
+  const y = innerHeight / 2;
+  let hit = document.elementFromPoint(x, y);
+  while (hit?.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  for (let n: Element | null = hit; n; n = composedParent(n)) {
+    if (n === document.documentElement || n === document.body) break;
+    if (isScrollContainer(n, axis)) return n;
+  }
+  let best: Element | null = null;
+  let bestArea = 0;
+  for (const el of document.querySelectorAll('body *')) {
+    if (!isScrollContainer(el, axis)) continue;
+    const r = el.getBoundingClientRect();
+    const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    const area = w > 0 && h > 0 ? w * h : 0;
+    if (area > bestArea) {
+      best = el;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+/**
+ * `input.scroll`: scrolls the located element, else the page, else (when the page cannot scroll along
+ * the axis) the app's inner scroll container. Reports what was scrolled and whether anything moved;
+ * `atBottom` is only true for a target that can scroll.
+ */
 export function scroll(refs: RefStore, args: ScrollArgs): ScrollResult {
-  const el = args.locator ? locateOne(args.locator, refs).el : undefined;
-  const scroller = el ?? document.scrollingElement ?? document.documentElement;
+  const axis: Axis = args.to !== undefined || args.y !== 0 || args.x === 0 ? 'y' : 'x';
+  const page = document.scrollingElement ?? document.documentElement;
+  let el = args.locator ? locateOne(args.locator, refs).el : undefined;
+  if (!el && !pageScrolls(axis)) el = innerScroller(axis) ?? undefined;
+  const scroller = el ?? page;
+  const before = { x: scroller.scrollLeft, y: scroller.scrollTop };
   if (args.to === 'top') scroller.scrollTo({ top: 0, behavior: 'instant' });
   else if (args.to === 'bottom') scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' });
   else scroller.scrollBy({ left: args.x, top: args.y, behavior: 'instant' });
+  const scrollable = el ? scrollRoom(el, axis) > 1 : pageScrolls(axis);
   const height = el ? el.clientHeight : innerHeight;
   return {
     scroll: { x: Math.round(scroller.scrollLeft), y: Math.round(scroller.scrollTop) },
-    atBottom: Math.ceil(scroller.scrollTop + height) >= scroller.scrollHeight - 1,
+    atBottom: scrollable && Math.ceil(scroller.scrollTop + height) >= scroller.scrollHeight - 1,
+    moved: scroller.scrollLeft !== before.x || scroller.scrollTop !== before.y,
+    scrollable,
+    target: el ? describe(el) : 'page',
   };
 }
 

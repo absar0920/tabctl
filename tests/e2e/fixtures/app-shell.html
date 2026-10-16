@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>App shell</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header { height: 50px; flex: none; }
+  #list { flex: 1; overflow: auto; }
+  #list div { height: 40px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>Inbox</header>
+  <div id="list"></div>
+</div>
+<script>
+  const list = document.getElementById('list');
+  for (let i = 0; i < 100; i++) {
+    const row = document.createElement('div');
+    row.textContent = `Row ${i}`;
+    list.appendChild(row);
+  }
+</script>
+</body>
+</html>

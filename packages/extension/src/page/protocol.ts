@@ -12,7 +12,7 @@ import type { SyntheticKey } from '../background/drivers/page-input.js';
 /** Global property (isolated world) holding the installed agent. */
 export const AGENT_KEY = '__tabctlPageAgent';
 /** Bumped whenever the agent API changes; a stale agent in a long-lived document is replaced. */
-export const AGENT_VERSION = '3'; // 2: document-tagged refs (e12k3f); 3: focused op
+export const AGENT_VERSION = '3'; // 2: document-tagged refs (e12k3f); 3: focused op, scroll targets
 /** Path of the agent bundle inside the extension. */
 export const AGENT_FILE = 'page-agent.js';
 
@@ -213,7 +213,7 @@ export interface FocusedInfo {
   tag: string;
   /** Accepts typed text (text input, textarea, select, contenteditable; not read-only). */
   editable: boolean;
-  /** Short description, e.g. `<input#q.search>`. */
+  /** Short description, e.g. `input#q.search`. */
   element: string;
   /** Set when a ref was given: focus is on that element or inside it. */
   isTarget?: boolean;
@@ -238,8 +238,16 @@ export interface ScrollArgs {
 }
 
 export interface ScrollResult {
+  /** Scroll offsets of the target after scrolling. */
   scroll: Point;
+  /** The target can scroll and has reached its bottom. */
   atBottom: boolean;
+  /** The scroll position changed. */
+  moved: boolean;
+  /** The target has content to scroll along the requested axis. */
+  scrollable: boolean;
+  /** `page`, or the scrolled element (located, or the app's inner scroll container), e.g. `div#list`. */
+  target: string;
 }
 
 export type KeyStep = { key: SyntheticKey } | { text: string };

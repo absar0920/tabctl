@@ -335,7 +335,8 @@ scroll it into view.
   called by name with `scripting.executeScript` (`src/background/page/agent.ts`; contract in
   `src/page/protocol.ts`). It holds the refs (stable per document: an element keeps its ref across
   maps; `page.map` results carry the store's `generation`, the document tag every ref ends with;
-  `AGENT_VERSION` 2 introduced tagged refs, 3 the `focused` op; an older agent in a page is replaced). Same-origin iframes and open shadow roots
+  `AGENT_VERSION` 2 introduced tagged refs, 3 the `focused` op and scroll targets; an older agent in a
+  page is replaced). Same-origin iframes and open shadow roots
   are walked from the top frame; closed shadow roots are reached through the extension API on custom
   elements only. Cross-origin iframes are listed as `iframe "title" -> src` but not entered.
 * **Mapper output.** Roles are explicit `role` or implicit HTML-AAM roles; generic elements with
@@ -471,6 +472,9 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 - `el.upload {locator, files: string[]}` (CDP; file paths must be readable by the browser host)
 - `el.drag {from, to}` · `el.info {locator}` (rect, visible, enabled, attributes, computed role/name)
 - `input.press {keys}` (e.g. `Enter`, `Control+A`, `Shift+Tab`; alias `tabctl press`) · `input.scroll {x?, y?, to?: 'top'|'bottom', locator?}`
+  → `{scroll, atBottom, moved, scrollable, target}`: without a locator, a page that cannot scroll along the
+  axis (app shell) scrolls its scroll container under the viewport center (else the largest visible one);
+  `atBottom` is only true for a target that can scroll.
 - `input.mouse {action: move|down|up|click, x, y}` (coordinate-level, CDP preferred)
 
 **waiting** [E]

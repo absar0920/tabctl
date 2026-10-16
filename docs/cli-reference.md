@@ -1358,17 +1358,17 @@ tabctl input scroll [flags]
 
 method `input.scroll` · runs in extension · aliases: `tabctl scroll` · tab-scoped
 
-x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or bottom. With a locator, scrolls that scrollable element instead of the page. Useful to trigger lazy loading.
+x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or bottom. With a locator, scrolls that element. Without one it scrolls the page, or, when the page itself cannot scroll (app shells with an `overflow: auto` pane), the scroll container under the viewport center (else the largest visible one); `target` says which. If that is not the list you meant, pass --locator. `moved: false` means nothing scrolled; `atBottom` is only true for a target that can scroll. Useful to trigger lazy loading.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--x` | number | `0` | Horizontal delta in px. |
 | `--y` | number | `0` | Vertical delta in px. |
 | `--to` | `top`, `bottom` |  | Scroll to the top or bottom (overrides x/y). |
-| `--locator` | string |  | Scroll inside this element (default: the page). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Scroll inside this element (default: the page, or the app's inner scroll container). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{scroll:{x,y}, atBottom}`
+**Result:** `{scroll:{x,y}, atBottom, moved, scrollable, target: 'page' | element}`
 
 ```sh
 tabctl scroll --y 800
