@@ -505,6 +505,10 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   array of a list result, strings unquoted. `--quiet` prints nothing on success.
 * **Exit codes.** From the error code (§2). `batch` prints its result and exits with the code of the first
   failed step; `doctor` exits 1 when a check fails.
+* **Closed stdout.** When the reader of stdout goes away (`tabctl schema --json | head -c 100`), further
+  output is dropped without an error or stack trace (`EPIPE` is handled in `bin.ts` and `ProcessIo`, whose
+  `flush()` never hangs); long-running streams (`events -f`, `daemon logs -f`) stop as if interrupted,
+  clean up and exit 0.
 * **Files.** `screenshot`/`pdf`/`mhtml`/`network har` write `./<base>-<ISO timestamp>.<ext>` (or the given
   path; a directory gets the default name) and print `{path, bytes, …}`; `--base64` keeps the data.
   `js run`/`js inject`/`script save --file <path|->` read code from a file or stdin.

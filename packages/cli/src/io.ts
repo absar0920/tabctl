@@ -19,11 +19,16 @@ export interface Io {
   /** Resolves once everything written to stdout has been handed to the OS. */
   flush(): Promise<void>;
   /**
-   * Resolves when the user interrupts (SIGINT/SIGTERM). Used by long-running commands
-   * (`events -f`, `daemon logs -f`, `launch --detach false`).
+   * Resolves when the user interrupts (SIGINT/SIGTERM) or when stdout's reader went away (`EPIPE`, e.g.
+   * `tabctl events -f | head -1`). Used by long-running commands (`events -f`, `daemon logs -f`,
+   * `launch --detach false`), which then stop and clean up.
    */
   interrupted(): Promise<string>;
 }
+
+/** True for the error a write gets once the reading end of a pipe is closed. */
+export const isBrokenPipe = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException | undefined)?.code === 'EPIPE';
 
 /** {@link Io} over the real process. */
 export class ProcessIo implements Io {
@@ -34,12 +39,28 @@ export class ProcessIo implements Io {
   readonly cwd = process.cwd();
   readonly home = homedir();
   #interrupt: Promise<string> | undefined;
+  /** Set once stdout's reader went away: output is dropped from then on (like a SIGPIPE'd tool). */
+  #broken = false;
+  readonly #pipeClosed: Promise<void>;
+  #closePipe: () => void = () => undefined;
+
+  constructor() {
+    this.#pipeClosed = new Promise((resolve) => {
+      this.#closePipe = resolve;
+    });
+    process.stdout.on('error', (error) => {
+      if (!isBrokenPipe(error)) throw error;
+      this.#broken = true;
+      this.#closePipe();
+    });
+  }
 
   get columns(): number {
     return process.stdout.columns || 80;
   }
 
   out(text: string): void {
+    if (this.#broken || process.stdout.destroyed) return;
     process.stdout.write(text);
   }
 
@@ -54,11 +75,15 @@ export class ProcessIo implements Io {
     return Buffer.concat(chunks).toString('utf8');
   }
 
+  /** Never hangs: also resolves when stdout errors or closes before the pending data drained. */
   flush(): Promise<void> {
-    return new Promise((resolve) => {
-      if (process.stdout.writableLength === 0) resolve();
-      else process.stdout.write('', () => resolve());
-    });
+    if (this.#broken || process.stdout.destroyed || process.stdout.writableLength === 0)
+      return Promise.resolve();
+    return Promise.race([
+      new Promise<void>((resolve) => process.stdout.write('', () => resolve())),
+      this.#pipeClosed,
+      new Promise<void>((resolve) => process.stdout.once('close', () => resolve())),
+    ]);
   }
 
   interrupted(): Promise<string> {
@@ -70,6 +95,7 @@ export class ProcessIo implements Io {
       };
       process.on('SIGINT', on);
       process.on('SIGTERM', on);
+      void this.#pipeClosed.then(() => on('EPIPE'));
     });
     return this.#interrupt;
   }

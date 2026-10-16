@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -23,6 +24,61 @@ beforeAll(async () => {
   tab = String(group.tabId);
 });
 afterAll(() => closeGroup(cli, group?.groupId));
+
+/**
+ * Runs the CLI with stdout piped to a reader that goes away after the first chunk (like `| head -c 1`).
+ * Resolves with the exit code and stderr once the CLI exited.
+ */
+function runIntoClosedPipe(
+  args: readonly string[],
+): Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }> {
+  const env: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith('TABCTL_')),
+  );
+  env.TABCTL_CONFIG_DIR = ctx.configDir;
+  const child = spawn(process.execPath, [CLI_BIN, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  child.stdout.once('data', () => {
+    child.stdout.destroy(); // the reader is gone: further writes fail with EPIPE
+  });
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, stderr });
+    });
+  });
+}
+
+describe('stdout closed early (| head)', () => {
+  it('large outputs end quietly with exit 0 instead of an EPIPE stack trace', async () => {
+    for (const args of [
+      ['schema', '--json'],
+      ['tools', '--format', 'openai'],
+    ]) {
+      const run = await runIntoClosedPipe(args);
+      expect(run, args.join(' ')).toEqual({ code: 0, signal: null, stderr: '' });
+    }
+  });
+
+  it('events -f stops at its next write and exits cleanly', async () => {
+    let exited = false;
+    const pending = runIntoClosedPipe(['events', 'tab.navigated', '-f']).finally(() => {
+      exited = true;
+    });
+    // Subscribing is asynchronous, and the stream must write again after its reader went away:
+    // keep navigating until it exited.
+    for (let i = 0; i < 30 && !exited; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      await cli.ok(['goto', url(i % 2 ? '/page-a.html' : '/page-b.html'), '--tab', tab]);
+    }
+    const run = await pending;
+    expect(run).toEqual({ code: 0, signal: null, stderr: '' });
+  });
+});
 
 describe('events', () => {
   it('events -f streams tab.updated / tab.navigated as NDJSON until stopped', async () => {
