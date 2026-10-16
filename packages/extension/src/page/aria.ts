@@ -216,7 +216,8 @@ export function contentText(el: Element, budget = 2000): string {
       return;
     }
     if (child.tagName === 'INPUT' && depth > 0) {
-      parts.push(` ${(child as HTMLInputElement).value} `);
+      const value = embeddedInputText(child as HTMLInputElement);
+      if (value) parts.push(` ${value} `);
       return;
     }
     if (child.tagName === 'SVG' || child.tagName === 'svg') {
@@ -232,6 +233,17 @@ export function contentText(el: Element, budget = 2000): string {
   };
   visit(el, 0);
   return normalizeSpace(parts.join(''));
+}
+
+/** Input types whose value is not text a user reads (or must never be exposed, like passwords). */
+const VALUELESS_INPUTS = new Set(['checkbox', 'radio', 'file', 'hidden', 'password', 'range', 'color', 'image']);
+
+/**
+ * What an `<input>` nested in a name source contributes (accname "embedded control"): the visible
+ * text of text fields and buttons; nothing for checkables, files, hidden fields and passwords.
+ */
+function embeddedInputText(input: HTMLInputElement): string {
+  return VALUELESS_INPUTS.has(input.type.toLowerCase()) ? '' : input.value;
 }
 
 function byIds(el: Element, ids: string): string {
