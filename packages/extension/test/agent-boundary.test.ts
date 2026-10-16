@@ -59,6 +59,8 @@ describe('pausing agent control (kill switch)', () => {
       caps: ['debugger', 'tabGroups', 'scripting', 'webNavigation', 'declarativeNetRequest'],
     });
     const tab = await h.ok<{ id: number }>('tab.open', { url: 'https://a.test' });
+    h.browser.cdpHandler = (method) =>
+      method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: '9' } : {};
     await h.ok('js.inject', { code: 'window.x = 1' });
     await h.ok('dialog.policy', { action: 'accept' });
     await h.ok('console.start');

@@ -54,31 +54,38 @@ export class InjectionService {
     if (driver.kind === 'cdp' && this.sessions && this.domains) {
       const sessions = this.sessions;
       const release = await this.domains.enable(tabId, 'Page');
-      const { identifier } = await sessions.send<{ identifier: string }>(
-        tabId,
-        'Page.addScriptToEvaluateOnNewDocument',
-        {
-          source: code,
-        },
-      );
-      injection = {
-        driver: 'cdp',
-        remove: async () => {
-          // Cleanup never re-attaches: a detached session took its init scripts with it.
+      let identifier: string | undefined;
+      const remove = async () => {
+        // Cleanup never re-attaches: a detached session took its init scripts with it.
+        if (identifier !== undefined) {
           await sessions
             .sendIfAttached(tabId, 'Page.removeScriptToEvaluateOnNewDocument', { identifier })
             .catch(() => undefined);
-          await release();
-        },
+        }
+        await release();
       };
-      if (runNow)
-        await driver.evaluate(tabId, {
-          expression: `(() => {\n${code}\n})()`,
-          world: 'main',
-          awaitPromise: false,
-        });
+      try {
+        ({ identifier } = await sessions.send<{ identifier: string }>(
+          tabId,
+          'Page.addScriptToEvaluateOnNewDocument',
+          { source: code },
+        ));
+        if (runNow)
+          await driver.evaluate(tabId, {
+            expression: `(() => {\n${code}\n})()`,
+            world: 'main',
+            awaitPromise: false,
+          });
+      } catch (error) {
+        // A failed inject (the script threw with runAt=now, or registering failed) must leave nothing
+        // behind: no init script running on later navigations, no debugger hold.
+        await remove();
+        throw error;
+      }
+      injection = { driver: 'cdp', remove };
     } else {
       const key = `inject:${id}`;
+      // DocumentScripts.set forgets the entry again when the immediate install fails.
       await this.documents.set(
         tabId,
         key,

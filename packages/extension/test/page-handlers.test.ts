@@ -293,6 +293,43 @@ describe('page, wait, js, capture and devtools handlers', () => {
     expect(sent(h.browser, 'Page.disable')).toHaveLength(1);
   });
 
+  it('a failed js.inject --run-at now leaves no init script and no debugger hold', async () => {
+    h.browser.cdpHandler = (method) => {
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: '7' };
+      if (method === 'Runtime.evaluate')
+        return {
+          result: { type: 'object' },
+          exceptionDetails: { text: 'Uncaught', exception: { type: 'number', description: '1' } },
+        };
+      return {};
+    };
+    expect(await h.call('js.inject', { code: 'throw 1', runAt: 'now' })).toMatchObject({
+      ok: false,
+      error: { code: 'E_SCRIPT_ERROR' },
+    });
+    expect(sent(h.browser, 'Page.removeScriptToEvaluateOnNewDocument')).toEqual([{ identifier: '7' }]);
+    expect(sent(h.browser, 'Page.disable')).toHaveLength(1); // the Page lease (and its hold) is gone
+    expect(await h.ok('js.uninject')).toEqual({ removed: 0 });
+    // Registering itself failing releases the lease too.
+    h.browser.cdpHandler = (method) => {
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') throw new Error('Invalid parameters');
+      return {};
+    };
+    expect(await h.call('js.inject', { code: '1' })).toMatchObject({ ok: false });
+    expect(sent(h.browser, 'Page.disable')).toHaveLength(2);
+  });
+
+  it('a failed scripting js.inject is not re-installed on later navigations', async () => {
+    await h.container.resolve(TOKENS.settings).update({ debugger: 'never' });
+    h.browser.scriptHandler = () => {
+      throw new Error('Cannot access contents of the page.');
+    };
+    expect(await h.call('js.inject', { code: 'window.x = 1', runAt: 'now' })).toMatchObject({ ok: false });
+    const documents = h.container.resolve(TOKENS.documentScripts);
+    expect(documents.has(h.tabId, 'inject:inj-1')).toBe(false);
+    expect(await h.ok('js.uninject')).toEqual({ removed: 0 });
+  });
+
   it('capture.screenshot clips an element in document coordinates', async () => {
     h.agent.answers.probe = () => probe();
     const png = Buffer.from([

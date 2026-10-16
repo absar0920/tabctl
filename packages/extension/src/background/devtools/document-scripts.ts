@@ -8,7 +8,10 @@ import type { GroupProvider } from '../groups/provider.js';
  * tab's top frame commits a new document, until the entry is removed or the tab leaves agent control.
  */
 export interface DocumentScripts {
-  /** Registers `install` for future documents; also runs it in the current one unless `now` is false. */
+  /**
+   * Registers `install` for future documents; also runs it in the current one unless `now` is false.
+   * When that immediate install fails the entry is removed again and the error propagates.
+   */
   set(tabId: number, key: string, install: () => Promise<void>, now?: boolean): Promise<void>;
   delete(tabId: number, key: string): void;
   has(tabId: number, key: string): boolean;
@@ -36,7 +39,13 @@ export class NavigationDocumentScripts implements DocumentScripts {
       this.#byTab.set(tabId, scripts);
     }
     scripts.set(key, install);
-    if (now) await install();
+    if (!now) return;
+    try {
+      await install();
+    } catch (error) {
+      if (scripts.get(key) === install) this.delete(tabId, key);
+      throw error;
+    }
   }
 
   delete(tabId: number, key: string): void {
