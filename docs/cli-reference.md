@@ -467,7 +467,7 @@ tabctl tab navigate <url> [flags]
 
 method `tab.navigate` · runs in extension · aliases: `tabctl goto`, `tabctl navigate` · tab-scoped
 
-Refs from a previous `map` become invalid after navigation; run `map` again. Fails with E_NAVIGATION on network errors (DNS, connection refused, certificate).
+Refs from a previous `map` become invalid after navigation; run `map` again. Fails with E_NAVIGATION on network errors (DNS, connection refused, certificate). An HTTP error page (404, 500) loads like any page: check `httpStatus`.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -475,7 +475,7 @@ Refs from a previous `map` become invalid after navigation; run `map` again. Fai
 | `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{url, title, status}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
 
 ```sh
 tabctl goto https://example.com
@@ -492,14 +492,14 @@ tabctl tab back [flags]
 
 method `tab.back` · runs in extension · aliases: `tabctl back` · tab-scoped
 
-Like the browser back button. Returns the new URL; no-op if there is no history.
+Like the browser back button. Returns the new URL; a no-op without a history entry, then `navigated` is false.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{url, title}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
 
 ```sh
 tabctl back
@@ -515,14 +515,14 @@ tabctl tab forward [flags]
 
 method `tab.forward` · runs in extension · aliases: `tabctl forward` · tab-scoped
 
-Like the browser forward button.
+Like the browser forward button. A no-op without a history entry, then `navigated` is false.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{url, title}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
 
 ```sh
 tabctl forward
@@ -546,7 +546,7 @@ hard=true bypasses the cache. Refs become invalid.
 | `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{url, title}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
 
 ```sh
 tabctl reload

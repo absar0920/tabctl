@@ -397,6 +397,8 @@ export interface WebRequestDetails {
   method: string;
   type: string;
   tabId: number;
+  /** 0 for the top frame. */
+  frameId?: number;
   timeStamp: number;
   statusCode?: number;
   fromCache?: boolean;
@@ -407,7 +409,7 @@ export interface WebRequestDetails {
 type WebRequestEvent = {
   addListener(
     listener: (details: WebRequestDetails) => void,
-    filter: { urls: string[]; tabId?: number },
+    filter: { urls: string[]; tabId?: number; types?: string[] },
     extraInfoSpec?: string[],
   ): void;
   removeListener(listener: (details: WebRequestDetails) => void): void;
@@ -417,6 +419,8 @@ export interface WebRequestApi {
   onBeforeRequest: WebRequestEvent;
   onCompleted: WebRequestEvent;
   onErrorOccurred: WebRequestEvent;
+  /** Optional in the type so fakes may leave it out; every MV3 browser has it. */
+  onHeadersReceived?: WebRequestEvent;
 }
 
 export interface BrowserApi {

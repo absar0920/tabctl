@@ -284,7 +284,11 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   Firefox also reports when it restarts a navigation in another process) is not an error: the wait goes on
   until a document loads. `tab.back`/`tab.forward` are no-ops without an entry; Firefox's
   `goBack`/`goForward` then resolve silently, so a traversal that has not started 1.5 s after the call
-  counts as none.
+  counts as none (also with `--wait none`, which then waits for the start only).
+  `tab.navigate/back/forward/reload` return `{tabId, url, title, status, navigated, httpStatus?}`:
+  `navigated: false` for such a no-op; `httpStatus` is the last top-frame `main_frame` response status
+  (`webRequest.onHeadersReceived`, so a redirect's final one) seen while the waiter was armed — absent
+  for history/bfcache restores, non-network documents and `--wait none`.
 * Extension handler modules: see `packages/extension/src/background/dispatch/handler.ts` (one class per
   command family, registered in the composition root; the dispatcher validates params, checks
   `requires`, the pause switch and resolves the guarded tab before a handler runs).

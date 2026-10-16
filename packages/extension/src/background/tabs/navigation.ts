@@ -1,5 +1,11 @@
 import { TabctlError } from '@tabctl/protocol';
-import type { BrowserApi, Tab, TabChangeInfo, WebNavigationDetails } from '../browser/api.js';
+import type {
+  BrowserApi,
+  Tab,
+  TabChangeInfo,
+  WebNavigationDetails,
+  WebRequestDetails,
+} from '../browser/api.js';
 import type { PageScripts } from '../drivers/scripts.js';
 import { compileUrlPattern } from './url-pattern.js';
 
@@ -15,6 +21,11 @@ export interface PendingNavigation {
   readonly done: Promise<void>;
   /** Resolves once a navigation of the tab's top frame was seen starting (never rejects). */
   readonly started: Promise<void>;
+  /**
+   * HTTP status of the last top-frame document response seen while armed (`webRequest`), if any:
+   * history and bfcache restores, `data:`/`about:` documents and same-document navigations have none.
+   */
+  httpStatus(): number | undefined;
   cancel(): void;
 }
 
@@ -97,6 +108,19 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     });
     if (alreadyStarted) markStarted();
     let cleanup = (): void => {};
+    let httpStatus: number | undefined;
+    // Response headers of the tab's top-frame documents (the last one wins: redirects come first).
+    const web = this.api.webRequest;
+    const onHeaders = (d: WebRequestDetails) => {
+      if (d.tabId === tabId && d.type === 'main_frame' && typeof d.statusCode === 'number')
+        httpStatus = d.statusCode;
+    };
+    try {
+      web?.onHeadersReceived?.addListener(onHeaders, { urls: ['<all_urls>'], tabId, types: ['main_frame'] });
+    } catch {
+      // No host permission for some URLs (or no webRequest): the status stays unknown.
+    }
+    const stopHeaders = () => web?.onHeadersReceived?.removeListener(onHeaders);
     let finish: (error?: Error) => void = () => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     const done = new Promise<void>((resolve, reject) => {
@@ -196,11 +220,15 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
         }
       };
     });
+    // The headers listener outlives `cleanup` (which runs before a networkidle wait), until settled.
+    done.then(stopHeaders, stopHeaders);
     return {
       done,
       started: startSeen,
+      httpStatus: () => httpStatus,
       cancel: () => {
         cleanup();
+        stopHeaders();
         clearTimeout(timer);
         finish = () => {};
       },

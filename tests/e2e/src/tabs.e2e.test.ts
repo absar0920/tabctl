@@ -89,16 +89,33 @@ describe('tabs', () => {
   it('navigate, back, forward and reload', async () => {
     const tab = String(opened.id);
     expect(await cli.ok(['goto', url('/page-a.html'), '--tab', tab])).toMatchObject({
+      tabId: opened.id,
       url: url('/page-a.html'),
       title: 'Page A',
+      status: 'complete',
+      navigated: true,
+      httpStatus: 200,
     });
     expect(await cli.ok(['tab', 'back', '--tab', tab])).toMatchObject({
       url: url('/page-b.html'),
       title: 'Page B',
+      navigated: true,
     });
     expect(await cli.ok(['tab', 'forward', '--tab', tab])).toMatchObject({
       url: url('/page-a.html'),
       title: 'Page A',
+      navigated: true,
+    });
+    // No forward entry now: a no-op says so.
+    expect(await cli.ok(['tab', 'forward', '--tab', tab])).toMatchObject({
+      url: url('/page-a.html'),
+      navigated: false,
+    });
+    // An HTTP error page loads like any page; httpStatus tells.
+    expect(await cli.ok(['goto', url('/no-such-page.html'), '--tab', tab])).toMatchObject({
+      url: url('/no-such-page.html'),
+      navigated: true,
+      httpStatus: 404,
     });
 
     await cli.ok(['goto', url('/page-b.html'), '--tab', tab]);

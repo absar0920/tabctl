@@ -97,10 +97,10 @@ export class TabHandlers implements HandlerModule {
     'tab.navigate': async (p: { url: string; wait: WaitUntil }, ctx: HandlerContext) => {
       const url = normalizeUrl(p.url);
       assertNavigable(url);
-      const tab = await this.#navigate(ctx, p.wait, () =>
+      const outcome = await this.#navigate(ctx, p.wait, () =>
         this.api.tabs.update(ctx.tabId, { url }).then(() => true),
       );
-      return { url: tab.url ?? url, title: tab.title ?? '', status: tab.status ?? 'complete' };
+      return navigationResult(ctx.tabId, outcome, url);
     },
 
     'tab.back': async (p: { wait: WaitUntil }, ctx: HandlerContext) => this.#history(ctx, p.wait, -1),
@@ -108,10 +108,10 @@ export class TabHandlers implements HandlerModule {
     'tab.forward': async (p: { wait: WaitUntil }, ctx: HandlerContext) => this.#history(ctx, p.wait, 1),
 
     'tab.reload': async (p: { hard: boolean; wait: WaitUntil }, ctx: HandlerContext) => {
-      const tab = await this.#navigate(ctx, p.wait, () =>
+      const outcome = await this.#navigate(ctx, p.wait, () =>
         this.api.tabs.reload(ctx.tabId, { bypassCache: p.hard }).then(() => true),
       );
-      return { url: tab.url ?? '', title: tab.title ?? '' };
+      return navigationResult(ctx.tabId, outcome);
     },
 
     'tab.info': async (_p: unknown, ctx: HandlerContext) => this.#info(ctx.tabId),
@@ -168,15 +168,20 @@ export class TabHandlers implements HandlerModule {
   /**
    * Runs `trigger` with a navigation waiter armed first. `trigger` resolves false when no navigation
    * happens (e.g. no history entry), which cancels the wait. With `startGraceMs`, a navigation that
-   * has not even started that long after `trigger` resolved counts as none.
+   * has not even started that long after `trigger` resolved counts as none (then `navigated` is false;
+   * with `wait: 'none'` the waiter is still armed for that, and only waits for the start).
    */
   async #navigate(
     ctx: HandlerContext,
     wait: WaitUntil,
     trigger: () => Promise<boolean>,
     startGraceMs?: number,
-  ): Promise<Tab> {
-    const pending = wait === 'none' ? undefined : this.navigation.expect(ctx.tabId, wait, ctx.remainingMs());
+  ): Promise<NavigationOutcome> {
+    const armed: LoadState | undefined =
+      wait !== 'none' ? wait : startGraceMs !== undefined ? 'domcontentloaded' : undefined;
+    const pending =
+      armed === undefined ? undefined : this.navigation.expect(ctx.tabId, armed, ctx.remainingMs());
+    let navigated: boolean;
     try {
       let navigates = await trigger();
       if (navigates && pending && startGraceMs !== undefined) {
@@ -189,13 +194,19 @@ export class TabHandlers implements HandlerModule {
         ]);
         clearTimeout(timer);
       }
-      if (!navigates) pending?.cancel();
+      navigated = navigates;
+      if (!navigates || wait === 'none') pending?.cancel();
       else await pending?.done;
     } catch (error) {
       pending?.cancel();
       throw error;
     }
-    return this.api.tabs.get(ctx.tabId);
+    const httpStatus = navigated ? pending?.httpStatus() : undefined;
+    return {
+      tab: await this.api.tabs.get(ctx.tabId),
+      navigated,
+      ...(httpStatus === undefined ? {} : { httpStatus }),
+    };
   }
 
   /**
@@ -207,7 +218,7 @@ export class TabHandlers implements HandlerModule {
    */
   async #history(ctx: HandlerContext, wait: WaitUntil, delta: -1 | 1) {
     const tabs = this.api.tabs;
-    const tab = await this.#navigate(
+    const outcome = await this.#navigate(
       ctx,
       wait,
       async () => {
@@ -221,8 +232,32 @@ export class TabHandlers implements HandlerModule {
       },
       HISTORY_START_GRACE_MS,
     );
-    return { url: tab.url ?? '', title: tab.title ?? '' };
+    return navigationResult(ctx.tabId, outcome);
   }
+}
+
+interface NavigationOutcome {
+  tab: Tab;
+  /** False when nothing navigated (back/forward without a history entry). */
+  navigated: boolean;
+  /** HTTP status of the top-frame document response, when one was seen. */
+  httpStatus?: number;
+}
+
+/**
+ * The one result shape of tab.navigate/back/forward/reload: `{tabId, url, title, status, navigated,
+ * httpStatus?}`. A 404 page loads like any page: `httpStatus` is how the agent tells it is an error page.
+ */
+function navigationResult(tabId: number, outcome: NavigationOutcome, fallbackUrl = '') {
+  const { tab, navigated, httpStatus } = outcome;
+  return {
+    tabId,
+    url: tab.url ?? fallbackUrl,
+    title: tab.title ?? '',
+    status: tab.status ?? 'complete',
+    navigated,
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+  };
 }
 
 /** In-page history traversal; returns false when there is no entry in that direction. */

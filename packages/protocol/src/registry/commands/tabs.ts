@@ -3,6 +3,13 @@ import { GROUP_COLOR, GROUP_ID, GROUP_TITLE, TAB, URL_PARAM, WAIT_TIMEOUT, WAIT_
 
 const TAB_INFO = '{id, title, url, active, status, groupId, windowId, pinned, muted, current}';
 
+/**
+ * tab.navigate/back/forward/reload. `navigated` is false when nothing navigated (back/forward without
+ * an entry); `httpStatus` is the top-frame document's HTTP status when a response was seen (a waited
+ * network load; not for history/bfcache restores, data: or --wait none).
+ */
+const NAVIGATION_RESULT = '{tabId, url, title, status, navigated, httpStatus?}';
+
 export const groupCommands = [
   defineCommand({
     method: 'group.create',
@@ -177,10 +184,10 @@ export const tabCommands = [
     method: 'tab.navigate',
     summary: 'Navigate the tab to a URL and wait for it to load.',
     description:
-      'Refs from a previous `map` become invalid after navigation; run `map` again. Fails with E_NAVIGATION on network errors (DNS, connection refused, certificate).',
+      'Refs from a previous `map` become invalid after navigation; run `map` again. Fails with E_NAVIGATION on network errors (DNS, connection refused, certificate). An HTTP error page (404, 500) loads like any page: check `httpStatus`.',
     params: { url: URL_PARAM, wait: WAIT_UNTIL },
     required: ['url'],
-    result: '{url, title, status}',
+    result: NAVIGATION_RESULT,
     cli: { aliases: [['goto'], ['navigate']], positionals: ['url'] },
     examples: [
       'tabctl goto https://example.com',
@@ -190,18 +197,20 @@ export const tabCommands = [
   defineCommand({
     method: 'tab.back',
     summary: 'Go back in the tab history.',
-    description: 'Like the browser back button. Returns the new URL; no-op if there is no history.',
+    description:
+      'Like the browser back button. Returns the new URL; a no-op without a history entry, then `navigated` is false.',
     params: { wait: WAIT_UNTIL },
-    result: '{url, title}',
+    result: NAVIGATION_RESULT,
     cli: { aliases: [['back']] },
     examples: ['tabctl back'],
   }),
   defineCommand({
     method: 'tab.forward',
     summary: 'Go forward in the tab history.',
-    description: 'Like the browser forward button.',
+    description:
+      'Like the browser forward button. A no-op without a history entry, then `navigated` is false.',
     params: { wait: WAIT_UNTIL },
-    result: '{url, title}',
+    result: NAVIGATION_RESULT,
     cli: { aliases: [['forward']] },
     examples: ['tabctl forward'],
   }),
@@ -213,7 +222,7 @@ export const tabCommands = [
       hard: { type: 'boolean', default: false, description: 'Bypass the cache (default false).' },
       wait: WAIT_UNTIL,
     },
-    result: '{url, title}',
+    result: NAVIGATION_RESULT,
     cli: { aliases: [['reload']] },
     examples: ['tabctl reload', 'tabctl tab reload --hard'],
   }),

@@ -158,12 +158,23 @@ describe.skipIf(!firefox)('Firefox (gecko, scripting driver)', () => {
         url: url('/forms.html'),
         title: 'Forms',
         status: 'complete',
+        navigated: true,
+        httpStatus: 200,
       });
-      expect(await cli.ok(ff('tab', 'back', '--tab', id))).toMatchObject({ url: url('/page-b.html') });
-      expect(await cli.ok(ff('tab', 'forward', '--tab', id))).toMatchObject({ url: url('/forms.html') });
+      expect(await cli.ok(ff('tab', 'back', '--tab', id))).toMatchObject({
+        url: url('/page-b.html'),
+        navigated: true,
+      });
+      expect(await cli.ok(ff('tab', 'forward', '--tab', id))).toMatchObject({
+        url: url('/forms.html'),
+        navigated: true,
+      });
       // No forward entry: Firefox's goForward is a silent no-op, which must not wait for a load.
       const started = Date.now();
-      expect(await cli.ok(ff('tab', 'forward', '--tab', id))).toMatchObject({ url: url('/forms.html') });
+      expect(await cli.ok(ff('tab', 'forward', '--tab', id))).toMatchObject({
+        url: url('/forms.html'),
+        navigated: false,
+      });
       expect(Date.now() - started).toBeLessThan(10_000);
       expect(await cli.ok(ff('tab', 'close', id))).toMatchObject({ closed: opened.id });
       expect(await cli.fail(ff('tab', 'info', id))).toMatchObject({ code: 'E_TAB_NOT_FOUND' });

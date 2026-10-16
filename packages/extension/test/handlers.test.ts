@@ -1,10 +1,11 @@
 import { COMMANDS, type RequestFrame, type ResponseFrame } from '@tabctl/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { WebRequestDetails } from '../src/background/browser/api.js';
 import type { SocketLike } from '../src/background/connection/connection.js';
 import { createBackgroundContainer, startBackground } from '../src/background/container.js';
 import { HISTORY_START_GRACE_MS } from '../src/background/handlers/tabs.js';
 import { TOKENS } from '../src/background/tokens.js';
-import { FakeBrowser, settle } from './fakes/fake-browser.js';
+import { FakeBrowser, FakeEvent, settle } from './fakes/fake-browser.js';
 import { chromeEnv, silentLogger } from './fakes/helpers.js';
 
 const idleSocket = (): SocketLike => ({
@@ -110,11 +111,19 @@ describe('group and tab handlers (wired through the composition root)', () => {
   it('navigates, reloads, selects, activates, mutes, zooms, duplicates and closes', async () => {
     const a = await h.ok<TabInfo>('tab.open', { url: 'https://a.test' });
     const b = await h.ok<TabInfo>('tab.open', { url: 'https://b.test' });
-    expect(await h.ok('tab.navigate', { url: 'https://c.test/x' })).toMatchObject({
+    expect(await h.ok('tab.navigate', { url: 'https://c.test/x' })).toEqual({
+      tabId: b.id,
+      url: 'https://c.test/x',
+      title: 'https://c.test/x',
+      status: 'complete',
+      navigated: true,
+    });
+    expect(await h.ok('tab.reload', { hard: true })).toMatchObject({
+      tabId: b.id,
       url: 'https://c.test/x',
       status: 'complete',
+      navigated: true,
     });
-    expect(await h.ok('tab.reload', { hard: true })).toMatchObject({ url: 'https://c.test/x' });
     expect(await h.ok<TabInfo>('tab.select', { tab: a.id })).toMatchObject({ id: a.id, current: true });
     expect(await h.ok<TabInfo>('tab.activate')).toMatchObject({ id: a.id, active: true });
     expect(await h.ok<TabInfo>('tab.mute')).toMatchObject({ muted: true });
@@ -129,8 +138,44 @@ describe('group and tab handlers (wired through the composition root)', () => {
   it('back/forward are no-ops without history (and do not hang)', async () => {
     await h.ok('tab.open', { url: 'https://a.test' });
     h.browser.scriptHandler = () => false; // page reports no history entry
-    expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test' });
-    expect(await h.ok('tab.forward', { wait: 'none' })).toMatchObject({ url: 'https://a.test' });
+    expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test', navigated: false });
+    expect(await h.ok('tab.forward', { wait: 'none' })).toMatchObject({
+      url: 'https://a.test',
+      navigated: false,
+    });
+  });
+
+  it('navigation results carry the HTTP status of the top-frame document when one was seen', async () => {
+    await h.ok('tab.open', { url: 'https://a.test' });
+    const headers = new FakeEvent<(d: WebRequestDetails) => void>();
+    const none = () => new FakeEvent<(d: WebRequestDetails) => void>();
+    h.browser.api.webRequest = {
+      onBeforeRequest: none(),
+      onCompleted: none(),
+      onErrorOccurred: none(),
+      onHeadersReceived: headers,
+    };
+    let status = 404;
+    h.browser.events.navBefore.addListener((d) => {
+      if (d.frameId !== 0) return;
+      const base = { requestId: 'r', url: d.url, method: 'GET', tabId: d.tabId, timeStamp: Date.now() };
+      // A redirect first: the final document's status wins. Subresources do not count.
+      headers.emit({ ...base, type: 'main_frame', statusCode: 302 });
+      headers.emit({ ...base, type: 'main_frame', statusCode: status });
+      headers.emit({ ...base, type: 'image', statusCode: 500 });
+    });
+    expect(await h.ok('tab.navigate', { url: 'https://a.test/item/999' })).toMatchObject({
+      url: 'https://a.test/item/999',
+      navigated: true,
+      httpStatus: 404,
+    });
+    status = 200;
+    expect(await h.ok('tab.reload')).toMatchObject({ navigated: true, httpStatus: 200 });
+    // Without a wait there is no waiter to see the response.
+    expect(await h.ok('tab.navigate', { url: 'https://a.test/b', wait: 'none' })).not.toHaveProperty(
+      'httpStatus',
+    );
+    expect(headers.listeners.size).toBe(0);
   });
 
   it("back/forward return when the browser's goBack is a silent no-op (Firefox without an entry)", async () => {
@@ -138,13 +183,18 @@ describe('group and tab handlers (wired through the composition root)', () => {
     h.browser.api.tabs.goBack = async () => {};
     h.browser.api.tabs.goForward = async () => {};
     const started = Date.now();
-    expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test' });
+    expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test', navigated: false });
     expect(Date.now() - started).toBeLessThan(HISTORY_START_GRACE_MS + 1_000);
     // A traversal that does start is awaited to its load as usual.
     h.browser.api.tabs.goForward = async (id) => {
       h.browser.navigate(id, 'https://a.test/next');
     };
-    expect(await h.ok('tab.forward')).toMatchObject({ url: 'https://a.test/next' });
+    expect(await h.ok('tab.forward')).toMatchObject({ url: 'https://a.test/next', navigated: true });
+    // Also without waiting for the load: navigated tells a traversal from a no-op.
+    h.browser.api.tabs.goBack = async (id) => {
+      h.browser.navigate(id, 'https://a.test');
+    };
+    expect(await h.ok('tab.back', { wait: 'none' })).toMatchObject({ navigated: true });
   });
 
   it('tab.wait checks url pattern and load state', async () => {
