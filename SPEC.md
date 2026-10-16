@@ -371,7 +371,10 @@ scroll it into view.
   (`E_BAD_REQUEST` otherwise). Features that keep CDP state (capture, emulation, dialog policies, init
   scripts) hold the debugger session so it is not detached for idleness; `emulate.reset` releases it.
   Without the debugger, dialog policies and `js.inject` use main-world scripts injected at each
-  navigation commit (subject to page CSP). Dialogs: every debugger attach enables the `Page` domain
+  navigation commit (subject to page CSP); these registrations (and the console hook) are persisted in
+  `storage.session` (`DocumentScriptStore`) and rebuilt at background start-up for tabs still under agent
+  control, so they survive a terminated service worker/event page (`js.inject` ids keep counting; console
+  and dialog entries the old background had buffered are lost). Dialogs: every debugger attach enables the `Page` domain
   (`BASELINE_DOMAINS`, never disabled by `CdpDomains`), so `Page.javascriptDialogOpening` is seen for every
   dialog while the debugger is attached, including one opened by the agent's own click. A CDP policy
   answers it; without one it stays open and is recorded in `PendingDialogs`: page commands on that tab

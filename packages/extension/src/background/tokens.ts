@@ -10,6 +10,7 @@ import type { RequestBlocker } from './devtools/blocking.js';
 import type { CdpDomains } from './devtools/cdp-domains.js';
 import type { ConsoleService } from './devtools/console.js';
 import type { DialogService } from './devtools/dialogs.js';
+import type { DocumentScriptStore } from './devtools/document-script-store.js';
 import type { DocumentScripts } from './devtools/document-scripts.js';
 import type { DownloadTracker } from './devtools/downloads.js';
 import type { EmulationService } from './devtools/emulation.js';
@@ -57,6 +58,7 @@ export const TOKENS = {
   actionability: token<Actionability>('Actionability'),
   cdpDomains: token<CdpDomains | undefined>('CdpDomains'),
   documentScripts: token<DocumentScripts>('DocumentScripts'),
+  documentScriptStore: token<DocumentScriptStore>('DocumentScriptStore'),
   console: token<ConsoleService>('ConsoleService'),
   network: token<NetworkService>('NetworkService'),
   blocker: token<RequestBlocker>('RequestBlocker'),

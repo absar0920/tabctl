@@ -6,6 +6,11 @@ import type { PageScripts } from '../drivers/scripts.js';
 import type { DriverSelector } from '../drivers/selector.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { CdpDomains } from './cdp-domains.js';
+import type {
+  DocumentScriptOwner,
+  DocumentScriptRecord,
+  DocumentScriptStore,
+} from './document-script-store.js';
 import type { DocumentScripts } from './document-scripts.js';
 import { HANDLE_DIALOG, type PendingDialog, type PendingDialogs } from './pending-dialogs.js';
 import { RingBuffer } from './ring.js';
@@ -90,9 +95,11 @@ interface TabDialogs {
  * `handleJavaScriptDialog` (also covers beforeunload); without a policy the dialog stays open, is
  * recorded in {@link PendingDialogs} (page commands then fail with E_DIALOG_OPEN) and is closed on demand
  * by `dialog.accept`/`dialog.dismiss`. Without the debugger, policies are main-world overrides
- * re-installed on every navigation.
+ * re-installed on every navigation (persisted in {@link DocumentScriptStore}, so a policy survives a
+ * background restart).
  */
-export class DialogService {
+export class DialogService implements DocumentScriptOwner {
+  readonly scriptKind = 'dialog' as const;
   readonly #tabs = new Map<number, TabDialogs>();
   /** Tabs whose CDP dialog events are subscribed (the subscriptions outlive re-attaching). */
   readonly #tracked = new Map<number, () => void>();
@@ -106,6 +113,7 @@ export class DialogService {
     private readonly sink: EventSink,
     groups: GroupProvider,
     private readonly pending: PendingDialogs,
+    private readonly store: DocumentScriptStore,
   ) {
     groups.onEvent((event) => {
       if (event.type !== 'tab.removed') return;
@@ -287,15 +295,37 @@ export class DialogService {
     return release;
   }
 
-  async #startHook(tabId: number, action: DialogAction, promptText?: string): Promise<() => Promise<void>> {
+  /** Re-registers a persisted main-world policy after a background restart. */
+  async restore(record: DocumentScriptRecord): Promise<void> {
+    const { action, promptText } = record.params as { action: DialogAction; promptText?: string };
+    const state = this.#state(record.tabId);
+    state.action = action;
+    if (promptText !== undefined) state.promptText = promptText;
+    state.stop = await this.#startHook(record.tabId, action, promptText, false);
+    state.driver = 'scripting';
+  }
+
+  async #startHook(
+    tabId: number,
+    action: DialogAction,
+    promptText?: string,
+    now = true,
+  ): Promise<() => Promise<void>> {
     const install = () =>
       this.scripts.run(tabId, installDialogPolicy, [HOOK_KEY, action, promptText ?? null], {
         world: 'MAIN',
         injectImmediately: true,
       });
-    await this.documents.set(tabId, SCRIPT_KEY, install);
+    await this.documents.set(tabId, SCRIPT_KEY, install, now);
+    await this.store.put({
+      tabId,
+      key: SCRIPT_KEY,
+      kind: 'dialog',
+      params: { action, ...(promptText !== undefined ? { promptText } : {}) },
+    });
     return async () => {
       this.documents.delete(tabId, SCRIPT_KEY);
+      await this.store.remove(tabId, SCRIPT_KEY);
       await this.#drain(tabId, this.#state(tabId), true);
       await this.scripts
         .run(tabId, installDialogPolicy, [HOOK_KEY, 'none', null], { world: 'MAIN', cleanup: true })

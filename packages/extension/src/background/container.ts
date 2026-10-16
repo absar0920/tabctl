@@ -11,6 +11,7 @@ import { RequestBlocker } from './devtools/blocking.js';
 import { RefCountedDomains } from './devtools/cdp-domains.js';
 import { ConsoleService } from './devtools/console.js';
 import { DialogService } from './devtools/dialogs.js';
+import { DocumentScriptStore, restoreDocumentScripts } from './devtools/document-script-store.js';
 import { NavigationDocumentScripts } from './devtools/document-scripts.js';
 import { DownloadTracker } from './devtools/downloads.js';
 import { EmulationService } from './devtools/emulation.js';
@@ -172,6 +173,10 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
     useClass: NavigationDocumentScripts,
     deps: [T.browser, T.groups, T.logger],
   });
+  c.register(T.documentScriptStore, {
+    useFactory: (r) =>
+      new DocumentScriptStore(r.resolve(T.browser).storage.session, r.resolve(T.groups), r.resolve(T.logger)),
+  });
   c.register(T.console, {
     useClass: ConsoleService,
     deps: [
@@ -183,6 +188,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
       T.documentScripts,
       T.eventSink,
       T.groups,
+      T.documentScriptStore,
     ],
   });
   c.register(T.network, {
@@ -217,12 +223,21 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
       T.eventSink,
       T.groups,
       T.pendingDialogs,
+      T.documentScriptStore,
     ],
   });
   c.register(T.downloads, { useClass: DownloadTracker, deps: [T.browser, T.groups, T.eventSink] });
   c.register(T.injections, {
     useClass: InjectionService,
-    deps: [T.drivers, T.cdpSessions, T.cdpDomains, T.pageScripts, T.documentScripts, T.groups],
+    deps: [
+      T.drivers,
+      T.cdpSessions,
+      T.cdpDomains,
+      T.pageScripts,
+      T.documentScripts,
+      T.groups,
+      T.documentScriptStore,
+    ],
   });
 
   c.register(HANDLERS.groups, {
@@ -307,6 +322,13 @@ export async function startBackground(c: Container): Promise<void> {
   await Promise.all([c.resolve(TOKENS.settings).load(), c.resolve(TOKENS.control).load()]);
   await applyBootstrap(c.resolve(TOKENS.bootstrap), c.resolve(TOKENS.settings));
   await c.resolve(TOKENS.groups).init();
+  // Scripting-mode hooks (dialog policies, js.inject, console) of a terminated worker/event page.
+  await restoreDocumentScripts(
+    c.resolve(TOKENS.documentScriptStore),
+    c.resolve(TOKENS.groups),
+    [c.resolve(TOKENS.injections), c.resolve(TOKENS.dialogs), c.resolve(TOKENS.console)],
+    c.resolve(TOKENS.logger),
+  );
   c.resolve(TOKENS.events).start();
   c.resolve(TOKENS.pauseTeardown).start();
   // Geolocation permissions granted by an earlier worker/browser session belong to nobody now.

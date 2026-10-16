@@ -14,6 +14,11 @@ import {
   fromException,
   fromLogEntry,
 } from './console-format.js';
+import type {
+  DocumentScriptOwner,
+  DocumentScriptRecord,
+  DocumentScriptStore,
+} from './document-script-store.js';
 import type { DocumentScripts } from './document-scripts.js';
 import { RingBuffer } from './ring.js';
 
@@ -76,9 +81,12 @@ export interface ConsoleReadOptions {
 /**
  * Console capture per tab (SPEC console.*): CDP Runtime/Log events when the debugger is available,
  * else a main-world hook re-installed on every navigation. Messages are kept in a ring buffer
- * ({@link CONSOLE_CAPACITY}) and forwarded as `console.message` events.
+ * ({@link CONSOLE_CAPACITY}) and forwarded as `console.message` events. The hook is persisted
+ * ({@link DocumentScriptStore}): after a background restart it keeps coming back on navigation (messages
+ * buffered by the background before the restart are gone; those still in the page are not).
  */
-export class ConsoleService {
+export class ConsoleService implements DocumentScriptOwner {
+  readonly scriptKind = 'console' as const;
   readonly #tabs = new Map<number, TabConsole>();
 
   constructor(
@@ -90,6 +98,7 @@ export class ConsoleService {
     private readonly documents: DocumentScripts,
     private readonly sink: EventSink,
     groups: GroupProvider,
+    private readonly store: DocumentScriptStore,
   ) {
     groups.onEvent((event) => {
       if (event.type === 'tab.removed') void this.stop(event.tabId);
@@ -198,14 +207,34 @@ export class ConsoleService {
     };
   }
 
-  async #startHook(tabId: number): Promise<() => Promise<void>> {
-    await this.documents.set(tabId, SCRIPT_KEY, () =>
-      this.scripts.run(tabId, installConsoleHook, [HOOK_KEY, CONSOLE_CAPACITY], {
-        world: 'MAIN',
-        injectImmediately: true,
-      }),
+  /** Re-registers a persisted main-world hook after a background restart. */
+  async restore(record: DocumentScriptRecord): Promise<void> {
+    if (this.#tabs.has(record.tabId)) return;
+    const state: TabConsole = {
+      driver: 'scripting',
+      buffer: new RingBuffer<ConsoleMessage>(CONSOLE_CAPACITY),
+      stop: async () => undefined,
+    };
+    this.#tabs.set(record.tabId, state);
+    state.stop = await this.#startHook(record.tabId, false);
+  }
+
+  async #startHook(tabId: number, now = true): Promise<() => Promise<void>> {
+    await this.documents.set(
+      tabId,
+      SCRIPT_KEY,
+      () =>
+        this.scripts.run(tabId, installConsoleHook, [HOOK_KEY, CONSOLE_CAPACITY], {
+          world: 'MAIN',
+          injectImmediately: true,
+        }),
+      now,
     );
-    return async () => this.documents.delete(tabId, SCRIPT_KEY);
+    await this.store.put({ tabId, key: SCRIPT_KEY, kind: 'console', params: {} });
+    return async () => {
+      this.documents.delete(tabId, SCRIPT_KEY);
+      await this.store.remove(tabId, SCRIPT_KEY);
+    };
   }
 
   async #drain(tabId: number, state: TabConsole): Promise<void> {

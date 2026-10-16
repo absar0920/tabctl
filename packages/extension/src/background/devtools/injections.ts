@@ -4,6 +4,11 @@ import type { PageScripts } from '../drivers/scripts.js';
 import type { DriverSelector } from '../drivers/selector.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { CdpDomains } from './cdp-domains.js';
+import type {
+  DocumentScriptOwner,
+  DocumentScriptRecord,
+  DocumentScriptStore,
+} from './document-script-store.js';
 import type { DocumentScripts } from './document-scripts.js';
 
 /** Runs an init script in the main world (scripting fallback; blocked by strict page CSPs). */
@@ -23,11 +28,12 @@ interface Injection {
 /**
  * Persistent init scripts per tab (SPEC js.inject): CDP `Page.addScriptToEvaluateOnNewDocument`
  * (runs before any page script, CSP-proof) while the debugger is held, else a main-world
- * `executeScript` at every navigation commit.
+ * `executeScript` at every navigation commit. Scripting-mode scripts are persisted
+ * ({@link DocumentScriptStore}) and survive a background restart; so does the id counter.
  */
-export class InjectionService {
+export class InjectionService implements DocumentScriptOwner {
+  readonly scriptKind = 'inject' as const;
   readonly #tabs = new Map<number, Map<string, Injection>>();
-  #next = 1;
 
   constructor(
     private readonly drivers: DriverSelector,
@@ -36,6 +42,7 @@ export class InjectionService {
     private readonly scripts: PageScripts,
     private readonly documents: DocumentScripts,
     groups: GroupProvider,
+    private readonly store: DocumentScriptStore,
   ) {
     groups.onEvent((event) => {
       if (event.type === 'tab.removed') void this.uninject(event.tabId);
@@ -48,7 +55,7 @@ export class InjectionService {
   }
 
   async inject(tabId: number, code: string, runNow: boolean): Promise<{ id: string; driver: DriverKind }> {
-    const id = `inj-${this.#next++}`;
+    const id = `inj-${await this.store.next('inject')}`;
     const driver = this.drivers.select('preferred');
     let injection: Injection;
     if (driver.kind === 'cdp' && this.sessions && this.domains) {
@@ -86,21 +93,42 @@ export class InjectionService {
     } else {
       const key = `inject:${id}`;
       // DocumentScripts.set forgets the entry again when the immediate install fails.
-      await this.documents.set(
-        tabId,
-        key,
-        () => this.scripts.run(tabId, runInitScript, [code], { world: 'MAIN', injectImmediately: true }),
-        runNow,
-      );
-      injection = { driver: 'scripting', remove: async () => this.documents.delete(tabId, key) };
+      await this.documents.set(tabId, key, this.#install(tabId, code), runNow);
+      await this.store.put({ tabId, key, kind: 'inject', params: { id, code } });
+      injection = this.#scripted(tabId, key);
     }
+    this.#add(tabId, id, injection);
+    return { id, driver: injection.driver };
+  }
+
+  /** Re-registers a persisted scripting-mode init script after a background restart. */
+  async restore(record: DocumentScriptRecord): Promise<void> {
+    const { id, code } = record.params as { id: string; code: string };
+    await this.documents.set(record.tabId, record.key, this.#install(record.tabId, code), false);
+    this.#add(record.tabId, id, this.#scripted(record.tabId, record.key));
+  }
+
+  #install(tabId: number, code: string): () => Promise<void> {
+    return () => this.scripts.run(tabId, runInitScript, [code], { world: 'MAIN', injectImmediately: true });
+  }
+
+  #scripted(tabId: number, key: string): Injection {
+    return {
+      driver: 'scripting',
+      remove: async () => {
+        this.documents.delete(tabId, key);
+        await this.store.remove(tabId, key);
+      },
+    };
+  }
+
+  #add(tabId: number, id: string, injection: Injection): void {
     let injections = this.#tabs.get(tabId);
     if (!injections) {
       injections = new Map();
       this.#tabs.set(tabId, injections);
     }
     injections.set(id, injection);
-    return { id, driver: injection.driver };
   }
 
   /** Removes every init script of every tab (pause: the agent's scripts must stop running). */
