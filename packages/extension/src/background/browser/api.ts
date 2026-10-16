@@ -239,13 +239,14 @@ export interface InjectionResult<T = unknown> {
 }
 
 export interface ScriptingApi {
-  executeScript<A extends unknown[], R>(injection: {
-    target: InjectionTarget;
-    func: (...args: A) => R;
-    args?: A;
-    world?: ExecutionWorld;
-    injectImmediately?: boolean;
-  }): Promise<InjectionResult<Awaited<R>>[]>;
+  /** Runs either `func` (serialized, with `args`) or the extension `files`. */
+  executeScript<A extends unknown[], R>(
+    injection: {
+      target: InjectionTarget;
+      world?: ExecutionWorld;
+      injectImmediately?: boolean;
+    } & ({ func: (...args: A) => R; args?: A } | { files: string[] }),
+  ): Promise<InjectionResult<Awaited<R>>[]>;
 }
 
 export interface Debuggee {
@@ -294,11 +295,116 @@ export interface ActionApi {
   setTitle?(details: { title: string; tabId?: number }): Promise<void>;
 }
 
-/**
- * Namespaces used by later handler modules (cookies, downloads, page capture, network rules). They are
- * typed loosely here on purpose: each handler module narrows what it needs.
- */
-export type LooseNamespace = Record<string, unknown>;
+export interface Cookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite: string;
+  hostOnly?: boolean;
+  session?: boolean;
+  expirationDate?: number;
+  storeId?: string;
+}
+
+export interface CookieSetDetails {
+  url: string;
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: string;
+  expirationDate?: number;
+}
+
+export interface CookiesApi {
+  getAll(details: { url?: string; name?: string; domain?: string }): Promise<Cookie[]>;
+  set(details: CookieSetDetails): Promise<Cookie | null>;
+  remove(details: { url: string; name: string; storeId?: string }): Promise<unknown>;
+}
+
+export type DownloadState = 'in_progress' | 'interrupted' | 'complete';
+
+export interface DownloadItem {
+  id: number;
+  url: string;
+  finalUrl?: string;
+  referrer?: string;
+  filename: string;
+  state: DownloadState;
+  bytesReceived: number;
+  totalBytes: number;
+  error?: string;
+  startTime: string;
+  mime?: string;
+}
+
+export interface DownloadDelta {
+  id: number;
+  state?: { current?: DownloadState; previous?: DownloadState };
+  filename?: { current?: string };
+  error?: { current?: string };
+}
+
+export interface DownloadsApi {
+  download(options: {
+    url: string;
+    filename?: string;
+    saveAs?: boolean;
+    conflictAction?: string;
+  }): Promise<number>;
+  search(query: { id?: number; orderBy?: string[]; limit?: number }): Promise<DownloadItem[]>;
+  onCreated: BrowserEvent<(item: DownloadItem) => void>;
+  onChanged: BrowserEvent<(delta: DownloadDelta) => void>;
+}
+
+export interface PageCaptureApi {
+  saveAsMHTML(details: { tabId: number }): Promise<Blob | undefined>;
+}
+
+export interface DnrRule {
+  id: number;
+  priority?: number;
+  action: { type: string };
+  condition: { urlFilter?: string; tabIds?: number[]; resourceTypes?: string[] };
+}
+
+export interface DeclarativeNetRequestApi {
+  getSessionRules(): Promise<DnrRule[]>;
+  updateSessionRules(options: { addRules?: DnrRule[]; removeRuleIds?: number[] }): Promise<void>;
+}
+
+export interface WebRequestDetails {
+  requestId: string;
+  url: string;
+  method: string;
+  type: string;
+  tabId: number;
+  timeStamp: number;
+  statusCode?: number;
+  fromCache?: boolean;
+  error?: string;
+  responseHeaders?: { name: string; value?: string }[];
+}
+
+type WebRequestEvent = {
+  addListener(
+    listener: (details: WebRequestDetails) => void,
+    filter: { urls: string[]; tabId?: number },
+    extraInfoSpec?: string[],
+  ): void;
+  removeListener(listener: (details: WebRequestDetails) => void): void;
+};
+
+export interface WebRequestApi {
+  onBeforeRequest: WebRequestEvent;
+  onCompleted: WebRequestEvent;
+  onErrorOccurred: WebRequestEvent;
+}
 
 export interface BrowserApi {
   tabs: TabsApi;
@@ -311,10 +417,11 @@ export interface BrowserApi {
   debugger?: DebuggerApi;
   webNavigation?: WebNavigationApi;
   action?: ActionApi;
-  cookies?: LooseNamespace;
-  downloads?: LooseNamespace;
-  pageCapture?: LooseNamespace;
-  declarativeNetRequest?: LooseNamespace;
+  cookies?: CookiesApi;
+  downloads?: DownloadsApi;
+  pageCapture?: PageCaptureApi;
+  declarativeNetRequest?: DeclarativeNetRequestApi;
+  webRequest?: WebRequestApi;
 }
 
 /**

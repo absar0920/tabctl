@@ -6,6 +6,8 @@ export interface RunOptions {
   world?: ExecutionWorld;
   /** Default: the top frame (0). */
   frameId?: number;
+  /** Run as soon as possible instead of waiting for the document to be idle. */
+  injectImmediately?: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ export class ScriptingPageScripts implements PageScripts {
         func,
         args,
         world: options.world ?? 'ISOLATED',
+        ...(options.injectImmediately ? { injectImmediately: true } : {}),
       });
     } catch (error) {
       throw scriptFailure(error);
@@ -53,7 +56,7 @@ export class ScriptingPageScripts implements PageScripts {
 }
 
 /** Page exceptions become E_SCRIPT_ERROR; access problems keep their mapping (see dispatch/errors). */
-function scriptFailure(error: unknown): Error {
+export function scriptFailure(error: unknown): Error {
   if (error instanceof TabctlError) return error;
   const message =
     error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? error);

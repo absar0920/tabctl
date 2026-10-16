@@ -2,9 +2,18 @@ import { token } from '@tabctl/di';
 import type { Logger } from '../shared/logger.js';
 import type { SettingsStore } from '../shared/settings-store.js';
 import type { BrowserApi } from './browser/api.js';
-import type { Connection, SocketFactory } from './connection/connection.js';
+import type { Connection, EventSink, SocketFactory } from './connection/connection.js';
 import type { ConnectionWatchdog } from './connection/watchdog.js';
 import type { ControlState } from './control.js';
+import type { RequestBlocker } from './devtools/blocking.js';
+import type { CdpDomains } from './devtools/cdp-domains.js';
+import type { ConsoleService } from './devtools/console.js';
+import type { DialogService } from './devtools/dialogs.js';
+import type { DocumentScripts } from './devtools/document-scripts.js';
+import type { DownloadTracker } from './devtools/downloads.js';
+import type { EmulationService } from './devtools/emulation.js';
+import type { InjectionService } from './devtools/injections.js';
+import type { NetworkService } from './devtools/network.js';
 import type { Dispatcher } from './dispatch/dispatcher.js';
 import type { HandlerModule } from './dispatch/handler.js';
 import type { HandlerRegistry } from './dispatch/registry.js';
@@ -15,6 +24,8 @@ import type { DriverSelector } from './drivers/selector.js';
 import type { Environment, InstanceInfoProvider } from './env/instance.js';
 import type { EventForwarder } from './events.js';
 import type { GroupProvider } from './groups/provider.js';
+import type { Actionability } from './page/actionability.js';
+import type { PageAgent } from './page/agent.js';
 import type { TabGuard } from './tabs/guard.js';
 import type { NavigationWaiter } from './tabs/navigation.js';
 import type { UiBridge } from './ui/bridge.js';
@@ -35,11 +46,24 @@ export const TOKENS = {
   scriptingDriver: token<Driver>('ScriptingDriver'),
   cdpDriver: token<Driver | undefined>('CdpDriver'),
   drivers: token<DriverSelector>('DriverSelector'),
+  pageAgent: token<PageAgent>('PageAgent'),
+  actionability: token<Actionability>('Actionability'),
+  cdpDomains: token<CdpDomains | undefined>('CdpDomains'),
+  documentScripts: token<DocumentScripts>('DocumentScripts'),
+  console: token<ConsoleService>('ConsoleService'),
+  network: token<NetworkService>('NetworkService'),
+  blocker: token<RequestBlocker>('RequestBlocker'),
+  emulation: token<EmulationService | undefined>('EmulationService'),
+  dialogs: token<DialogService>('DialogService'),
+  downloads: token<DownloadTracker>('DownloadTracker'),
+  injections: token<InjectionService>('InjectionService'),
   handlerModules: token<readonly HandlerModule[]>('HandlerModules'),
   handlerRegistry: token<HandlerRegistry>('HandlerRegistry'),
   dispatcher: token<Dispatcher>('Dispatcher'),
   socketFactory: token<SocketFactory>('SocketFactory'),
   connection: token<Connection>('Connection'),
+  /** Events from devtools services; resolves the connection lazily (it depends on the handlers). */
+  eventSink: token<EventSink>('EventSink'),
   watchdog: token<ConnectionWatchdog>('ConnectionWatchdog'),
   events: token<EventForwarder>('EventForwarder'),
   ui: token<UiBridge>('UiBridge'),
@@ -49,4 +73,16 @@ export const TOKENS = {
 export const HANDLERS = {
   groups: token<HandlerModule>('GroupHandlers'),
   tabs: token<HandlerModule>('TabHandlers'),
+  page: token<HandlerModule>('PageHandlers'),
+  elements: token<HandlerModule>('ElementHandlers'),
+  input: token<HandlerModule>('InputHandlers'),
+  wait: token<HandlerModule>('WaitHandlers'),
+  js: token<HandlerModule>('JsHandlers'),
+  capture: token<HandlerModule>('CaptureHandlers'),
+  console: token<HandlerModule>('ConsoleHandlers'),
+  network: token<HandlerModule>('NetworkHandlers'),
+  cookies: token<HandlerModule>('CookieStorageHandlers'),
+  emulate: token<HandlerModule>('EmulateHandlers'),
+  dialog: token<HandlerModule>('DialogHandlers'),
+  download: token<HandlerModule>('DownloadHandlers'),
 } as const;

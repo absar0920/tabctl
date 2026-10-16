@@ -1,20 +1,51 @@
 import { TabctlError } from '@tabctl/protocol';
+import { MAX_RESULT_BYTES, toJsonSafe } from '../../shared/json-safe.js';
 import type { CdpSessions } from './cdp-sessions.js';
-import type { Driver, EvaluateOptions, MouseInput, Screenshot, ScreenshotOptions } from './driver.js';
-import { type KeyChord, MODIFIER_BITS, parseChord } from './keys.js';
+import type {
+  Driver,
+  EvalResult,
+  EvaluateOptions,
+  MouseInput,
+  Screenshot,
+  ScreenshotOptions,
+} from './driver.js';
+import { type KeyChord, type KeyDefinition, MODIFIER_BITS, parseChord, typingSteps } from './keys.js';
 
-interface RemoteObject {
+export interface RemoteObject {
   type: string;
   subtype?: string;
   value?: unknown;
   unserializableValue?: string;
   description?: string;
+  objectId?: string;
+}
+
+export interface ExceptionDetails {
+  text: string;
+  exception?: RemoteObject;
+  lineNumber?: number;
+  columnNumber?: number;
+  url?: string;
 }
 
 interface EvaluateResult {
   result: RemoteObject;
-  exceptionDetails?: { text: string; exception?: RemoteObject; lineNumber?: number; columnNumber?: number };
+  exceptionDetails?: ExceptionDetails;
 }
+
+/** Converts a CDP exception into E_SCRIPT_ERROR: first line as message, full stack in `data`. */
+export function scriptError(details: ExceptionDetails): TabctlError {
+  const raw = details.exception?.description ?? details.exception?.value ?? details.text;
+  const full = String(raw);
+  const message = full.split('\n    at ')[0]?.trim() || 'Script error';
+  return new TabctlError('E_SCRIPT_ERROR', message, {
+    data: { stack: full, line: details.lineNumber, column: details.columnNumber },
+  });
+}
+
+/** Function declaration run on a result object (`this`) to turn it into JSON text in the page. */
+const SERIALIZE_DECLARATION = `function (max) { return (${toJsonSafe.toString()})(this, max); }`;
+const OBJECT_GROUP = 'tabctl-eval';
 
 const UNSERIALIZABLE: Readonly<Record<string, number>> = {
   NaN: Number.NaN,
@@ -39,6 +70,15 @@ export function remoteValue(object: RemoteObject): unknown {
   return object.value ?? null;
 }
 
+/** JSON-safe value of a primitive remote object (non-finite numbers as strings, like `toJsonSafe`). */
+export function primitiveResult(object: RemoteObject): EvalResult {
+  const value = remoteValue(object);
+  const type = object.subtype === 'null' ? 'null' : object.type;
+  if (typeof value === 'number' && !Number.isFinite(value)) return { value: String(value), type };
+  if (Object.is(value, -0)) return { value: 0, type };
+  return { value, type };
+}
+
 const BUTTONS = { left: 'left', right: 'right', middle: 'middle' } as const;
 const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
 
@@ -51,24 +91,34 @@ export class CdpDriver implements Driver {
 
   constructor(private readonly sessions: CdpSessions) {}
 
-  async evaluate(tabId: number, options: EvaluateOptions): Promise<unknown> {
+  async evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult> {
     const params: Record<string, unknown> = {
       expression: withArgs(options.expression, options.args),
       awaitPromise: options.awaitPromise,
-      returnByValue: true,
+      returnByValue: false,
+      objectGroup: OBJECT_GROUP,
       userGesture: true,
-      replMode: false,
     };
     if (options.world === 'isolated') params.contextId = await this.#isolatedContext(tabId);
     const response = await this.sessions.send<EvaluateResult>(tabId, 'Runtime.evaluate', params);
-    if (response.exceptionDetails) {
-      const details = response.exceptionDetails;
-      const message = details.exception?.description ?? details.exception?.value ?? details.text;
-      throw new TabctlError('E_SCRIPT_ERROR', String(message).split('\n    at ')[0] ?? 'Script error', {
-        data: { line: details.lineNumber, column: details.columnNumber },
+    if (response.exceptionDetails) throw scriptError(response.exceptionDetails);
+    const { result } = response;
+    if (result.objectId === undefined) return primitiveResult(result);
+    try {
+      const serialized = await this.sessions.send<EvaluateResult>(tabId, 'Runtime.callFunctionOn', {
+        objectId: result.objectId,
+        functionDeclaration: SERIALIZE_DECLARATION,
+        arguments: [{ value: MAX_RESULT_BYTES }],
+        returnByValue: true,
       });
+      if (serialized.exceptionDetails) throw scriptError(serialized.exceptionDetails);
+      const { json, type } = serialized.result.value as { json: string; type: string };
+      return { value: JSON.parse(json), type };
+    } finally {
+      void this.sessions
+        .send(tabId, 'Runtime.releaseObjectGroup', { objectGroup: OBJECT_GROUP })
+        .catch(() => undefined);
     }
-    return remoteValue(response.result);
   }
 
   async mouse(tabId: number, input: MouseInput): Promise<void> {
@@ -124,6 +174,16 @@ export class CdpDriver implements Driver {
     await this.sessions.send(tabId, 'Input.insertText', { text });
   }
 
+  async type(tabId: number, text: string, delayMs: number): Promise<void> {
+    let first = true;
+    for (const step of typingSteps(text)) {
+      if (!first && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      first = false;
+      if ('text' in step) await this.insertText(tabId, step.text);
+      else await this.#typeKey(tabId, step.key);
+    }
+  }
+
   async screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot> {
     const params: Record<string, unknown> = { format: options.format, fromSurface: true };
     if (options.quality !== undefined && options.format !== 'png') params.quality = options.quality;
@@ -168,6 +228,12 @@ export class CdpDriver implements Driver {
       params.unmodifiedText = key.text;
     }
     return this.sessions.send(tabId, 'Input.dispatchKeyEvent', params);
+  }
+
+  async #typeKey(tabId: number, key: KeyDefinition): Promise<void> {
+    const chord: KeyChord = { modifiers: [], modifierBits: 0, key };
+    await this.#key(tabId, key.text ? 'keyDown' : 'rawKeyDown', chord, 0);
+    await this.#key(tabId, 'keyUp', chord, 0);
   }
 
   /** A private JS world in the top frame (CSP-proof, invisible to page scripts). */

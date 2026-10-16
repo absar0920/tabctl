@@ -50,14 +50,23 @@ export interface Screenshot {
   format: ImageFormat;
 }
 
+export interface EvalResult {
+  /** JSON-safe value (see `toJsonSafe`): DOM nodes described, cycles marked, `undefined` → null. */
+  value: unknown;
+  /** Kind of the original value (`typeof`, plus null, array, node, date, error, ...). */
+  type: string;
+}
+
 export interface Driver {
   readonly kind: DriverKind;
-  /** Evaluates an expression and returns its JSON-serializable value (`undefined` becomes `null`). */
-  evaluate(tabId: number, options: EvaluateOptions): Promise<unknown>;
+  /** Evaluates an expression; exceptions become E_SCRIPT_ERROR (message, stack in `data`). */
+  evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult>;
   mouse(tabId: number, input: MouseInput): Promise<void>;
   /** Presses a key chord such as `Enter`, `Control+A` or `Shift+Tab` (down + up). */
   press(tabId: number, chord: string): Promise<void>;
   /** Inserts text at the focused element as if typed (no per-key events with CDP). */
   insertText(tabId: number, text: string): Promise<void>;
+  /** Types text key by key into the focused element (keydown/keypress/input/keyup per character). */
+  type(tabId: number, text: string, delayMs: number): Promise<void>;
   screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot>;
 }

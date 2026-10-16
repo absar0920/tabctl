@@ -1,7 +1,17 @@
 import { TabctlError } from '@tabctl/protocol';
+import { bytesToBase64 } from '../../shared/base64.js';
+import { MAX_RESULT_BYTES, toJsonSafe } from '../../shared/json-safe.js';
 import type { BrowserApi } from '../browser/api.js';
-import type { Driver, EvaluateOptions, MouseInput, Screenshot, ScreenshotOptions } from './driver.js';
-import { parseChord } from './keys.js';
+import type { PageAgent } from '../page/agent.js';
+import type {
+  Driver,
+  EvalResult,
+  EvaluateOptions,
+  MouseInput,
+  Screenshot,
+  ScreenshotOptions,
+} from './driver.js';
+import { parseChord, typingSteps } from './keys.js';
 import { type PageOutcome, pageEvaluate, pageKeyboard, pageMouse } from './page-input.js';
 import type { PageScripts } from './scripts.js';
 
@@ -12,9 +22,16 @@ const ACTIVATE_PAINT_MS = 120;
 
 function unwrap<T>(outcome: PageOutcome<T> | undefined, hint?: string): T {
   if (!outcome) throw new TabctlError('E_NAVIGATION', 'The page went away while the script was running.');
-  if (!outcome.ok) throw new TabctlError('E_SCRIPT_ERROR', outcome.error, { hint });
+  if (!outcome.ok) {
+    throw new TabctlError('E_SCRIPT_ERROR', outcome.error, {
+      hint,
+      ...(outcome.stack ? { data: { stack: outcome.stack } } : {}),
+    });
+  }
   return outcome.value;
 }
+
+const SERIALIZER_SOURCE = toJsonSafe.toString();
 
 const EVAL_HINT =
   'If the page forbids eval (Content-Security-Policy), use a Chromium browser with the debugger option enabled.';
@@ -29,16 +46,24 @@ export class ScriptingDriver implements Driver {
   constructor(
     private readonly api: BrowserApi,
     private readonly scripts: PageScripts,
+    private readonly agent: PageAgent,
   ) {}
 
-  async evaluate(tabId: number, options: EvaluateOptions): Promise<unknown> {
+  async evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult> {
     const outcome = await this.scripts.run(
       tabId,
       pageEvaluate,
-      [options.expression, [...(options.args ?? [])], options.awaitPromise],
+      [
+        options.expression,
+        [...(options.args ?? [])],
+        options.awaitPromise,
+        SERIALIZER_SOURCE,
+        MAX_RESULT_BYTES,
+      ],
       { world: options.world === 'main' ? 'MAIN' : 'ISOLATED' },
     );
-    return unwrap(outcome as PageOutcome, EVAL_HINT);
+    const { json, type } = unwrap(outcome as PageOutcome<{ json: string; type: string }>, EVAL_HINT);
+    return { value: JSON.parse(json), type };
   }
 
   async mouse(tabId: number, input: MouseInput): Promise<void> {
@@ -67,6 +92,21 @@ export class ScriptingDriver implements Driver {
 
   async insertText(tabId: number, text: string): Promise<void> {
     unwrap(await this.scripts.run(tabId, pageKeyboard, [{ text }]));
+  }
+
+  async type(tabId: number, text: string, delayMs: number): Promise<void> {
+    const steps = typingSteps(text).map((step) =>
+      'text' in step ? step : { key: { ...step.key, modifiers: 0 } },
+    );
+    if (delayMs <= 0) {
+      await this.agent.call(tabId, 'type', { steps });
+      return;
+    }
+    // Delays run here: page timers are throttled to 1 s in background tabs.
+    for (let i = 0; i < steps.length; i++) {
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await this.agent.call(tabId, 'type', { steps: [steps[i] as (typeof steps)[number]] });
+    }
   }
 
   async screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot> {
@@ -119,9 +159,5 @@ async function transformImage(dataUrl: string, options: ScreenshotOptions, dpr: 
     type: `image/${options.format}`,
     ...(options.quality !== undefined ? { quality: options.quality / 100 } : {}),
   });
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
+  return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 }

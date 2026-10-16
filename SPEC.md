@@ -220,7 +220,7 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 
 ## 6. Element addressing (the "mapper")
 
-`page.map` (CLI: `tabctl map`) injects a content function that walks the DOM (incl. open shadow roots
+`page.map` (CLI: `tabctl map`) runs the page agent (§6.1), which walks the DOM (incl. shadow roots
 and same-origin iframes), collects **visible, interactive or meaningful** elements (links, buttons,
 inputs, selects, textareas, [role], [onclick], contenteditable, headings, images with alt, labels), and
 assigns stable refs `e1, e2…` stored in the page's isolated world (`WeakRef` map). Output is a compact,
@@ -245,6 +245,53 @@ the name is a case-insensitive substring unless suffixed `s` (`[name="x"s]`); ot
 (throws `E_INVALID_PARAMS`). Refs invalidate on navigation (`E_REF_NOT_FOUND` with hint "run tabctl map again").
 Interactions auto-wait (default 5 s) for the element to be attached, visible, enabled and stable, and
 scroll it into view.
+
+### 6.1 Page agent and extension implementation notes (`packages/extension`)
+
+* **Page agent.** All DOM work runs in one bundle, `page-agent.js` (`src/page/`), injected once per
+  document into the extension's **isolated world** of the top frame (guarded by `AGENT_VERSION`) and
+  called by name with `scripting.executeScript` (`src/background/page/agent.ts`; contract in
+  `src/page/protocol.ts`). It holds the refs (stable per document: an element keeps its ref across
+  maps; `page.map` results carry the store's `generation`). Same-origin iframes and open shadow roots
+  are walked from the top frame; closed shadow roots are reached through the extension API on custom
+  elements only. Cross-origin iframes are listed as `iframe "title" -> src` but not entered.
+* **Mapper output.** Roles are explicit `role` or implicit HTML-AAM roles; generic elements with
+  `cursor: pointer` (outermost one) are listed as `clickable`, `--all` text blocks as `text` (or their
+  implicit role, e.g. `paragraph`). Checkables always show `checked`/`unchecked`/`mixed`; password
+  values are masked (`••••`); `type=` is shown for non-text inputs. A hidden checkbox whose `<label>`
+  is visible is listed through its `label`.
+* **Locator semantics.** `text=` matches the *smallest* elements whose text matches (no matching
+  descendant). When several elements match, actions use the first visible one; `count` reports how many
+  matched. `role=…[include-hidden]` also matches hidden elements.
+* **Auto-wait.** The service worker polls an in-page probe (page timers are throttled in background
+  tabs): visible → enabled (→ editable for fill/clear) → stable (same rect in two consecutive probes)
+  → receives the click (hit test at the center of the visible part; the covering element is named in
+  `E_ELEMENT_NOT_INTERACTABLE`). Never found → `E_ELEMENT_NOT_FOUND`. `el.check/uncheck` act on the
+  visible `<label>` of a hidden input. Probes that hit a navigation are retried.
+* **Results.** Element actions return `{ok, locator, ref, driver}`; `el.check/uncheck` add `changed`;
+  `page.find` matches and `page.links` entries add `visible`; `js.eval`/`js.run` return
+  `{value, type, driver}` where values are JSON-safe (`toJsonSafe`: DOM nodes as `<tag#id.class>`,
+  cycles `"[Circular]"`, NaN/Infinity/BigInt as strings, 16 MiB cap) and script errors carry the stack
+  in `error.data.stack`.
+* **Drivers per family.** Trusted CDP input when available (click, hover, drag, type, press, fill via
+  `Input.insertText` with value verification and a native-setter fallback); synthetic events otherwise
+  (`el.select`, `el.focus`, HTML5 drag-and-drop sources with `draggable="true"` always use the page).
+  `capture.snapshot` uses CDP `Page.captureSnapshot` when the debugger is available, else `pageCapture`.
+* **Devtools state** is per tab and dropped when the tab leaves agent control. `console.*` and
+  `network.*` use CDP (`Runtime`/`Log`, `Network`) or, without the debugger, a main-world console hook
+  (re-installed on every navigation) and `webRequest` events (the manifest requests `webRequest`).
+  `console.read`/`network.read` start capture implicitly; `network.har` needs a debugger recording
+  (`E_BAD_REQUEST` otherwise). Features that keep CDP state (capture, emulation, dialog policies, init
+  scripts) hold the debugger session so it is not detached for idleness; `emulate.reset` releases it.
+  Without the debugger, dialog policies and `js.inject` use main-world scripts injected at each
+  navigation commit (subject to page CSP). `dialog.list` lists dialogs seen while a policy was active.
+  `wait.idle` tracks in-flight requests with CDP, else the in-page resource-timing probe.
+* **Scoping.** `cookies.*` accept a URL whose host equals, or is a parent/subdomain of, the host of a
+  controlled tab (`anyUrl` lifts it). `network.block` rules are DNR session rules with
+  `condition.tabIds = [tab]`, rebuilt from `getSessionRules()` (stateless). Downloads count as the
+  agent's when started by `download.url`, or when their referrer is a controlled tab's URL or their URL
+  was a recent navigation of a controlled tab.
+* **Firefox manifest** declares `gecko_android.strict_min_version: 142.0` (data-collection key).
 
 ## 7. Command catalog (registry)
 

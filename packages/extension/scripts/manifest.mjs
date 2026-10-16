@@ -7,6 +7,7 @@
 export const TARGETS = /** @type {const} */ (['chrome', 'firefox']);
 export const GECKO_ID = 'tabctl@tabctl.dev';
 export const FIREFOX_MIN_VERSION = '140.0';
+export const FIREFOX_ANDROID_MIN_VERSION = '142.0';
 export const CHROME_MIN_VERSION = '120';
 
 const COMMON_PERMISSIONS = [
@@ -18,6 +19,7 @@ const COMMON_PERMISSIONS = [
   'downloads',
   'declarativeNetRequestWithHostAccess',
   'webNavigation',
+  'webRequest',
   'alarms',
 ];
 const CHROME_ONLY_PERMISSIONS = ['debugger', 'pageCapture'];
@@ -64,6 +66,8 @@ export function createManifest(target, pkg) {
         strict_min_version: FIREFOX_MIN_VERSION,
         data_collection_permissions: { required: ['none'] },
       },
+      // data_collection_permissions needs Firefox for Android 142+.
+      gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN_VERSION },
     },
   };
 }

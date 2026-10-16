@@ -1,0 +1,193 @@
+import type { BrowserApi, WebNavigationDetails } from '../browser/api.js';
+import type { EventSink } from '../connection/connection.js';
+import type { CdpSessions } from '../drivers/cdp-sessions.js';
+import type { DriverKind } from '../drivers/driver.js';
+import type { PageScripts } from '../drivers/scripts.js';
+import type { DriverSelector } from '../drivers/selector.js';
+import type { GroupProvider } from '../groups/provider.js';
+import type { CdpDomains } from './cdp-domains.js';
+import {
+  atLeast,
+  type ConsoleLevel,
+  type ConsoleMessage,
+  fromConsoleApi,
+  fromException,
+  fromLogEntry,
+} from './console-format.js';
+import type { DocumentScripts } from './document-scripts.js';
+import { RingBuffer } from './ring.js';
+
+export const CONSOLE_CAPACITY = 1000;
+const HOOK_KEY = '__tabctlConsole';
+const SCRIPT_KEY = 'console';
+
+/** Main-world console hook for browsers without the debugger. Self-contained (serialized). */
+function installConsoleHook(key: string, capacity: number): void {
+  const scope = window as unknown as Record<string, unknown>;
+  if (scope[key]) return;
+  const buffer: { level: string; text: string; url?: string; line?: number; ts: number }[] = [];
+  Object.defineProperty(scope, key, { value: buffer, configurable: true, enumerable: false });
+  const fmt = (a: unknown): string => {
+    if (typeof a === 'string') return a;
+    if (a instanceof Error) return `${a.name}: ${a.message}`;
+    try {
+      return JSON.stringify(a) ?? String(a);
+    } catch {
+      return String(a);
+    }
+  };
+  const push = (level: string, text: string, url?: string, line?: number) => {
+    buffer.push({ level, text, ts: Date.now(), ...(url ? { url, line } : {}) });
+    if (buffer.length > capacity) buffer.shift();
+  };
+  const target = console as unknown as Record<string, (...args: unknown[]) => void>;
+  for (const level of ['debug', 'log', 'info', 'warn', 'error']) {
+    const original = target[level];
+    if (typeof original !== 'function') continue;
+    target[level] = function (this: unknown, ...args: unknown[]) {
+      push(level, args.map(fmt).join(' '));
+      return original.apply(this, args);
+    };
+  }
+  addEventListener('error', (e) => push('error', `Uncaught ${e.message}`, e.filename, e.lineno));
+  addEventListener('unhandledrejection', (e) => push('error', `Uncaught (in promise) ${fmt(e.reason)}`));
+}
+
+/** Takes (and empties) the main-world buffer. */
+function drainConsoleHook(key: string): unknown[] {
+  const buffer = (window as unknown as Record<string, unknown[] | undefined>)[key];
+  return buffer ? buffer.splice(0) : [];
+}
+
+interface TabConsole {
+  driver: DriverKind;
+  buffer: RingBuffer<ConsoleMessage>;
+  stop(): Promise<void>;
+}
+
+export interface ConsoleReadOptions {
+  level?: ConsoleLevel;
+  clear: boolean;
+  limit: number;
+}
+
+/**
+ * Console capture per tab (SPEC console.*): CDP Runtime/Log events when the debugger is available,
+ * else a main-world hook re-installed on every navigation. Messages are kept in a ring buffer
+ * ({@link CONSOLE_CAPACITY}) and forwarded as `console.message` events.
+ */
+export class ConsoleService {
+  readonly #tabs = new Map<number, TabConsole>();
+
+  constructor(
+    api: BrowserApi,
+    private readonly drivers: DriverSelector,
+    private readonly sessions: CdpSessions | undefined,
+    private readonly domains: CdpDomains | undefined,
+    private readonly scripts: PageScripts,
+    private readonly documents: DocumentScripts,
+    private readonly sink: EventSink,
+    groups: GroupProvider,
+  ) {
+    groups.onEvent((event) => {
+      if (event.type === 'tab.removed') void this.stop(event.tabId);
+    });
+    sessions?.onDetach(({ tabId }) => {
+      if (this.#tabs.get(tabId)?.driver === 'cdp') this.#tabs.delete(tabId);
+    });
+    api.webNavigation?.onBeforeNavigate.addListener(this.#onBeforeNavigate);
+  }
+
+  async start(tabId: number): Promise<{ capturing: true; driver: DriverKind }> {
+    const existing = this.#tabs.get(tabId);
+    if (existing) return { capturing: true, driver: existing.driver };
+    const driver = this.drivers.select('preferred').kind;
+    const buffer = new RingBuffer<ConsoleMessage>(CONSOLE_CAPACITY);
+    const state: TabConsole = { driver, buffer, stop: async () => undefined };
+    this.#tabs.set(tabId, state);
+    try {
+      state.stop = driver === 'cdp' ? await this.#startCdp(tabId, buffer) : await this.#startHook(tabId);
+    } catch (error) {
+      this.#tabs.delete(tabId);
+      throw error;
+    }
+    return { capturing: true, driver };
+  }
+
+  async read(tabId: number, options: ConsoleReadOptions) {
+    if (!this.#tabs.has(tabId)) await this.start(tabId);
+    const state = this.#tabs.get(tabId) as TabConsole;
+    if (state.driver === 'scripting') await this.#drain(tabId, state);
+    const all = state.buffer.toArray().filter((m) => atLeast(m.level, options.level));
+    const messages = all.slice(Math.max(0, all.length - options.limit));
+    const dropped = state.buffer.dropped;
+    if (options.clear) state.buffer.clear();
+    return { messages, dropped, driver: state.driver };
+  }
+
+  async stop(tabId: number): Promise<{ capturing: false }> {
+    const state = this.#tabs.get(tabId);
+    this.#tabs.delete(tabId);
+    await state?.stop();
+    return { capturing: false };
+  }
+
+  #record(tabId: number, buffer: RingBuffer<ConsoleMessage>, message: ConsoleMessage): void {
+    buffer.push(message);
+    this.sink.emit('console.message', { tabId, ...message });
+  }
+
+  async #startCdp(tabId: number, buffer: RingBuffer<ConsoleMessage>): Promise<() => Promise<void>> {
+    const sessions = this.sessions;
+    const domains = this.domains;
+    if (!sessions || !domains) throw new Error('CDP console capture without a debugger.');
+    const offs = [
+      sessions.on(tabId, 'Runtime.consoleAPICalled', (p) =>
+        this.#record(tabId, buffer, fromConsoleApi(p as Parameters<typeof fromConsoleApi>[0])),
+      ),
+      sessions.on(tabId, 'Runtime.exceptionThrown', (p) =>
+        this.#record(tabId, buffer, fromException(p as Parameters<typeof fromException>[0])),
+      ),
+      sessions.on(tabId, 'Log.entryAdded', (p) =>
+        this.#record(tabId, buffer, fromLogEntry(p as Parameters<typeof fromLogEntry>[0])),
+      ),
+    ];
+    const releases: (() => Promise<void>)[] = [];
+    try {
+      releases.push(await domains.enable(tabId, 'Runtime'));
+      releases.push(await domains.enable(tabId, 'Log'));
+    } catch (error) {
+      for (const off of offs) off();
+      await Promise.all(releases.map((r) => r()));
+      throw error;
+    }
+    return async () => {
+      for (const off of offs) off();
+      await Promise.all(releases.map((r) => r()));
+    };
+  }
+
+  async #startHook(tabId: number): Promise<() => Promise<void>> {
+    await this.documents.set(tabId, SCRIPT_KEY, () =>
+      this.scripts.run(tabId, installConsoleHook, [HOOK_KEY, CONSOLE_CAPACITY], {
+        world: 'MAIN',
+        injectImmediately: true,
+      }),
+    );
+    return async () => this.documents.delete(tabId, SCRIPT_KEY);
+  }
+
+  async #drain(tabId: number, state: TabConsole): Promise<void> {
+    const raw = (await this.scripts
+      .run(tabId, drainConsoleHook, [HOOK_KEY], { world: 'MAIN' })
+      .catch(() => [])) as ConsoleMessage[];
+    for (const message of raw) this.#record(tabId, state.buffer, message);
+  }
+
+  /** The hook's buffer dies with the document: collect it before the tab navigates away. */
+  readonly #onBeforeNavigate = (details: WebNavigationDetails): void => {
+    if (details.frameId !== 0) return;
+    const state = this.#tabs.get(details.tabId);
+    if (state?.driver === 'scripting') void this.#drain(details.tabId, state);
+  };
+}

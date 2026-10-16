@@ -5,21 +5,36 @@
  * inconsistently.
  */
 
-export type PageOutcome<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
+export type PageOutcome<T = unknown> =
+  | { ok: true; value: T }
+  | { ok: false; error: string; stack?: string | null };
 
-/** Evaluates `expression` with `args` in scope; JSON-normalizes the result. */
-export function pageEvaluate(expression: string, args: unknown[], awaitPromise: boolean): unknown {
+/**
+ * Evaluates `expression` with `args` in scope and serializes the result with the given serializer
+ * source (`toJsonSafe`, passed as text because injected functions cannot close over imports).
+ */
+export function pageEvaluate(
+  expression: string,
+  args: unknown[],
+  awaitPromise: boolean,
+  serializerSource: string,
+  maxBytes: number,
+): unknown {
+  const serialize = new Function(`return (${serializerSource});`)() as (
+    value: unknown,
+    max: number,
+  ) => { json: string; type: string };
   const finish = (value: unknown) => {
     try {
-      const json = JSON.stringify(value);
-      return { ok: true, value: json === undefined ? null : JSON.parse(json) };
-    } catch {
-      return { ok: true, value: String(value) };
+      return { ok: true, value: serialize(value, maxBytes) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   };
   const fail = (error: unknown) => ({
     ok: false,
     error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    stack: error instanceof Error ? (error.stack ?? null) : null,
   });
   try {
     const value = new Function('args', `return (${expression}\n);`)(args);
@@ -125,20 +140,44 @@ export interface SyntheticKey {
 }
 
 /**
- * Synthetic keyboard input on the focused element. With `key`, dispatches keydown/keypress/keyup and
- * applies the default action the browser would not run for untrusted events (insert text, Backspace,
- * Delete, Enter submits forms, Tab moves focus). With `text` only, inserts the text.
+ * Synthetic keyboard input on the focused element (through shadow roots and same-origin iframes). With
+ * `key`, dispatches keydown/keypress/keyup and applies the default action the browser would not run for
+ * untrusted events (insert text, Backspace, Delete, Enter submits forms, Tab moves focus). With `text`
+ * only, inserts the text. Uses tag names instead of `instanceof` because iframe nodes come from another
+ * realm.
  */
 export function pageKeyboard(op: { key?: SyntheticKey; text?: string }): PageOutcome<null> {
   let target: Element = document.activeElement ?? document.body;
-  while (target.shadowRoot?.activeElement) target = target.shadowRoot.activeElement;
+  for (;;) {
+    const shadowActive = target.shadowRoot?.activeElement;
+    if (shadowActive) {
+      target = shadowActive;
+      continue;
+    }
+    if (target.tagName === 'IFRAME' || target.tagName === 'FRAME') {
+      let inner: Element | null = null;
+      try {
+        const doc = (target as HTMLIFrameElement).contentDocument;
+        if (doc?.activeElement && doc.activeElement !== doc.body) inner = doc.activeElement;
+      } catch {
+        inner = null;
+      }
+      if (inner) {
+        target = inner;
+        continue;
+      }
+    }
+    break;
+  }
+  const doc = target.ownerDocument;
+  const tag = target.tagName;
   const isField = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
-    el instanceof HTMLTextAreaElement ||
-    (el instanceof HTMLInputElement &&
-      /^(text|search|url|tel|email|password|number|)$/i.test(el.type) &&
-      !el.readOnly &&
-      !el.disabled);
-  const editable = (el: Element) => isField(el) || (el instanceof HTMLElement && el.isContentEditable);
+    (el.tagName === 'TEXTAREA' ||
+      (el.tagName === 'INPUT' &&
+        /^(text|search|url|tel|email|password|number|)$/i.test((el as HTMLInputElement).type))) &&
+    !(el as HTMLInputElement).readOnly &&
+    !(el as HTMLInputElement).disabled;
+  const isEditableHost = (el: Element) => (el as HTMLElement).isContentEditable === true;
   const inputEvent = (el: Element, inputType: string, data: string | null) =>
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType, data }));
   const insert = (text: string) => {
@@ -146,26 +185,22 @@ export function pageKeyboard(op: { key?: SyntheticKey; text?: string }): PageOut
       const el = target;
       const start = el.selectionStart ?? el.value.length;
       const end = el.selectionEnd ?? el.value.length;
-      if (
-        !el.dispatchEvent(
-          new InputEvent('beforeinput', {
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-            inputType: 'insertText',
-            data: text,
-          }),
-        )
-      )
-        return;
+      const before = new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        inputType: 'insertText',
+        data: text,
+      });
+      if (!el.dispatchEvent(before)) return;
       try {
         el.setRangeText(text, start, end, 'end');
       } catch {
         el.value += text; // type=number/email have no selection API
       }
       inputEvent(el, 'insertText', text);
-    } else if (target instanceof HTMLElement && target.isContentEditable) {
-      document.execCommand('insertText', false, text);
+    } else if (isEditableHost(target)) {
+      doc.execCommand('insertText', false, text);
     }
   };
   const remove = (forward: boolean) => {
@@ -183,13 +218,13 @@ export function pageKeyboard(op: { key?: SyntheticKey; text?: string }): PageOut
         el.value = el.value.slice(0, -1);
       }
       inputEvent(el, forward ? 'deleteContentForward' : 'deleteContentBackward', null);
-    } else if (target instanceof HTMLElement && target.isContentEditable) {
-      document.execCommand(forward ? 'forwardDelete' : 'delete');
+    } else if (isEditableHost(target)) {
+      doc.execCommand(forward ? 'forwardDelete' : 'delete');
     }
   };
   const moveFocus = (backward: boolean) => {
     const all = [
-      ...document.querySelectorAll<HTMLElement>(
+      ...doc.querySelectorAll<HTMLElement>(
         'a[href],button,input,select,textarea,[tabindex],[contenteditable=""],[contenteditable="true"]',
       ),
     ].filter(
@@ -224,27 +259,26 @@ export function pageKeyboard(op: { key?: SyntheticKey; text?: string }): PageOut
     if (k.text && k.key !== 'Enter') {
       if (target.dispatchEvent(new KeyboardEvent('keypress', { ...init, charCode: k.text.charCodeAt(0) })))
         insert(k.text);
-    } else if (k.key === 'Backspace' && editable(target)) remove(false);
-    else if (k.key === 'Delete' && editable(target)) remove(true);
+    } else if (k.key === 'Backspace') remove(false);
+    else if (k.key === 'Delete') remove(true);
     else if (k.key === 'Tab') moveFocus(init.shiftKey === true);
     else if (k.key === 'Enter') {
       target.dispatchEvent(new KeyboardEvent('keypress', { ...init, charCode: 13 }));
-      if (
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      ) {
+      if (tag === 'TEXTAREA' || isEditableHost(target)) {
         insert('\n');
-      } else if (target instanceof HTMLInputElement && target.form) {
-        target.form.requestSubmit();
-      } else if (target instanceof HTMLAnchorElement || target instanceof HTMLButtonElement) {
-        target.click();
+      } else if (tag === 'INPUT' && (target as HTMLInputElement).form) {
+        (target as HTMLInputElement).form?.requestSubmit();
+      } else if (tag === 'A' || tag === 'BUTTON') {
+        (target as HTMLElement).click();
       }
     } else if (
       k.key === ' ' &&
-      (target instanceof HTMLButtonElement ||
-        (target instanceof HTMLInputElement && /^(checkbox|radio|button|submit)$/.test(target.type)))
+      (tag === 'BUTTON' ||
+        (tag === 'INPUT' && /^(checkbox|radio|button|submit)$/.test((target as HTMLInputElement).type)))
     ) {
-      target.click();
+      (target as HTMLElement).click();
+    } else if (k.key.toLowerCase() === 'a' && (init.ctrlKey || init.metaKey) && isField(target)) {
+      target.select();
     }
   }
   target.dispatchEvent(new KeyboardEvent('keyup', init));

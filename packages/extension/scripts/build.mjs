@@ -22,6 +22,8 @@ const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
 const ENTRIES = {
   background: 'src/background/index.ts',
+  // Injected into pages on demand (isolated world); see src/page/index.ts.
+  'page-agent': 'src/page/index.ts',
   'popup/popup': 'src/popup/popup.ts',
   'options/options': 'src/options/options.ts',
 };

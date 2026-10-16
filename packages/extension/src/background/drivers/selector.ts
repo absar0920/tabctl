@@ -1,6 +1,7 @@
 import { TabctlError } from '@tabctl/protocol';
 import type { SettingsStore } from '../../shared/settings-store.js';
 import type { Environment } from '../env/instance.js';
+import type { CdpSessions } from './cdp-sessions.js';
 import type { Driver } from './driver.js';
 
 /**
@@ -51,4 +52,14 @@ export class OptionDriverSelector implements DriverSelector {
     if (mode === 'always' || (mode === 'auto' && benefit === 'preferred')) return this.cdp;
     return this.scripting;
   }
+}
+
+/**
+ * Raw CDP access for commands that only exist in the DevTools protocol (PDF, accessibility tree,
+ * uploads): applies the same availability rules as `select('required')`.
+ */
+export function requireCdp(drivers: DriverSelector, sessions: CdpSessions | undefined): CdpSessions {
+  drivers.select('required');
+  if (!sessions) throw new TabctlError('E_UNSUPPORTED', 'The debugger is unavailable in this browser.');
+  return sessions;
 }

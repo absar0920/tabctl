@@ -21,7 +21,7 @@ const BROWSER_ERRORS: readonly [RegExp, ErrorCode, string?][] = [
   ],
   [/tabs cannot be edited right now/i, 'E_INTERNAL', 'The user is dragging a tab; retry in a moment.'],
   [
-    /frame with id \d+ (is not found|was removed)|document (was|has been) (unloaded|replaced)/i,
+    /frame with id \d+ (is not found|was removed)|document (was|has been) (unloaded|replaced)|execution context was destroyed|cannot find context with specified id|inspected target navigated or closed/i,
     'E_NAVIGATION',
   ],
 ];

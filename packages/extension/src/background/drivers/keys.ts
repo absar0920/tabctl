@@ -160,3 +160,21 @@ export function parseChord(input: string): KeyChord {
   const modifierBits = modifiers.reduce((bits, m) => bits | MODIFIER_BITS[m], 0);
   return { modifiers, modifierBits, key };
 }
+
+/** One typing step: a key press for characters with a key definition, else raw text insertion. */
+export type TypingStep = { key: KeyDefinition } | { text: string };
+
+/** Splits text into typing steps (newline → Enter, tab → Tab; characters without a key → text). */
+export function typingSteps(text: string): TypingStep[] {
+  const steps: TypingStep[] = [];
+  for (const char of text) {
+    if (char === '\r') continue;
+    if (char === '\n') steps.push({ key: keyDefinition('Enter') });
+    else if (char === '\t') steps.push({ key: keyDefinition('Tab') });
+    else {
+      const key = keyDefinition(char);
+      steps.push(key.keyCode === 0 ? { text: char } : { key });
+    }
+  }
+  return steps;
+}

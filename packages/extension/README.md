@@ -22,12 +22,24 @@ pnpm --filter @tabctl/extension lint:firefox   # web-ext lint of dist/firefox
 then launches Chrome for Testing (`--headless=new --load-extension`; `TABCTL_CHROME` overrides the
 binary). It points the extension at that port by writing `settings` into `chrome.storage.local` from the
 extension's service-worker DevTools target. Finally it checks the `hello` frame and runs every `group.*`
-and `tab.*` command, including the error paths. E2E tests can point the extension at a daemon on a
-random port the same way.
+and `tab.*` command, including the error paths, then every page-level family against the fixtures of
+`scripts/smoke-fixtures.mjs` (checks in `scripts/smoke-pages.mjs`): map (shadow DOM, iframe, hidden
+content), reading, CDP and synthetic interaction, waits, eval/inject, screenshots/PDF/MHTML,
+console/network/HAR/blocking, cookies/storage, emulation, dialogs, downloads, and the `page.map`
+performance budget on a ~6 000-node page. E2E tests can point the extension at a daemon on a random
+port the same way.
 
 ## Layout
 
 ```
+src/page/                  page agent bundle (page-agent.js), injected into the isolated world on demand
+  protocol.ts              op contract shared with the background (AgentOps)
+  index.ts / ops.ts        install guard + op table bound to the document's RefStore
+  dom.ts, aria.ts          composed-tree walk, visibility, geometry; roles and accessible names
+  refs.ts, locate.ts       WeakRef ref store; ref/css/text/role/xpath locators
+  map.ts, format.ts        the mapper and its text formatter
+  read.ts, markdown.ts     text/html/markdown/links/forms/find/query/info
+  actions.ts, storage.ts   actionability probe, synthetic input, values, web storage
 src/background/            service worker / event page (one DI container)
   index.ts                 entry: environment detection, sync MV3 listeners, boot
   container.ts             composition root (every service is wired here)
@@ -39,7 +51,12 @@ src/background/            service worker / event page (one DI container)
   groups/                  GroupProvider: NativeGroupProvider, VirtualGroupProvider, shared GroupModel
   tabs/                    TabGuard, navigation/load-state waiter, URL patterns, TabInfo
   drivers/                 Driver interface, CdpDriver (+ DebuggerSessions), ScriptingDriver, DriverSelector
-  handlers/                command handler modules (group.*, tab.*, …)
+  page/                    PageAgent (inject + call the page agent), Actionability (auto-wait loop)
+  devtools/                console/network (+ HAR), blocking (DNR), emulation, dialogs, downloads,
+                           init scripts, CDP domain ref-counting, per-navigation main-world scripts
+  capture/                 image sizes, paper formats
+  handlers/                command handler modules, one per family (group, tab, page, el, input,
+                           wait, js, capture, console, network, cookies+storage, emulate, dialog, download)
   events.ts                browser changes → protocol events (EVENTS)
   ui/bridge.ts             popup/options ↔ background messages
 src/popup, src/options     plain TS + CSS pages (status, group actions, pause; all settings)
@@ -52,12 +69,12 @@ Every command whose registry entry says `executor: 'extension'` is served by a h
 grouped into one class per command family:
 
 ```ts
-// src/background/handlers/page.ts
+// src/background/handlers/page.ts (excerpt)
 export class PageHandlers implements HandlerModule {
-  constructor(private readonly drivers: DriverSelector, private readonly scripts: PageScripts) {}
+  constructor(private readonly agent: PageAgent, private readonly drivers: DriverSelector) {}
 
   readonly handlers = defineHandlers({
-    'page.info': async (_p: unknown, ctx: HandlerContext) => this.scripts.run(ctx.tabId, readInfo, []),
+    'page.info': (_p: unknown, ctx: HandlerContext) => this.agent.call(ctx.tabId, 'info', {}),
   });
 }
 ```
@@ -81,8 +98,12 @@ Handlers can throw `TabctlError`. Browser errors are mapped to error codes autom
 `dispatch/errors.ts`). Long waits should use `ctx.remainingMs()`, so a response always arrives before
 the daemon's timeout.
 
-Use `DriverSelector.select('required' | 'preferred' | 'none')` to choose between CDP and scripting.
-`PageScripts.run(tabId, fn, args, { world })` runs self-contained functions in the page.
+Use `DriverSelector.select('required' | 'preferred' | 'none')` to choose between CDP and scripting
+(`requireCdp()` for raw CDP access). DOM work goes through the page agent: add an op to `AgentOps`
+(`src/page/protocol.ts`) and implement it in `src/page/ops.ts`; `PageAgent.call(tabId, op, args)`
+injects the agent on first use per document. `PageScripts.run(tabId, fn, args, { world })` runs a
+self-contained function instead (main-world hooks). Element actions wait with
+`Actionability.wait(tabId, locator, requirements)`.
 
 ## Behaviour notes
 
@@ -95,4 +116,11 @@ Use `DriverSelector.select('required' | 'preferred' | 'none')` to choose between
   `tabs.goBack`. Chromium skips entries created without a user gesture.
 - **`networkidle`:** the load event, then 500 ms without a new resource-timing entry.
 - **Evaluation without CDP:** `ScriptingDriver.evaluate` uses `new Function` in the page. Strict page
-  CSPs block it. Chromium with the debugger enabled is not affected.
+  CSPs block it. Chromium with the debugger enabled is not affected. The same applies to `js.inject`
+  and the console/dialog hooks used without the debugger.
+- **Performance:** the page agent is injected once per document; the mapper reads computed style once
+  per element and layout only for collected elements (~60 ms round trip for a 6 000-node page in the
+  smoke test). Auto-wait polls from the service worker because page timers are throttled in
+  background tabs.
+- **Debugger holds:** console/network capture, emulation, dialog policies and init scripts keep the
+  debugger attached (the "debugging this browser" banner in headful Chrome) until stopped/reset.

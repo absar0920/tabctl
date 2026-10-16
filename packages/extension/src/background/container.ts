@@ -6,6 +6,15 @@ import { Backoff } from './connection/backoff.js';
 import { DaemonConnection, type SocketFactory } from './connection/connection.js';
 import { ConnectionWatchdog } from './connection/watchdog.js';
 import { StoredControlState } from './control.js';
+import { RequestBlocker } from './devtools/blocking.js';
+import { RefCountedDomains } from './devtools/cdp-domains.js';
+import { ConsoleService } from './devtools/console.js';
+import { DialogService } from './devtools/dialogs.js';
+import { NavigationDocumentScripts } from './devtools/document-scripts.js';
+import { DownloadTracker } from './devtools/downloads.js';
+import { EmulationService } from './devtools/emulation.js';
+import { InjectionService } from './devtools/injections.js';
+import { NetworkService } from './devtools/network.js';
 import { Dispatcher } from './dispatch/dispatcher.js';
 import type { HandlerModule } from './dispatch/handler.js';
 import { HandlerRegistry } from './dispatch/registry.js';
@@ -19,8 +28,20 @@ import { EventForwarder } from './events.js';
 import { NativeGroupProvider } from './groups/native.js';
 import type { GroupProvider } from './groups/provider.js';
 import { VirtualGroupProvider } from './groups/virtual.js';
+import { CaptureHandlers } from './handlers/capture.js';
+import { CookieStorageHandlers } from './handlers/cookies.js';
+import { ConsoleHandlers, DialogHandlers, NetworkHandlers } from './handlers/devtools.js';
+import { DownloadHandlers } from './handlers/download.js';
+import { ElementHandlers } from './handlers/elements.js';
+import { EmulateHandlers } from './handlers/emulate.js';
 import { GroupHandlers } from './handlers/groups.js';
+import { InputHandlers } from './handlers/input.js';
+import { JsHandlers } from './handlers/js.js';
+import { PageHandlers } from './handlers/page.js';
 import { TabHandlers } from './handlers/tabs.js';
+import { WaitHandlers } from './handlers/wait.js';
+import { ProbeActionability } from './page/actionability.js';
+import { ScriptingPageAgent } from './page/agent.js';
 import { GroupTabGuard } from './tabs/guard.js';
 import { BrowserNavigationWaiter } from './tabs/navigation.js';
 import { HANDLERS, TOKENS } from './tokens.js';
@@ -30,7 +51,22 @@ import { UiBridge } from './ui/bridge.js';
  * Handler modules served by the dispatcher, in registration order. To add a command family, register
  * its class below (see `dispatch/handler.ts`) and append its token here.
  */
-export const HANDLER_MODULE_TOKENS: readonly Token<HandlerModule>[] = [HANDLERS.groups, HANDLERS.tabs];
+export const HANDLER_MODULE_TOKENS: readonly Token<HandlerModule>[] = [
+  HANDLERS.groups,
+  HANDLERS.tabs,
+  HANDLERS.page,
+  HANDLERS.elements,
+  HANDLERS.input,
+  HANDLERS.wait,
+  HANDLERS.js,
+  HANDLERS.capture,
+  HANDLERS.console,
+  HANDLERS.network,
+  HANDLERS.cookies,
+  HANDLERS.emulate,
+  HANDLERS.dialog,
+  HANDLERS.download,
+];
 
 export interface BackgroundOptions {
   api: BrowserApi;
@@ -84,10 +120,64 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
       return sessions ? new CdpDriver(sessions) : undefined;
     },
   });
-  c.register(T.scriptingDriver, { useClass: ScriptingDriver, deps: [T.browser, T.pageScripts] });
+  c.register(T.pageAgent, { useClass: ScriptingPageAgent, deps: [T.browser] });
+  c.register(T.actionability, { useClass: ProbeActionability, deps: [T.pageAgent] });
+  c.register(T.scriptingDriver, { useClass: ScriptingDriver, deps: [T.browser, T.pageScripts, T.pageAgent] });
   c.register(T.drivers, {
     useClass: OptionDriverSelector,
     deps: [T.settings, T.environment, T.scriptingDriver, T.cdpDriver],
+  });
+
+  c.register(T.eventSink, {
+    useFactory: (r) => ({
+      emit: (event: string, data: unknown) => r.resolve(T.connection).emit(event, data),
+    }),
+  });
+
+  // DevTools-style services (state per tab, cleaned up when a tab leaves agent control).
+  c.register(T.cdpDomains, {
+    useFactory: (r) => {
+      const sessions = r.resolve(T.cdpSessions);
+      return sessions ? new RefCountedDomains(sessions) : undefined;
+    },
+  });
+  c.register(T.documentScripts, {
+    useClass: NavigationDocumentScripts,
+    deps: [T.browser, T.groups, T.logger],
+  });
+  c.register(T.console, {
+    useClass: ConsoleService,
+    deps: [
+      T.browser,
+      T.drivers,
+      T.cdpSessions,
+      T.cdpDomains,
+      T.pageScripts,
+      T.documentScripts,
+      T.eventSink,
+      T.groups,
+    ],
+  });
+  c.register(T.network, {
+    useClass: NetworkService,
+    deps: [T.browser, T.drivers, T.cdpSessions, T.cdpDomains, T.eventSink, T.groups],
+  });
+  c.register(T.blocker, { useClass: RequestBlocker, deps: [T.browser, T.groups] });
+  c.register(T.emulation, {
+    useFactory: (r) => {
+      const sessions = r.resolve(T.cdpSessions);
+      const domains = r.resolve(T.cdpDomains);
+      return sessions && domains ? new EmulationService(sessions, domains, r.resolve(T.groups)) : undefined;
+    },
+  });
+  c.register(T.dialogs, {
+    useClass: DialogService,
+    deps: [T.drivers, T.cdpSessions, T.cdpDomains, T.pageScripts, T.documentScripts, T.eventSink, T.groups],
+  });
+  c.register(T.downloads, { useClass: DownloadTracker, deps: [T.browser, T.groups, T.eventSink] });
+  c.register(T.injections, {
+    useClass: InjectionService,
+    deps: [T.drivers, T.cdpSessions, T.cdpDomains, T.pageScripts, T.documentScripts, T.groups],
   });
 
   c.register(HANDLERS.groups, {
@@ -98,6 +188,27 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
     useClass: TabHandlers,
     deps: [T.browser, T.groups, T.tabGuard, T.navigation, T.settings, T.pageScripts],
   });
+  c.register(HANDLERS.page, { useClass: PageHandlers, deps: [T.pageAgent, T.drivers, T.cdpSessions] });
+  c.register(HANDLERS.elements, {
+    useClass: ElementHandlers,
+    deps: [T.pageAgent, T.actionability, T.drivers, T.cdpSessions],
+  });
+  c.register(HANDLERS.input, { useClass: InputHandlers, deps: [T.pageAgent, T.actionability, T.drivers] });
+  c.register(HANDLERS.wait, {
+    useClass: WaitHandlers,
+    deps: [T.pageAgent, T.drivers, T.navigation, T.network],
+  });
+  c.register(HANDLERS.js, { useClass: JsHandlers, deps: [T.drivers, T.injections] });
+  c.register(HANDLERS.capture, {
+    useClass: CaptureHandlers,
+    deps: [T.browser, T.pageAgent, T.actionability, T.drivers, T.cdpSessions],
+  });
+  c.register(HANDLERS.console, { useClass: ConsoleHandlers, deps: [T.console] });
+  c.register(HANDLERS.network, { useClass: NetworkHandlers, deps: [T.network, T.blocker, T.environment] });
+  c.register(HANDLERS.cookies, { useClass: CookieStorageHandlers, deps: [T.browser, T.groups, T.pageAgent] });
+  c.register(HANDLERS.emulate, { useClass: EmulateHandlers, deps: [T.drivers, T.emulation] });
+  c.register(HANDLERS.dialog, { useClass: DialogHandlers, deps: [T.dialogs] });
+  c.register(HANDLERS.download, { useClass: DownloadHandlers, deps: [T.downloads] });
   c.register(T.handlerModules, { useFactory: (r) => HANDLER_MODULE_TOKENS.map((t) => r.resolve(t)) });
   c.register(T.handlerRegistry, { useFactory: (r) => new HandlerRegistry(r.resolve(T.handlerModules)) });
   c.register(T.dispatcher, {
