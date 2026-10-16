@@ -109,7 +109,7 @@ export const pageCommands = [
       },
       limit: LIMIT(500),
     },
-    result: '{links: [{ref, text, href}], count, truncated}',
+    result: '{links: [{ref, text, href, visible}], count, truncated}',
     cli: { aliases: [['links']], positionals: ['filter'] },
     examples: ['tabctl links', 'tabctl links pricing'],
   }),
@@ -128,7 +128,7 @@ export const pageCommands = [
     method: 'page.find',
     summary: 'Find elements containing text (or matching a regex) and return refs.',
     description:
-      'Searches visible text. Returns the smallest elements containing each match, with refs usable as locators. Faster than map when you know what you are looking for.',
+      'Searches all text in the page, including hidden elements: visible matches come first and each match has `visible` (a hidden one cannot be clicked until it is shown). Returns the smallest elements containing each match, with refs usable as locators; `count` counts every match, `truncated` is set when `limit` cut the list. Faster than map when you know what you are looking for.',
     readOnly: true,
     params: {
       text: { type: 'string', minLength: 1, description: 'Text to search for (case-insensitive substring).' },
@@ -140,7 +140,7 @@ export const pageCommands = [
       limit: LIMIT(50),
     },
     required: ['text'],
-    result: '{matches: [{ref, role, name, text, tag}], count}',
+    result: '{matches: [{ref, role, name, text, tag, visible}], count, truncated}',
     cli: { aliases: [['find']], positionals: ['text'] },
     examples: ['tabctl find "Add to cart"', 'tabctl find "\\$\\d+\\.\\d{2}" --regex'],
   }),

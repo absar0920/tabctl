@@ -265,7 +265,11 @@ export interface AgentOps {
   markdown(args: { locator?: Locator; maxChars?: number; offset?: number }): MarkdownResult;
   links(args: { filter?: string; limit: number }): { links: LinkInfo[]; count: number; truncated: boolean };
   forms(args: Record<string, never>): { forms: FormInfo[] };
-  find(args: { text: string; regex: boolean; limit: number }): { matches: FindMatch[]; count: number };
+  find(args: { text: string; regex: boolean; limit: number }): {
+    matches: FindMatch[];
+    count: number;
+    truncated: boolean;
+  };
   query(args: { selector: string; attrs?: string[]; limit: number }): {
     items: QueryItem[];
     count: number;

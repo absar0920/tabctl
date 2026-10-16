@@ -236,7 +236,7 @@ export function findText(refs: RefStore, args: { text: string; regex: boolean; l
       visible: shown,
     };
   });
-  return { matches, count: all.length };
+  return { matches, count: all.length, truncated: all.length > matches.length };
 }
 
 const URL_PROPS = new Set(['href', 'src', 'action', 'currentSrc', 'poster']);

@@ -289,6 +289,26 @@ describe('page reading', () => {
     });
   });
 
+  it('page.find also returns hidden matches, flagged and after the visible ones', async () => {
+    expect(await cli.ok(['find', 'Invisible unicorn', '--tab', tab])).toMatchObject({
+      count: 1,
+      truncated: false,
+      matches: [{ visible: false }],
+    });
+    const cut = await cli.ok<{ matches: { visible: boolean; text: string }[] }>([
+      'find',
+      'unicorn',
+      '--limit',
+      '1',
+      '--tab',
+      tab,
+    ]);
+    expect(cut).toMatchObject({ count: 2, truncated: true });
+    expect(cut.matches).toEqual([
+      expect.objectContaining({ visible: true, text: expect.stringMatching(/7731/) }),
+    ]);
+  });
+
   it('page.query extracts text and attributes', async () => {
     const result = await cli.ok<{ items: { text: string; attrs: Record<string, string> }[]; count: number }>([
       'query',

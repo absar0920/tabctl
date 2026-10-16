@@ -35,6 +35,14 @@ const withTruncation = (text: string, r: Obj): string => {
   return `${text}\n[truncated at ${str(r.length) || 'max'} chars]`;
 };
 
+/** Table rendering of a list result, with a note when `limit` cut it (`count` counts everything). */
+const withListNote = (table: string, shown: number, r: Obj): string =>
+  r.truncated === true && typeof r.count === 'number'
+    ? `${table}\n[showing ${shown} of ${r.count}; more with --limit]`
+    : table;
+
+const shown = (o: Obj): string => (o.visible === false ? 'hidden' : 'yes');
+
 const browserName = (i: Obj): string => {
   const b = isObj(i.browser) ? i.browser : {};
   return `${str(b.name)} ${str(b.version)}`.trim();
@@ -134,27 +142,37 @@ const FORMATTERS: Record<string, Formatter> = {
   'page.markdown': (r) => withTruncation(str(r.markdown), r),
   'page.accessibility': (r) => (typeof r.text === 'string' ? r.text : pretty(r.tree)),
   'page.links': (r, width) =>
-    renderTable(
-      arr(r.links),
-      [
-        { header: 'REF', get: (l) => l.ref },
-        { header: 'TEXT', get: (l) => l.text, max: 40 },
-        { header: 'HREF', get: (l) => l.href },
-      ],
-      width,
+    withListNote(
+      renderTable(
+        arr(r.links),
+        [
+          { header: 'REF', get: (l) => l.ref },
+          { header: 'VISIBLE', get: shown },
+          { header: 'TEXT', get: (l) => l.text, max: 40 },
+          { header: 'HREF', get: (l) => l.href },
+        ],
+        width,
+      ),
+      arr(r.links).length,
+      r,
     ),
   'page.find': (r, width) =>
     arr(r.matches).length === 0
       ? 'No matches.'
-      : renderTable(
-          arr(r.matches),
-          [
-            { header: 'REF', get: (m) => m.ref },
-            { header: 'ROLE', get: (m) => m.role },
-            { header: 'NAME', get: (m) => m.name, max: 40 },
-            { header: 'TEXT', get: (m) => m.text },
-          ],
-          width,
+      : withListNote(
+          renderTable(
+            arr(r.matches),
+            [
+              { header: 'REF', get: (m) => m.ref },
+              { header: 'VISIBLE', get: shown },
+              { header: 'ROLE', get: (m) => m.role },
+              { header: 'NAME', get: (m) => m.name, max: 40 },
+              { header: 'TEXT', get: (m) => m.text },
+            ],
+            width,
+          ),
+          arr(r.matches).length,
+          r,
         ),
   'page.query': (r, width) =>
     renderTable(

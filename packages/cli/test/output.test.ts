@@ -91,6 +91,28 @@ describe('hintFor', () => {
 });
 
 describe('human formatting', () => {
+  it('shows whether find matches and links are visible, and when the list was cut', () => {
+    const out = formatHuman('page.find', {
+      matches: [
+        { ref: 'e1abc', role: 'button', name: 'Checkout', text: 'Checkout', tag: 'button', visible: true },
+        { ref: 'e2abc', role: 'link', name: 'Checkout', text: 'Checkout', tag: 'a', visible: false },
+      ],
+      count: 5,
+      truncated: true,
+    });
+    expect(out).toMatch(/VISIBLE/);
+    expect(out).toMatch(/e1abc\s+yes/);
+    expect(out).toMatch(/e2abc\s+hidden/);
+    expect(out).toMatch(/\[showing 2 of 5; more with --limit\]$/);
+    const links = formatHuman('page.links', {
+      links: [{ ref: 'e3abc', text: 'Docs', href: 'https://x/', visible: false }],
+      count: 1,
+      truncated: false,
+    });
+    expect(links).toMatch(/e3abc\s+hidden/);
+    expect(links).not.toMatch(/showing/);
+  });
+
   it('shows an action result and its warning', () => {
     expect(formatHuman('el.type', { ok: true, locator: null, driver: 'cdp' })).toBe('ok (cdp)');
     expect(

@@ -827,7 +827,7 @@ Filter is a case-insensitive substring matched against link text and href.
 | `--limit` | integer | `500` | Return at most this many entries (default 500). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{links: [{ref, text, href}], count, truncated}`
+**Result:** `{links: [{ref, text, href, visible}], count, truncated}`
 
 ```sh
 tabctl links
@@ -866,7 +866,7 @@ tabctl page find <text> [flags]
 
 method `page.find` · runs in extension · aliases: `tabctl find` · tab-scoped
 
-Searches visible text. Returns the smallest elements containing each match, with refs usable as locators. Faster than map when you know what you are looking for.
+Searches all text in the page, including hidden elements: visible matches come first and each match has `visible` (a hidden one cannot be clicked until it is shown). Returns the smallest elements containing each match, with refs usable as locators; `count` counts every match, `truncated` is set when `limit` cut the list. Faster than map when you know what you are looking for.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -875,7 +875,7 @@ Searches visible text. Returns the smallest elements containing each match, with
 | `--limit` | integer | `50` | Return at most this many entries (default 50). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{matches: [{ref, role, name, text, tag}], count}`
+**Result:** `{matches: [{ref, role, name, text, tag, visible}], count, truncated}`
 
 ```sh
 tabctl find "Add to cart"

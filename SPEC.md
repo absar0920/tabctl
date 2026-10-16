@@ -460,7 +460,9 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
   (readability-lite DOM→Markdown). The three read in chunks: the result is `{text|html|markdown, length,
   offset, nextOffset?, truncated}` with `length` the full size and `nextOffset` (set when more follows,
   then `truncated: true`) the `offset` of the next chunk.
-- `page.links {filter?}` · `page.forms` (fields with current values, labels, refs) · `page.find {text|regex}` (matches with refs)
+- `page.links {filter?}` · `page.forms` (fields with current values, labels, refs) · `page.find {text|regex}` (matches with refs;
+  searches hidden elements too: visible matches first, each with `visible`; `count` counts all, `truncated`
+  when `limit` cut the list)
 - `page.query {selector, attrs?: string[], limit?}` — structured extraction (text + chosen attributes).
 - `page.info` — url, title, readyState, viewport, scroll, document size, frames.
 - `page.accessibility` — CDP `Accessibility.getFullAXTree` compacted (CDP only).
