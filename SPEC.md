@@ -396,7 +396,9 @@ scroll it into view.
   fail with `E_DIALOG_OPEN` (message names the dialog, hint: `tabctl dialog accept|dismiss`) instead of
   timing out, the session is not idle-detached, `dialog.accept {promptText?}`/`dialog.dismiss` close it
   (`Page.handleJavaScriptDialog`; `E_BAD_REQUEST` when none is open, `E_UNSUPPORTED` without the
-  debugger), and setting an accept/dismiss policy handles it at once. `dialog.list` lists dialogs seen
+  debugger), and setting an accept/dismiss policy handles it at once. Without the debugger a dialog
+  cannot be seen; a command still running 125 ms before its deadline is answered by the dispatcher with
+  `E_TIMEOUT` (and aborted), whose hint names an unseen dialog as the likely cause for tab commands. `dialog.list` lists dialogs seen
   (with the debugger: all; without: those handled by a policy) and `pending` (the open one, or null).
   `wait.idle` tracks in-flight requests with CDP, else the in-page resource-timing probe.
 * **Geolocation.** `emulate.geolocation` also allows the `location` content setting for the tab's origin

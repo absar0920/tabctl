@@ -56,6 +56,7 @@ describe('Dispatcher', () => {
             throw new TabctlError('E_TIMEOUT', 'slow', { hint: 'h' });
           },
           'emulate.reset': () => ({ ok: true }),
+          'tab.back': () => new Promise(() => undefined), // a page that never answers (e.g. a modal dialog)
           'page.accessibility': () => ({ ok: true }),
         }),
       },
@@ -71,6 +72,23 @@ describe('Dispatcher', () => {
       silentLogger,
       new PendingDialogs(),
     );
+  });
+
+  it('answers a handler stuck at its deadline with E_TIMEOUT before the daemon does, and aborts it', async () => {
+    const started = Date.now();
+    const res = await call('tab.back', {}, 400);
+    const took = Date.now() - started;
+    expect(res).toMatchObject({
+      ok: false,
+      error: {
+        code: 'E_TIMEOUT',
+        message: 'tab.back did not finish within 400 ms.',
+        // No debugger in this environment: an unseen dialog is the likely cause.
+        hint: expect.stringMatching(/dialog policy accept\|dismiss/),
+      },
+    });
+    expect(took).toBeGreaterThanOrEqual(250);
+    expect(took).toBeLessThan(400);
   });
 
   it('runs tab-scoped handlers with the guarded tab and validated params', async () => {

@@ -24,6 +24,12 @@ import type { HandlerRegistry } from './registry.js';
 
 /** Responses must reach the daemon before its own timeout fires. */
 const SAFETY_MARGIN_MS = 250;
+/**
+ * A handler still running this long before the deadline is answered with E_TIMEOUT by the dispatcher
+ * itself: after the handlers' own waits (which end {@link SAFETY_MARGIN_MS} before it), before the
+ * daemon's bare timeout.
+ */
+const OVERDUE_MARGIN_MS = SAFETY_MARGIN_MS / 2;
 
 class Context implements HandlerContext {
   constructor(
@@ -115,7 +121,15 @@ export class Dispatcher implements RequestHandler {
         );
       }
       abort.signal.throwIfAborted();
-      const deadline = started + (request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const budget = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const deadline = started + budget;
+      // A handler stuck at its deadline (a page that does not answer) gets an E_TIMEOUT that says why,
+      // and its loops stop at their next step.
+      const overdue = setTimeout(
+        () => abort.abort(this.#overdueError(spec.method, budget, tabId)),
+        Math.max(0, deadline - OVERDUE_MARGIN_MS - Date.now()),
+      );
+      unsubscribes.push(() => clearTimeout(overdue));
       const running = Promise.resolve(
         handler(params, new Context(spec.method, request.id, tabId, deadline, abort.signal)),
       );
@@ -123,6 +137,15 @@ export class Dispatcher implements RequestHandler {
     } finally {
       for (const unsubscribe of unsubscribes) unsubscribe();
     }
+  }
+
+  #overdueError(method: string, budget: number, tabId: number | undefined): TabctlError {
+    const debuggerUsable = this.env.has('debugger') && this.settings.get().debugger !== 'never';
+    const hint =
+      tabId !== undefined && !debuggerUsable
+        ? 'The page may be blocked by an alert/confirm/prompt dialog, which tabctl cannot see without the debugger: set `tabctl dialog policy accept|dismiss` before actions that open one, or close it in the browser. Otherwise raise --timeout.'
+        : 'The browser did not answer in time: raise --timeout, or check the tab with `tabctl tab info`.';
+    return new TabctlError('E_TIMEOUT', `${method} did not finish within ${budget} ms.`, { hint });
   }
 
   #checkRequirements(spec: CommandSpec): void {
