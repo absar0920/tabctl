@@ -262,6 +262,15 @@ describe('helpers', () => {
     expect(smartValue('10px')).toBe('10px');
   });
 
+  it('smartValue keeps numbers that would lose precision as strings', () => {
+    expect(smartValue('12345678901234567890')).toBe('12345678901234567890');
+    expect(smartValue('-12345678901234567890')).toBe('-12345678901234567890');
+    expect(smartValue('1e999')).toBe('1e999');
+    expect(smartValue('9007199254740991')).toBe(9007199254740991);
+    expect(smartValue('0.10')).toBe(0.1);
+    expect(smartValue('1e3')).toBe(1000);
+  });
+
   it('closest suggests small typos only', () => {
     expect(closest('opne', ['open', 'close'])).toBe('open');
     expect(closest('scr', ['screenshot', 'scroll'])).toBe('screenshot');

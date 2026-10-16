@@ -222,7 +222,10 @@ function parseFlags(
   return { parsed: into, next: i };
 }
 
-/** Parses a JSON value when the text is valid JSON, else returns the text (for untyped params). */
+/**
+ * Parses a JSON value when the text is valid JSON, else returns the text (for untyped params). A bare
+ * number that would lose precision (unsafe integer, overflow to Infinity) stays a string.
+ */
 export function smartValue(text: string): unknown {
   const t = text.trim();
   if (t === '') return text;
@@ -237,11 +240,20 @@ export function smartValue(text: string): unknown {
     t === 'false' ||
     t === 'null'
   ) {
+    let value: unknown;
     try {
-      return JSON.parse(t);
+      value = JSON.parse(t);
     } catch {
       return text;
     }
+    // A number JSON cannot carry exactly (ids longer than 2^53, 1e999) stays the text it was.
+    if (
+      typeof value === 'number' &&
+      (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
+    ) {
+      return text;
+    }
+    return value;
   }
   return text;
 }
