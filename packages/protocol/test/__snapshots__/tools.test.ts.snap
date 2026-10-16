@@ -112,7 +112,7 @@ Returns: {ok: true, locator, driver}",
   {
     "description": "Run many commands in one round trip (sequentially, in the same browser).
 
-Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
 
 Returns: {results: [{method, ok, result? | error?}], completed, failed}",
     "input_schema": {
@@ -124,7 +124,7 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
             "additionalProperties": false,
             "properties": {
               "method": {
-                "description": "Wire method, e.g. tab.navigate.",
+                "description": "Wire method or tool name, e.g. tab.navigate or tab_navigate.",
                 "minLength": 1,
                 "type": "string",
               },
@@ -270,7 +270,7 @@ Returns: {ok: true, locator, driver}",
       {
         "description": "Run many commands in one round trip (sequentially, in the same browser).
 
-Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
 
 Returns: {results: [{method, ok, result? | error?}], completed, failed}",
         "name": "batch",
@@ -281,7 +281,7 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
               "items": {
                 "properties": {
                   "method": {
-                    "description": "Wire method, e.g. tab.navigate.",
+                    "description": "Wire method or tool name, e.g. tab.navigate or tab_navigate.",
                     "minLength": 1,
                     "type": "STRING",
                   },
@@ -426,7 +426,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
     "summary": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).",
   },
   {
-    "description": "Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.",
+    "description": "Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -437,7 +437,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
             "additionalProperties": false,
             "properties": {
               "method": {
-                "description": "Wire method, e.g. tab.navigate.",
+                "description": "Wire method or tool name, e.g. tab.navigate or tab_navigate.",
                 "minLength": 1,
                 "type": "string",
               },
@@ -609,7 +609,7 @@ Returns: {ok: true, locator, driver}",
     },
     "description": "Run many commands in one round trip (sequentially, in the same browser).
 
-Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
 
 Returns: {results: [{method, ok, result? | error?}], completed, failed}",
     "inputSchema": {
@@ -621,7 +621,7 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
             "additionalProperties": false,
             "properties": {
               "method": {
-                "description": "Wire method, e.g. tab.navigate.",
+                "description": "Wire method or tool name, e.g. tab.navigate or tab_navigate.",
                 "minLength": 1,
                 "type": "string",
               },
@@ -775,7 +775,7 @@ Returns: {ok: true, locator, driver}",
     "function": {
       "description": "Run many commands in one round trip (sequentially, in the same browser).
 
-Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
 
 Returns: {results: [{method, ok, result? | error?}], completed, failed}",
       "name": "batch",
@@ -788,7 +788,7 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
               "additionalProperties": false,
               "properties": {
                 "method": {
-                  "description": "Wire method, e.g. tab.navigate.",
+                  "description": "Wire method or tool name, e.g. tab.navigate or tab_navigate.",
                   "minLength": 1,
                   "type": "string",
                 },

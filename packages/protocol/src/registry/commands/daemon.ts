@@ -182,7 +182,7 @@ export const metaCommands = [
     method: 'batch',
     summary: 'Run many commands in one round trip (sequentially, in the same browser).',
     description:
-      'Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.',
+      'Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.',
     executor: 'daemon',
     params: {
       steps: {
@@ -193,7 +193,11 @@ export const metaCommands = [
         items: {
           type: 'object',
           properties: {
-            method: { type: 'string', minLength: 1, description: 'Wire method, e.g. tab.navigate.' },
+            method: {
+              type: 'string',
+              minLength: 1,
+              description: 'Wire method or tool name, e.g. tab.navigate or tab_navigate.',
+            },
             params: { type: 'object', description: 'Params for that method.' },
           },
           required: ['method'],

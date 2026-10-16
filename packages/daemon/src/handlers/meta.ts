@@ -1,4 +1,11 @@
-import { COMMANDS, getCommand, TabctlError, type ToolFormat, toToolDefinitions } from '@tabctl/protocol';
+import {
+  COMMANDS,
+  canonicalMethod,
+  getCommand,
+  TabctlError,
+  type ToolFormat,
+  toToolDefinitions,
+} from '@tabctl/protocol';
 import { closest } from '../suggest.js';
 import type { CommandContext, DaemonHandler, HandlerModule } from './types.js';
 
@@ -62,15 +69,17 @@ export class MetaHandlers implements HandlerModule {
     const results: StepResult[] = [];
     let failed = 0;
     for (const step of steps) {
+      // Steps may name tool names (`tab_navigate`): MCP and tool-export users only ever see those.
+      const method = canonicalMethod(step.method);
       try {
-        if (NOT_IN_BATCH.has(step.method)) {
-          throw new TabctlError('E_BAD_REQUEST', `${step.method} cannot be used as a batch step`);
+        if (NOT_IN_BATCH.has(method)) {
+          throw new TabctlError('E_BAD_REQUEST', `${method} cannot be used as a batch step`);
         }
-        const result = await ctx.call(step.method, step.params, { inBatch: true });
-        results.push({ method: step.method, ok: true, result });
+        const result = await ctx.call(method, step.params, { inBatch: true });
+        results.push({ method, ok: true, result });
       } catch (error) {
         failed++;
-        results.push({ method: step.method, ok: false, error: TabctlError.from(error).toWire() });
+        results.push({ method, ok: false, error: TabctlError.from(error).toWire() });
         // A timed-out or aborted batch cannot continue whatever stopOnError says. Its results so far
         // still go back: the router waits briefly for them after aborting at the deadline.
         if (stopOnError || ctx.signal.aborted || Date.now() >= ctx.deadline) break;

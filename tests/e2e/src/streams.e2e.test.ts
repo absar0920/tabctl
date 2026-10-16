@@ -191,6 +191,24 @@ describe('tabctl mcp (MCP stdio server)', () => {
     expect((await call('tab_close', { tab: info.id })).isError).toBeFalsy();
   });
 
+  it('batch steps use the tool names the agent sees', async () => {
+    const result = await call('batch', {
+      steps: [
+        { method: 'tab_navigate', params: { tab: group.tabId, url: url('/forms.html') } },
+        { method: 'page_map', params: { tab: group.tabId } },
+      ],
+    });
+    expect(result.isError, textOf(result)).toBeFalsy();
+    const batch = JSON.parse(textOf(result)) as {
+      completed: number;
+      failed: number;
+      results: { method: string; ok: boolean; result?: { text?: string } }[];
+    };
+    expect(batch).toMatchObject({ completed: 2, failed: 0 });
+    expect(batch.results.map((r) => r.method)).toEqual(['tab.navigate', 'page.map']);
+    expect(batch.results[1]?.result?.text).toMatch(/^# Forms — /);
+  });
+
   it('failures come back as isError results with the code and a hint', async () => {
     const result = await call('el_click', { tab: group.tabId, locator: '#does-not-exist', timeoutMs: 200 });
     expect(result.isError).toBe(true);

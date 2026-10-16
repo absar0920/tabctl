@@ -2620,7 +2620,7 @@ tabctl batch [flags]
 
 method `batch` · runs in daemon
 
-Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+Each step is {method, params}; method is a wire method (tab.navigate) or a tool name (tab_navigate). Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

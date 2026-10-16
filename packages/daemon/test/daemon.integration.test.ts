@@ -573,6 +573,26 @@ describe('tabctld (integration)', () => {
       expect(result).toMatchObject({ completed: 4, failed: 3 });
     });
 
+    it('accepts tool names as step methods (MCP and tool-export users only see those)', async () => {
+      const e = await ext();
+      e.handler = (req) => req.method;
+      const client = await t.client();
+      const result = await client.batch([
+        { method: 'tab_navigate', params: { url: 'https://a.test' } },
+        { method: 'page_map' },
+        { method: 'wait_time', params: { ms: 1 } },
+      ]);
+      expect(result).toMatchObject({ completed: 3, failed: 0 });
+      expect(result.results.map((r) => r.method)).toEqual(['tab.navigate', 'page.map', 'wait.time']);
+      expect(e.requests.map((r) => r.method)).toEqual(['tab.navigate', 'page.map']);
+      // Tool names of commands that cannot be steps are refused like their methods.
+      const nested = await client.batch([{ method: 'events_subscribe' }]);
+      expect(nested.results[0]).toMatchObject({
+        method: 'events.subscribe',
+        error: { code: 'E_BAD_REQUEST' },
+      });
+    });
+
     it('routes all steps to the batch target', async () => {
       const a = await ext(instanceInfo({ instanceId: 'aaaa-1', label: 'a' }));
       const b = await ext(instanceInfo({ instanceId: 'bbbb-2', label: 'b' }));

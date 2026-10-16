@@ -1,6 +1,7 @@
 import {
   COMMANDS,
   type CommandSpec,
+  canonicalMethod,
   decodeFrame,
   encodeFrame,
   errorResponse,
@@ -206,7 +207,7 @@ export class DefaultRouter implements Router {
     if (!Array.isArray(steps)) return 0;
     let total = 0;
     for (const step of steps as { method?: unknown; params?: unknown }[]) {
-      const spec = typeof step?.method === 'string' ? getCommand(step.method) : undefined;
+      const spec = typeof step?.method === 'string' ? getCommand(canonicalMethod(step.method)) : undefined;
       if (!spec) continue;
       const raw = typeof step.params === 'object' && step.params !== null ? step.params : {};
       const checked = validate<Record<string, unknown>>(spec.params, raw);

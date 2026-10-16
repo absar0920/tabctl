@@ -144,7 +144,8 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
   of the connection (subscriptions accumulate; a `target` limits it to one instance). Events are
   serialized once per fan-out; subscribers with > 8 MiB unsent data miss events.
 * **Batch.** Steps run sequentially through the same validation/routing, all against the batch's
-  `target`, sharing the batch's time budget. `batch`, `events.subscribe` and `daemon.stop` are not
+  `target`, sharing the batch's time budget. A step's `method` may be a tool name (`tab_navigate`; MCP and
+  tool-export users only see those); results report the wire method. `batch`, `events.subscribe` and `daemon.stop` are not
   allowed as steps (`E_BAD_REQUEST`). Result: `completed` = steps executed, `failed` = failed steps. A
   batch that runs out of time still answers with this result: the step that was running (or could not
   start) fails with `E_TIMEOUT` and no further step runs, whatever `stopOnError` says.

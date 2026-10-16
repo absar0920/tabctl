@@ -1,4 +1,4 @@
-import { COMMANDS } from './registry/index.js';
+import { COMMANDS, getCommand } from './registry/index.js';
 import type { CommandSpec } from './registry/types.js';
 import { cloneJson, type JsonSchema, type ObjectSchema } from './schema.js';
 
@@ -96,6 +96,14 @@ const BY_TOOL_NAME = new Map(COMMANDS.map((c) => [toolName(c.method), c.method])
 /** Maps a tool name from an LLM tool call back to the wire method. */
 export function methodFromToolName(name: string): string | undefined {
   return BY_TOOL_NAME.get(name);
+}
+
+/**
+ * The wire method a name stands for: wire methods as they are, tool names (`tab_open`) mapped; unknown
+ * names unchanged (they fail later with E_UNKNOWN_METHOD). Batch steps accept both (SPEC §2).
+ */
+export function canonicalMethod(name: string): string {
+  return getCommand(name) ? name : (methodFromToolName(name) ?? name);
 }
 
 /** Commands selected by the export options, in registry order. */
