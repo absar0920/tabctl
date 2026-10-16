@@ -8,6 +8,9 @@ interface SessionState {
   mru: number[];
 }
 
+/** How many previously current tabs a group remembers (fallbacks when the current tab closes). */
+const CURRENT_HISTORY = 16;
+
 const isSessionState = (v: unknown): v is SessionState =>
   typeof v === 'object' &&
   v !== null &&
@@ -23,7 +26,8 @@ export class GroupModel {
   readonly #records = new Map<number, GroupRecord>();
   readonly #members = new Map<number, Set<number>>();
   readonly #tabGroup = new Map<number, number>();
-  readonly #current = new Map<number, number>();
+  /** Per group: recently current tabs, oldest first; the last one is the current tab. */
+  readonly #current = new Map<number, number[]>();
   /** Group ids, least recently used first. */
   #mru: number[] = [];
   readonly #events = new Emitter<GroupEvent>();
@@ -49,7 +53,7 @@ export class GroupModel {
     if (!isSessionState(raw)) return;
     for (const [gid, tabId] of Object.entries(raw.current)) {
       const groupId = Number(gid);
-      if (this.#members.get(groupId)?.has(tabId)) this.#current.set(groupId, tabId);
+      if (this.#members.get(groupId)?.has(tabId)) this.#current.set(groupId, [tabId]);
     }
     this.#mru = raw.mru.filter((id) => this.#records.has(id));
     for (const id of this.#records.keys()) if (!this.#mru.includes(id)) this.#mru.unshift(id);
@@ -94,10 +98,13 @@ export class GroupModel {
     return this.#mru[this.#mru.length - 1];
   }
 
+  /**
+   * The tab the agent acted on last in this group. When that tab leaves the group (closed, moved),
+   * the previously current tab takes over.
+   */
   currentTab(groupId: number): number | undefined {
-    const tabId = this.#current.get(groupId);
-    if (tabId !== undefined && this.#members.get(groupId)?.has(tabId)) return tabId;
-    return undefined;
+    const stack = this.#current.get(groupId);
+    return stack?.[stack.length - 1];
   }
 
   /** Adds (or replaces) a group with its member tabs. `silent` skips events (startup recovery). */
@@ -154,7 +161,7 @@ export class GroupModel {
     if (groupId === undefined) return undefined;
     this.#tabGroup.delete(tabId);
     this.#members.get(groupId)?.delete(tabId);
-    if (this.#current.get(groupId) === tabId) this.#current.delete(groupId);
+    this.#forget(groupId, tabId);
     this.#events.emit({ type: 'tab.removed', tabId, groupId });
     this.#changed();
     return groupId;
@@ -163,17 +170,25 @@ export class GroupModel {
   replaceTab(oldTabId: number, newTabId: number): void {
     const groupId = this.#tabGroup.get(oldTabId);
     if (groupId === undefined) return;
-    const wasCurrent = this.#current.get(groupId) === oldTabId;
+    const stack = this.#current.get(groupId) ?? [];
+    const at = stack.indexOf(oldTabId);
     this.removeTab(oldTabId);
     this.addTab(newTabId, groupId);
-    if (wasCurrent) this.#current.set(groupId, newTabId);
+    if (at !== -1) {
+      const next = this.#current.get(groupId) ?? [];
+      next.splice(Math.min(at, next.length), 0, newTabId);
+      this.#current.set(groupId, next);
+    }
   }
 
   touch(tabId: number): void {
     const groupId = this.#tabGroup.get(tabId);
     if (groupId === undefined) return;
-    if (this.#current.get(groupId) === tabId && this.defaultGroupId() === groupId) return;
-    this.#current.set(groupId, tabId);
+    if (this.currentTab(groupId) === tabId && this.defaultGroupId() === groupId) return;
+    const stack = (this.#current.get(groupId) ?? []).filter((id) => id !== tabId);
+    stack.push(tabId);
+    if (stack.length > CURRENT_HISTORY) stack.shift();
+    this.#current.set(groupId, stack);
     this.#bump(groupId);
     this.#schedulePersist();
   }
@@ -181,6 +196,14 @@ export class GroupModel {
   /** Resolves when pending writes are done (tests, shutdown). */
   flush(): Promise<void> {
     return this.#writes;
+  }
+
+  #forget(groupId: number, tabId: number): void {
+    const stack = this.#current.get(groupId);
+    if (!stack) return;
+    const next = stack.filter((id) => id !== tabId);
+    if (next.length > 0) this.#current.set(groupId, next);
+    else this.#current.delete(groupId);
   }
 
   #bump(groupId: number): void {
@@ -201,7 +224,12 @@ export class GroupModel {
       this.#persistScheduled = false;
       const recordsDirty = this.#recordsDirty;
       this.#recordsDirty = false;
-      const state: SessionState = { current: Object.fromEntries(this.#current), mru: [...this.#mru] };
+      const current: Record<string, number> = {};
+      for (const [groupId, stack] of this.#current) {
+        const tabId = stack[stack.length - 1];
+        if (tabId !== undefined) current[groupId] = tabId;
+      }
+      const state: SessionState = { current, mru: [...this.#mru] };
       try {
         await Promise.all([
           this.sessionArea.set({ [this.sessionKey]: state }),

@@ -135,6 +135,9 @@ describe('NativeGroupProvider', () => {
     expect(p.defaultGroupId()).toBe(a.group.groupId);
     expect(p.currentTab(a.group.groupId)).toBe(extra.id);
     browser.removeTab(extra.id as number);
+    // The previously current tab takes over when the current one closes.
+    expect(p.currentTab(a.group.groupId)).toBe(a.tabId);
+    browser.removeTab(a.tabId);
     expect(p.currentTab(a.group.groupId)).toBeUndefined();
   });
 

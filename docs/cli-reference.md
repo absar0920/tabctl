@@ -398,7 +398,7 @@ tabctl tab close [tab] [flags]
 
 method `tab.close` · runs in extension · tab-scoped
 
-After closing, the current tab becomes the active tab of the group. Closing the last tab removes the group.
+After closing, the previously current tab of the group becomes current again (else its active tab). Closing the last tab removes the group.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

@@ -147,7 +147,7 @@ export const tabCommands = [
     method: 'tab.close',
     summary: 'Close a controlled tab (default: the current tab).',
     description:
-      'After closing, the current tab becomes the active tab of the group. Closing the last tab removes the group.',
+      'After closing, the previously current tab of the group becomes current again (else its active tab). Closing the last tab removes the group.',
     destructive: true,
     result: '{closed: tabId}',
     cli: { positionals: ['tab'] },
