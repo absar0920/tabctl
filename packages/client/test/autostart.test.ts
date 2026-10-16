@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -86,6 +87,88 @@ describe('connectOrStart', () => {
 });
 
 describe('ensureDaemon', () => {
+  const stop = async (url: string) => {
+    const client = await connectOrStart({ configDir: dir, env: {}, url, autostart: false });
+    await client.call('daemon.stop');
+    await client.closed;
+  };
+
+  it('starts a daemon on a wildcard host and reaches it through loopback', async () => {
+    const result = await ensureDaemon({
+      configDir: dir,
+      env: {},
+      url: `ws://0.0.0.0:${port}`,
+      daemonEntry: FAKE_DAEMON,
+      daemonArgs: ['--insecure-remote'],
+    });
+    expect(result.started).toBe(true);
+    expect(result.endpoint).toMatchObject({ host: '0.0.0.0', port, local: true });
+    expect(result.endpoint.url).toBe(`ws://127.0.0.1:${port}/client`);
+    const client = await connectOrStart({
+      configDir: dir,
+      env: {},
+      url: result.endpoint.url,
+      autostart: false,
+    });
+    const info = await client.call<{ args: string[] }>('daemon.status');
+    expect(info.args).toEqual([
+      '--host',
+      '0.0.0.0',
+      '--port',
+      String(port),
+      '--config-dir',
+      dir,
+      '--insecure-remote',
+    ]);
+    await client.close();
+    await stop(result.endpoint.url);
+  });
+
+  it('learns the port of a daemon started with port 0 from its pid file', async () => {
+    const result = await ensureDaemon({
+      configDir: dir,
+      env: {},
+      url: 'ws://127.0.0.1:0',
+      daemonEntry: FAKE_DAEMON,
+    });
+    expect(result.started).toBe(true);
+    expect(result.endpoint.port).toBeGreaterThan(0);
+    expect(result.endpoint.url).toBe(`ws://127.0.0.1:${result.endpoint.port}/client`);
+    await stop(result.endpoint.url);
+  });
+
+  it('ignores the pid file of another process while waiting for a port-0 daemon', async () => {
+    writeFileSync(join(dir, 'daemon.pid'), JSON.stringify({ pid: process.pid, host: '127.0.0.1', port }));
+    const spawner: DaemonSpawner = () => ({ pid: 999_999_999, exitCode: undefined, error: undefined });
+    const error = await ensureDaemon({
+      configDir: dir,
+      env: {},
+      url: 'ws://127.0.0.1:0',
+      spawner,
+      daemonEntry: 'unused',
+      startTimeoutMs: 200,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'E_DAEMON_UNAVAILABLE', message: /within 200 ms/ });
+  });
+
+  it('spawns any host when the start is explicit, only loopback/wildcard otherwise', async () => {
+    const spawner = vi.fn<DaemonSpawner>(() => ({ exitCode: 2, error: undefined }));
+    const options = {
+      configDir: dir,
+      env: {},
+      url: 'ws://192.0.2.1:1',
+      spawner,
+      daemonEntry: 'unused',
+      connectTimeoutMs: 200,
+    };
+    await expect(ensureDaemon(options)).rejects.toMatchObject({ code: 'E_DAEMON_UNAVAILABLE' });
+    expect(spawner).not.toHaveBeenCalled();
+    await expect(ensureDaemon({ ...options, explicitStart: true })).rejects.toMatchObject({
+      message: /exited with code 2/,
+    });
+    expect(spawner).toHaveBeenCalledWith('unused', expect.arrayContaining(['--host', '192.0.2.1']), {});
+  });
+
   it('reports whether it started the daemon', async () => {
     const options = { configDir: dir, env: { TABCTL_PORT: String(port) }, daemonEntry: FAKE_DAEMON };
     const first = await ensureDaemon(options);

@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
-import { ENV, TabctlError } from '@tabctl/protocol';
+import { ENV, remoteBindError, TabctlError, urlHost } from '@tabctl/protocol';
 import type { CliInvocation } from '../argv/parser.js';
 import type { DaemonConnector } from '../connector.js';
 import type { Io } from '../io.js';
@@ -9,7 +10,16 @@ import { readPid } from '../pid.js';
 import type { ProcessRunner } from '../process.js';
 import { type CliCommandHandler, positionals, stringFlag } from './types.js';
 
-/** `tabctl daemon start [--foreground] [--host] [--port] [--log-level]`. */
+/** `config.json` says a non-loopback bind is wanted although unencrypted. */
+function configAllowsInsecureRemote(path: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(path, 'utf8')) as { insecureRemote?: unknown }).insecureRemote === true;
+  } catch {
+    return false;
+  }
+}
+
+/** `tabctl daemon start [--foreground] [--host] [--port] [--log-level] [--insecure-remote]`. */
 export class DaemonStartCommand implements CliCommandHandler {
   readonly path = 'daemon start';
   readonly #connector: DaemonConnector;
@@ -29,32 +39,61 @@ export class DaemonStartCommand implements CliCommandHandler {
     const host = stringFlag(invocation, 'host');
     const port = stringFlag(invocation, 'port');
     const logLevel = stringFlag(invocation, 'logLevel');
-    if (invocation.flags.foreground === true) return this.#foreground(host, port, logLevel);
+    const insecureRemote = invocation.flags.insecureRemote === true;
+    if (port !== undefined && !/^\d+$/.test(port)) {
+      throw new TabctlError('E_INVALID_PARAMS', `Invalid --port "${port}"`, {
+        hint: '0-65535 (0 = a free port).',
+      });
+    }
+    if (invocation.flags.foreground === true) return this.#foreground(host, port, logLevel, insecureRemote);
+
+    // Fail here rather than with "did not become ready" from a background daemon that refused.
+    const refused =
+      host === undefined
+        ? undefined
+        : remoteBindError(host, insecureRemote || configAllowsInsecureRemote(this.#connector.paths().config));
+    if (refused) throw refused;
 
     const env = { ...this.#io.env };
     if (logLevel !== undefined) env[ENV.logLevel] = logLevel;
-    const extra: Parameters<DaemonConnector['clientOptions']>[0] = { env, autostart: true };
+    const extra: Parameters<DaemonConnector['clientOptions']>[0] = {
+      env,
+      autostart: true,
+      explicitStart: true,
+    };
+    if (insecureRemote) extra.daemonArgs = ['--insecure-remote'];
     if (host !== undefined || port !== undefined) {
-      const endpoint = await this.#connector.endpoint();
-      extra.url = `ws://${host ?? endpoint.host}:${port ?? endpoint.port}`;
+      const current = await this.#connector.endpoint();
+      if (current.source === 'pidfile' && port === '0' && (host === undefined || host === current.host)) {
+        // Any free port was asked for and this config dir's daemon already has one.
+        extra.url = current.url;
+      } else {
+        extra.url = `ws://${urlHost(host ?? current.host)}:${port ?? current.port}`;
+      }
     }
     const { ensureDaemon } = await import('@tabctl/client');
     const { started, endpoint } = await ensureDaemon(this.#connector.clientOptions(extra));
     const pid = readPid(endpoint.paths.pid);
-    const url = `ws://${endpoint.host}:${endpoint.port}`;
+    const url = `ws://${urlHost(endpoint.host)}:${endpoint.port}`;
     return {
-      result: { started, url, pid: pid ?? null },
+      result: { started, url, port: endpoint.port, pid: pid ?? null },
       human: `${started ? 'Daemon started' : 'Daemon already running'} at ${url}${pid === undefined ? '' : ` (pid ${pid})`}`,
     };
   }
 
   /** Runs tabctld attached to this terminal (for systemd/docker) and exits with its exit code. */
-  async #foreground(host?: string, port?: string, logLevel?: string): Promise<Outcome | undefined> {
+  async #foreground(
+    host: string | undefined,
+    port: string | undefined,
+    logLevel: string | undefined,
+    insecureRemote: boolean,
+  ): Promise<Outcome | undefined> {
     const entry = this.#locations.daemonEntry() ?? (await import('@tabctl/client')).resolveDaemonEntry();
     const args = [entry, '--foreground'];
     if (host !== undefined) args.push('--host', host);
     if (port !== undefined) args.push('--port', port);
     if (logLevel !== undefined) args.push('--log-level', logLevel);
+    if (insecureRemote) args.push('--insecure-remote');
     const child = this.#processes.spawn(process.execPath, args, { stdio: 'inherit', env: this.#io.env });
     void this.#io.interrupted().then((signal) => child.kill(signal as NodeJS.Signals));
     const code = await child.exited;

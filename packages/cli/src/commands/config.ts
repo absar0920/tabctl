@@ -63,7 +63,8 @@ const bad = (key: string, message: string) =>
 /** Keys of config.json (SPEC §2 Files). */
 export const CONFIG_KEYS: Readonly<Record<string, KeySpec>> = {
   host: {
-    description: 'Interface the daemon binds (non-loopback forces requireExtensionToken).',
+    description:
+      'Interface the daemon binds (non-loopback needs insecureRemote and forces requireExtensionToken).',
     default: DEFAULT_HOST,
     parse: (v) => {
       if (typeof v !== 'string' || v.trim() === '') throw bad('host', 'expected a host name or IP');
@@ -97,6 +98,15 @@ export const CONFIG_KEYS: Readonly<Record<string, KeySpec>> = {
       return v;
     },
   },
+  insecureRemote: {
+    description:
+      'Allow a non-loopback host although traffic is unencrypted (default false; prefer an SSH tunnel or a TLS proxy).',
+    default: false,
+    parse: (v) => {
+      if (typeof v !== 'boolean') throw bad('insecureRemote', 'expected true or false');
+      return v;
+    },
+  },
   defaultInstance: {
     description: 'Pinned default browser (same as `tabctl browser use`).',
     parse: (v) => {
@@ -106,7 +116,14 @@ export const CONFIG_KEYS: Readonly<Record<string, KeySpec>> = {
   },
 };
 
-const RESTART_KEYS = new Set(['host', 'port', 'logLevel', 'requireExtensionToken', 'defaultInstance']);
+const RESTART_KEYS = new Set([
+  'host',
+  'port',
+  'logLevel',
+  'requireExtensionToken',
+  'insecureRemote',
+  'defaultInstance',
+]);
 
 function keySpec(key: string): KeySpec {
   const spec = CONFIG_KEYS[key];

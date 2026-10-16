@@ -68,6 +68,18 @@ describe('options', () => {
     expect(isLoopback('10.0.0.1')).toBe(false);
   });
 
+  it('allows an unencrypted remote bind only on request (option or config)', () => {
+    expect(resolveOptions({ env: {} }, {}).insecureRemote).toBe(false);
+    expect(resolveOptions({ env: {} }, { insecureRemote: true }).insecureRemote).toBe(true);
+    expect(resolveOptions({ insecureRemote: false, env: {} }, { insecureRemote: true }).insecureRemote).toBe(
+      false,
+    );
+    expect(parseDaemonArgs(['--host', '0.0.0.0', '--insecure-remote'])).toEqual({
+      kind: 'run',
+      options: { handleSignals: true, host: '0.0.0.0', insecureRemote: true },
+    });
+  });
+
   it('parses tabctld arguments', () => {
     expect(parseDaemonArgs(['--port', '0', '--host', '::1', '--foreground', '--log-level', 'debug'])).toEqual(
       {

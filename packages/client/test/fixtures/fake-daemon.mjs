@@ -1,9 +1,17 @@
 // Minimal stand-in for tabctld used by the autostart tests: handshake + echo, `daemon.stop` exits.
+// Like tabctld it records its pid and bound address in <config-dir>/daemon.pid (port 0 = random).
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 
 const args = process.argv.slice(2);
 const arg = (name) => args[args.indexOf(name) + 1];
-const wss = new WebSocketServer({ host: arg('--host'), port: Number(arg('--port')), path: '/client' });
+const host = arg('--host');
+const wss = new WebSocketServer({ host, port: Number(arg('--port')), path: '/client' });
+wss.on('listening', () => {
+  const { port } = wss.address();
+  writeFileSync(join(arg('--config-dir'), 'daemon.pid'), JSON.stringify({ pid: process.pid, host, port }));
+});
 wss.on('connection', (ws) => {
   ws.on('message', (data) => {
     const frame = JSON.parse(String(data));

@@ -3,6 +3,7 @@ export * from './devices.js';
 export * from './errors.js';
 export * from './events.js';
 export * from './frames.js';
+export * from './hosts.js';
 export * from './locator.js';
 export * from './pid.js';
 export { NAMESPACE_TITLES, renderCliReference, usageOf } from './reference.js';

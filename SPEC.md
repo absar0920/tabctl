@@ -151,7 +151,8 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 * **Keepalive.** The daemon sends WebSocket pings every 20 s (`pingIntervalMs`) and terminates
   connections with no traffic or pong for a whole interval. It answers app-level `ping` with `pong`.
 * **Files** (config dir: `$TABCTL_CONFIG_DIR` > `$XDG_CONFIG_HOME/tabctl` > `~/.config/tabctl`, mode 0700):
-  `token` (0600), `config.json` (`host`, `port`, `logLevel`, `requireExtensionToken`, `defaultInstance`),
+  `token` (0600), `config.json` (`host`, `port`, `logLevel`, `requireExtensionToken`, `insecureRemote`,
+  `defaultInstance`),
   `daemon.pid` (JSON `{pid, startTime?, host, port, version, startedAt}`; the lock: one daemon per config
   dir, stale files are taken over. A pid alone is not proof: the owner counts as running only if it is a
   process of this user (EPERM = someone else's), with the recorded `startTime` (Linux `/proc/<pid>/stat`)
@@ -161,17 +162,28 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   the refusal hint names the pid file), `daemon.log` (JSON lines `{ts, level, msg, …}`, rotated to `.1` at
   10 MiB on start), `scripts/<name>.js` (first line `// @description …` holds the description).
 * **Binary.** `tabctld [--host] [--port] [--config-dir] [--log-level debug|info|warn|error|silent]
-  [--foreground] [--require-extension-token]`; bundled to `packages/daemon/dist/tabctld.js`, exported
+  [--foreground] [--require-extension-token] [--insecure-remote]` (a bracketed IPv6 `--host [::1]` is
+  accepted); bundled to `packages/daemon/dist/tabctld.js`, exported
   as `@tabctl/daemon/bin`. Programmatic: `createDaemon(options)` from `@tabctl/daemon`. SIGINT/SIGTERM
   stop it gracefully (pending requests fail with `E_BROWSER_DISCONNECTED`, pid file removed).
 * **Client discovery** (`@tabctl/client`): URL = option > `TABCTL_URL` > `TABCTL_HOST`/`TABCTL_PORT` >
   `daemon.pid` of a live daemon > `config.json` host/port > `127.0.0.1:47321`; token = option >
-  `TABCTL_TOKEN` > token file. `connectOrStart()` spawns `process.execPath <tabctld> --host --port
-  --config-dir` detached (loopback only) and polls until ready (≤ 3 s).
+  `TABCTL_TOKEN` > token file. A wildcard address (`0.0.0.0`, `::`) is dialed through loopback
+  (`127.0.0.1`, `::1`), IPv6 literals are bracketed in URLs, and the endpoint's `host` is the bare address.
+  `connectOrStart()` spawns `process.execPath <tabctld> --host --port --config-dir` detached (loopback and
+  wildcard addresses only) and polls until ready (≤ 3 s); `ensureDaemon({explicitStart})` (used by
+  `tabctl daemon start`) spawns any requested host. With port `0` the starter reads the bound port from
+  the `daemon.pid` written by the process it spawned.
 
 ## 3. Security
 
-* Daemon binds loopback by default. Token file `~/.config/tabctl/token` (0600, 32 random bytes hex,
+* Daemon binds loopback by default. It speaks plain `ws://`: on another interface the client token in
+  `hello` and every page byte would cross the network in clear text, so a non-loopback `--host` (incl.
+  `0.0.0.0`/`::`) is refused (`E_INVALID_PARAMS`, `remoteBindError()` in `@tabctl/protocol`) unless
+  `--insecure-remote` (config `insecureRemote: true`) is given; the daemon then logs and prints a warning
+  on every start. Supported remote paths keep the daemon on loopback: an SSH tunnel
+  (`ssh -N -L 47321:127.0.0.1:47321 <server>`) or a TLS-terminating reverse proxy, which clients
+  (`--daemon-url wss://…`) and extensions (options page) reach over `wss://`. Token file `~/.config/tabctl/token` (0600, 32 random bytes hex,
   generated on first start). **Clients must present the token** in `hello`. Clients whose HTTP `Origin`
   header is a web origin (http/https) are rejected outright (prevents drive-by websites).
 * Extensions: accepted when `Origin` is `chrome-extension://…` or `moz-extension://…` (any local process can
@@ -463,7 +475,9 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 CLI-only (`CLI_COMMANDS`): `tabctl help [command…]`, `tabctl doctor` (diagnose daemon/extension/browser
 setup; exit 1 when a check fails), `tabctl config get [key]` / `set <key> <value>` / `unset <key>` (keys of
 `config.json`, validated), `tabctl completion bash|zsh|fish`, `tabctl mcp` (MCP stdio server exposing the
-registry as MCP tools), `tabctl daemon start [--foreground] [--host] [--port] [--log-level]`,
+registry as MCP tools), `tabctl daemon start [--foreground] [--host] [--port] [--log-level]
+[--insecure-remote]` (result `{started, url, port, pid}`; `--port 0` picks a free port, and reuses the
+running daemon of the config dir if there is one; a refused remote bind fails at once),
 `tabctl daemon logs [-f] [-n]`, `tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox]
 [--headless] [--profile dir] [--executable path] [--open url] [--label name] [--arg <browser-arg>]…
 [--detach false]` (start a browser with the extension loaded — essential for headless servers/VPS),

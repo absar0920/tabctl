@@ -25,9 +25,38 @@ describe('parseDaemonUrl', () => {
     expect(parseDaemonUrl('localhost:7').url).toBe('ws://localhost:7/client');
     expect(parseDaemonUrl('http://h:8/custom').url).toBe('ws://h:8/custom');
     expect(parseDaemonUrl('https://h').url).toBe('wss://h/client');
-    expect(parseDaemonUrl('ws://[::1]:9')).toMatchObject({ host: '[::1]', port: 9 });
+    // host is the bare address (what a daemon binds); the URL keeps the brackets.
+    expect(parseDaemonUrl('ws://[::1]:9')).toEqual({ url: 'ws://[::1]:9/client', host: '::1', port: 9 });
     expect(() => parseDaemonUrl('ftp://x')).toThrow(/scheme/);
     expect(() => parseDaemonUrl('ws://')).toThrow(/Invalid daemon URL/);
+  });
+
+  it('dials wildcard binds through loopback', () => {
+    expect(parseDaemonUrl('ws://0.0.0.0:9')).toEqual({
+      url: 'ws://127.0.0.1:9/client',
+      host: '0.0.0.0',
+      port: 9,
+    });
+    expect(parseDaemonUrl('ws://[::]:9')).toEqual({ url: 'ws://[::1]:9/client', host: '::', port: 9 });
+  });
+});
+
+describe('discover (wildcard and IPv6 daemons)', () => {
+  it('treats 0.0.0.0 and :: as local (autostart stays on) and dials them through loopback', () => {
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ host: '0.0.0.0', port: 4000 }));
+    expect(discover({ configDir: dir, env: {} })).toMatchObject({
+      url: 'ws://127.0.0.1:4000/client',
+      host: '0.0.0.0',
+      local: true,
+      source: 'config',
+    });
+    expect(discover({ configDir: dir, env: { TABCTL_HOST: '::' } })).toMatchObject({
+      url: 'ws://[::1]:47321/client',
+      host: '::',
+      local: true,
+    });
+    expect(discover({ configDir: dir, env: { TABCTL_HOST: '::1' } }).url).toBe('ws://[::1]:47321/client');
+    expect(discover({ configDir: dir, env: { TABCTL_HOST: '10.1.2.3' } }).local).toBe(false);
   });
 });
 

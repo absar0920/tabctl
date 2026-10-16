@@ -36,10 +36,13 @@ export class EventsHook implements CommandHook {
     let timer: NodeJS.Timeout | undefined;
     let timedOut = false;
     if (!follow && ctx.call.timeoutMs !== undefined) {
-      timer = setTimeout(() => {
-        timedOut = true;
-        stream.close();
-      }, Math.min(ctx.call.timeoutMs, MAX_TIMEOUT_MS));
+      timer = setTimeout(
+        () => {
+          timedOut = true;
+          stream.close();
+        },
+        Math.min(ctx.call.timeoutMs, MAX_TIMEOUT_MS),
+      );
     }
     void this.#io.interrupted().then(() => stream.close());
     let received = 0;

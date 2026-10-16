@@ -3,14 +3,18 @@ import { homedir } from 'node:os';
 import {
   CLIENT_PATH,
   type ConfigPaths,
+  connectHostFor,
   DEFAULT_HOST,
   DEFAULT_PORT,
   ENV,
+  isLoopbackHost,
   isPidFileOwnerRunning,
+  isWildcardHost,
   type PidProbe,
   procStatStartTime,
   resolveConfigPaths,
   TabctlError,
+  urlHost,
 } from '@tabctl/protocol';
 
 export interface DiscoveryOptions {
@@ -27,19 +31,18 @@ export interface DiscoveryOptions {
 export type EndpointSource = 'option' | 'env' | 'pidfile' | 'config' | 'default';
 
 export interface DaemonEndpoint {
-  /** Full client URL, e.g. ws://127.0.0.1:47321/client. */
+  /** Full client URL, e.g. ws://127.0.0.1:47321/client (a wildcard bind is dialed through loopback). */
   url: string;
+  /** The daemon's address as configured (what it binds, e.g. 0.0.0.0). */
   host: string;
   port: number;
   token: string | undefined;
   paths: ConfigPaths;
   /** Where the address came from. */
   source: EndpointSource;
-  /** True when the daemon is on this machine (autostart is possible). */
+  /** True when the daemon is on this machine (loopback or wildcard address: autostart is possible). */
   local: boolean;
 }
-
-const LOOPBACK = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/i;
 
 const readJson = (path: string): Record<string, unknown> | undefined => {
   try {
@@ -83,6 +86,14 @@ export function isPidFileDaemonRunning(info: { pid: number; startTime?: string }
   return isPidFileOwnerRunning(info, probe);
 }
 
+/** The `daemon.pid` record (pid, bound host and port), or undefined when missing or malformed. */
+export function readDaemonPidFile(path: string): { pid: number; host?: string; port: number } | undefined {
+  const pid = readJson(path);
+  const port = validPort(pid?.port);
+  if (!pid || port === undefined || typeof pid.pid !== 'number') return undefined;
+  return { pid: pid.pid, port, ...(typeof pid.host === 'string' ? { host: pid.host } : {}) };
+}
+
 const validPort = (value: unknown): number | undefined => {
   const n = typeof value === 'string' && value !== '' ? Number(value) : value;
   return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 65_535 ? n : undefined;
@@ -114,15 +125,22 @@ export function parseDaemonUrl(input: string): { url: string; host: string; port
   }
   if (parsed.pathname === '' || parsed.pathname === '/') parsed.pathname = CLIENT_PATH;
   const port = parsed.port === '' ? (parsed.protocol === 'wss:' ? 443 : 80) : Number(parsed.port);
-  return { url: parsed.toString(), host: parsed.hostname, port };
+  const host = parsed.hostname.replace(/^\[(.*)\]$/, '$1'); // IPv6 literals without brackets
+  // "Every interface" is not an address to dial: reach such a daemon through loopback.
+  if (isWildcardHost(host)) parsed.hostname = urlHost(connectHostFor(host));
+  return { url: parsed.toString(), host, port };
 }
+
+/** Client URL of a daemon at host:port (`ws://`, IPv6 bracketed, wildcard binds dialed via loopback). */
+export const daemonUrl = (host: string, port: number): string =>
+  `ws://${urlHost(connectHostFor(host))}:${port}${CLIENT_PATH}`;
 
 const make = (
   host: string,
   port: number,
   source: EndpointSource,
 ): { url: string; host: string; port: number; source: EndpointSource } => ({
-  url: `ws://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}${CLIENT_PATH}`,
+  url: daemonUrl(host, port),
   host,
   port,
   source,
@@ -169,5 +187,5 @@ export function discover(options: DiscoveryOptions = {}): DaemonEndpoint {
     }
   }
   const token = options.token ?? (env[ENV.token] || undefined) ?? readText(paths.token);
-  return { ...found, token, paths, local: LOOPBACK.test(found.host) };
+  return { ...found, token, paths, local: isLoopbackHost(found.host) || isWildcardHost(found.host) };
 }

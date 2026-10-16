@@ -1,8 +1,8 @@
 import { parseArgs } from 'node:util';
-import { TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
+import { insecureRemoteWarning, TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
 import { createDaemon } from './daemon.js';
 import { isLogLevel, LOG_LEVELS } from './logger.js';
-import type { DaemonOptions } from './options.js';
+import { type DaemonOptions, isLoopback } from './options.js';
 
 export const DAEMON_USAGE = `tabctld ${TABCTL_VERSION} - tabctl broker between CLI clients and browser extensions
 
@@ -14,6 +14,8 @@ Usage: tabctld [options]
   --log-level <level>         ${LOG_LEVELS.join('|')} (default info, env TABCTL_LOG_LEVEL)
   --foreground                Also log to stderr
   --require-extension-token   Extensions must present the pairing token
+  --insecure-remote           Allow a non-loopback --host although traffic is unencrypted
+                              (prefer an SSH tunnel or a TLS-terminating reverse proxy)
   -h, --help                  Show this help
   -V, --version               Show the version
 `;
@@ -50,6 +52,7 @@ export function parseDaemonArgs(argv: readonly string[]): DaemonCommand {
   }
   if (values.foreground) options.logToStderr = true;
   if (values['require-extension-token']) options.requireExtensionToken = true;
+  if (values['insecure-remote']) options.insecureRemote = true;
   return { kind: 'run', options };
 }
 
@@ -65,6 +68,7 @@ function parse(argv: readonly string[]) {
       'log-level': { type: 'string' },
       foreground: { type: 'boolean' },
       'require-extension-token': { type: 'boolean' },
+      'insecure-remote': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'V' },
     },
@@ -84,6 +88,9 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     const daemon = await createDaemon(command.options);
+    // Loud on purpose (also logged): a remote bind is cleartext.
+    if (!isLoopback(daemon.host))
+      process.stderr.write(`tabctld: ${insecureRemoteWarning(daemon.host, daemon.port)}\n`);
     if (command.options.logToStderr) {
       process.stderr.write(`tabctld listening on ${daemon.url} (pid ${process.pid})\n`);
     }

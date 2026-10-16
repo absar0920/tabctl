@@ -45,15 +45,35 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     path: ['daemon', 'start'],
     summary: 'Start the daemon (detached by default).',
     description:
-      'Usually unnecessary: every command auto-starts the daemon. Use --foreground for supervisors (systemd, docker).',
-    usage: 'tabctl daemon start [--foreground] [--host <ip>] [--port <n>] [--log-level <level>]',
+      'Usually unnecessary: every command auto-starts the daemon. Use --foreground for supervisors (systemd, docker). The daemon speaks unencrypted ws://, so for remote use keep it on 127.0.0.1 and tunnel (ssh -N -L 47321:127.0.0.1:47321 <server>) or put a TLS-terminating reverse proxy in front (wss://).',
+    usage:
+      'tabctl daemon start [--foreground] [--host <ip>] [--port <n>] [--log-level <level>] [--insecure-remote]',
     flags: [
       { name: 'foreground', type: 'boolean', description: 'Run in the foreground and log to stderr.' },
-      { name: 'host', type: 'string', description: 'Bind address (default 127.0.0.1).' },
-      { name: 'port', type: 'string', description: 'Port (default 47321, env TABCTL_PORT).' },
+      {
+        name: 'host',
+        type: 'string',
+        description:
+          'Bind address (default 127.0.0.1). 0.0.0.0/:: are reached through loopback; a non-loopback address needs --insecure-remote.',
+      },
+      {
+        name: 'port',
+        type: 'string',
+        description: 'Port (default 47321, env TABCTL_PORT; 0 = a free port, printed in the result).',
+      },
       { name: 'logLevel', type: 'string', description: 'debug, info (default), warn, error or silent.' },
+      {
+        name: 'insecureRemote',
+        type: 'boolean',
+        description:
+          'Allow a non-loopback --host although the traffic (client token, page data) is unencrypted. Prefer an SSH tunnel or a TLS-terminating reverse proxy (wss://).',
+      },
     ],
-    examples: ['tabctl daemon start', 'tabctl daemon start --foreground --port 47400'],
+    examples: [
+      'tabctl daemon start',
+      'tabctl daemon start --foreground --port 47400',
+      'tabctl daemon start --port 0',
+    ],
   },
   {
     path: ['daemon', 'logs'],
@@ -79,7 +99,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     path: ['config', 'get'],
     summary: 'Show CLI/daemon configuration (all keys or one).',
     description:
-      'Configuration lives in ~/.config/tabctl/config.json. Keys: host, port, logLevel, requireExtensionToken, defaultInstance.',
+      'Configuration lives in ~/.config/tabctl/config.json. Keys: host, port, logLevel, requireExtensionToken, insecureRemote, defaultInstance.',
     usage: 'tabctl config get [key]',
     flags: [],
     examples: ['tabctl config get', 'tabctl config get port'],

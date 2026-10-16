@@ -200,4 +200,40 @@ describe('bundled tabctl binary', () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 20_000);
+
+  it('daemon start: port 0, wildcard and IPv6 hosts, and no silent cleartext remote bind', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tabctl-start-'));
+    const isolated = {
+      TABCTL_CONFIG_DIR: dir,
+      PATH: process.env.PATH ?? '',
+      TABCTL_URL: '',
+      TABCTL_TOKEN: '',
+    };
+    const json = (r: Run) => JSON.parse(r.stdout) as { result: Record<string, unknown>; error?: TabctlError };
+    const startStop = async (args: string[], url: (port: number) => string) => {
+      const start = await run(['daemon', 'start', ...args], { env: isolated });
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const result = json(start).result as { started: boolean; port: number; url: string; pid: number };
+      expect(result.started).toBe(true);
+      expect(result.port).toBeGreaterThan(0);
+      expect(result.url).toBe(url(result.port));
+      // Discovery finds it through daemon.pid (a wildcard bind is dialed through loopback).
+      const status = await run(['status'], { env: isolated });
+      expect(json(status).result).toMatchObject({ port: result.port, pid: result.pid });
+      const stop = await run(['daemon', 'stop'], { env: isolated });
+      expect(json(stop).result).toMatchObject({ stopping: true, pid: result.pid });
+    };
+    try {
+      const refused = await run(['daemon', 'start', '--host', '0.0.0.0', '--port', '0'], { env: isolated });
+      expect(refused.code).toBe(2);
+      expect(json(refused).error?.message).toMatch(/Refusing to listen on 0\.0\.0\.0/);
+      expect(existsSync(join(dir, 'daemon.pid'))).toBe(false);
+      await startStop(['--port', '0'], (p) => `ws://127.0.0.1:${p}`);
+      await startStop(['--host', '0.0.0.0', '--port', '0', '--insecure-remote'], (p) => `ws://0.0.0.0:${p}`);
+      await startStop(['--host', '::1', '--port', '0'], (p) => `ws://[::1]:${p}`);
+    } finally {
+      await run(['daemon', 'stop'], { env: isolated });
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

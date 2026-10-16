@@ -2708,21 +2708,23 @@ tabctl help tab open
 Start the daemon (detached by default).
 
 ```
-tabctl daemon start [--foreground] [--host <ip>] [--port <n>] [--log-level <level>]
+tabctl daemon start [--foreground] [--host <ip>] [--port <n>] [--log-level <level>] [--insecure-remote]
 ```
 
-Usually unnecessary: every command auto-starts the daemon. Use --foreground for supervisors (systemd, docker).
+Usually unnecessary: every command auto-starts the daemon. Use --foreground for supervisors (systemd, docker). The daemon speaks unencrypted ws://, so for remote use keep it on 127.0.0.1 and tunnel (ssh -N -L 47321:127.0.0.1:47321 <server>) or put a TLS-terminating reverse proxy in front (wss://).
 
 | Flag | Type | Description |
 |---|---|---|
 | `--foreground` | boolean | Run in the foreground and log to stderr. |
-| `--host` | string | Bind address (default 127.0.0.1). |
-| `--port` | string | Port (default 47321, env TABCTL_PORT). |
+| `--host` | string | Bind address (default 127.0.0.1). 0.0.0.0/:: are reached through loopback; a non-loopback address needs --insecure-remote. |
+| `--port` | string | Port (default 47321, env TABCTL_PORT; 0 = a free port, printed in the result). |
 | `--log-level` | string | debug, info (default), warn, error or silent. |
+| `--insecure-remote` | boolean | Allow a non-loopback --host although the traffic (client token, page data) is unencrypted. Prefer an SSH tunnel or a TLS-terminating reverse proxy (wss://). |
 
 ```sh
 tabctl daemon start
 tabctl daemon start --foreground --port 47400
+tabctl daemon start --port 0
 ```
 
 ### `tabctl daemon logs`
@@ -2768,7 +2770,7 @@ Show CLI/daemon configuration (all keys or one).
 tabctl config get [key]
 ```
 
-Configuration lives in ~/.config/tabctl/config.json. Keys: host, port, logLevel, requireExtensionToken, defaultInstance.
+Configuration lives in ~/.config/tabctl/config.json. Keys: host, port, logLevel, requireExtensionToken, insecureRemote, defaultInstance.
 
 ```sh
 tabctl config get

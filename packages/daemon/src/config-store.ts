@@ -9,6 +9,8 @@ export interface DaemonConfig {
   port?: number;
   logLevel?: LogLevel;
   requireExtensionToken?: boolean;
+  /** Allow an unencrypted non-loopback bind (SPEC §3). */
+  insecureRemote?: boolean;
   /** Selector pinned with `browser.use` (instance id, label or browser name). */
   defaultInstance?: string;
   [key: string]: unknown;

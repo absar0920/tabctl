@@ -1,8 +1,15 @@
 import type { Container } from '@tabctl/di';
-import { type ConfigPaths, TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
+import {
+  type ConfigPaths,
+  insecureRemoteWarning,
+  remoteBindError,
+  TABCTL_VERSION,
+  TabctlError,
+  urlHost,
+} from '@tabctl/protocol';
 import { readConfigFile } from './config-store.js';
 import { buildContainer } from './container.js';
-import { configPathsFor, type DaemonOptions, resolveOptions } from './options.js';
+import { configPathsFor, type DaemonOptions, isLoopback, resolveOptions } from './options.js';
 import { AUTH_TOKEN, LOGGER, OPTIONS, PID_LOCK, ROUTER, RUNTIME, SHUTDOWN, TRANSPORT } from './tokens.js';
 
 export interface Daemon {
@@ -22,8 +29,6 @@ export interface Daemon {
   readonly closed: Promise<void>;
 }
 
-const formatHost = (host: string): string => (host.includes(':') ? `[${host}]` : host);
-
 /** Creates and starts a daemon. Rejects if the pid lock is held or the port is taken. */
 export async function createDaemon(options: DaemonOptions = {}): Promise<Daemon> {
   const config = readConfigFile(configPathsFor(options).config);
@@ -31,6 +36,8 @@ export async function createDaemon(options: DaemonOptions = {}): Promise<Daemon>
   const container = buildContainer(resolved);
   const log = container.resolve(LOGGER);
   try {
+    const refused = remoteBindError(resolved.host, resolved.insecureRemote);
+    if (refused) throw refused;
     if (resolved.pidFile) container.resolve(PID_LOCK).acquire();
     const token = container.resolve(AUTH_TOKEN);
     const address = await container.resolve(TRANSPORT).listen();
@@ -46,12 +53,14 @@ export async function createDaemon(options: DaemonOptions = {}): Promise<Daemon>
       });
     }
     const daemon = new RunningDaemon(container, address.host, address.port, token);
+    if (!isLoopback(address.host)) log.warn(insecureRemoteWarning(address.host, address.port));
     log.info('tabctld started', {
       version: TABCTL_VERSION,
       pid: process.pid,
       host: address.host,
       port: address.port,
       requireExtensionToken: resolved.requireExtensionToken,
+      insecureRemote: resolved.insecureRemote,
     });
     return daemon;
   } catch (error) {
@@ -76,7 +85,7 @@ class RunningDaemon implements Daemon {
     this.container = container;
     this.host = host;
     this.port = port;
-    this.url = `ws://${formatHost(host)}:${port}`;
+    this.url = `ws://${urlHost(host)}:${port}`;
     this.token = token;
     this.closed = new Promise((resolve) => {
       this.#resolveClosed = resolve;

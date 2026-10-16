@@ -5,6 +5,7 @@ import {
   DEFAULT_PORT,
   DEFAULT_TIMEOUT_MS,
   ENV,
+  isLoopbackHost,
   PING_INTERVAL_MS,
   resolveConfigPaths,
 } from '@tabctl/protocol';
@@ -23,6 +24,11 @@ export interface DaemonOptions {
   token?: string;
   /** Extensions must send the pairing token (forced on when binding a non-loopback host). */
   requireExtensionToken?: boolean;
+  /**
+   * Allow binding a non-loopback host although the daemon speaks unencrypted ws:// (config
+   * `insecureRemote`). Without it such a bind is refused (SPEC §3).
+   */
+  insecureRemote?: boolean;
   /** Minimum log level (default info, env TABCTL_LOG_LEVEL). `silent` disables logging. */
   logLevel?: LogLevel;
   /** Write the log file `daemon.log` (default true). */
@@ -50,6 +56,7 @@ export interface ResolvedOptions {
   paths: ConfigPaths;
   token: string | undefined;
   requireExtensionToken: boolean;
+  insecureRemote: boolean;
   logLevel: LogLevel;
   logFile: boolean;
   logToStderr: boolean;
@@ -60,9 +67,7 @@ export interface ResolvedOptions {
   handleSignals: boolean;
 }
 
-const LOOPBACK = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/i;
-
-export const isLoopback = (host: string): boolean => LOOPBACK.test(host);
+export const isLoopback = (host: string): boolean => isLoopbackHost(host);
 
 const toPort = (value: string | number | undefined): number | undefined => {
   if (value === undefined || value === '') return undefined;
@@ -81,7 +86,10 @@ export function configPathsFor(options: Pick<DaemonOptions, 'configDir' | 'env'>
 /** Precedence: explicit option > environment > config.json > built-in default. */
 export function resolveOptions(options: DaemonOptions, config: DaemonConfig): ResolvedOptions {
   const env = options.env ?? process.env;
-  const host = options.host ?? (env[ENV.host] || undefined) ?? config.host ?? DEFAULT_HOST;
+  const host = (options.host ?? (env[ENV.host] || undefined) ?? config.host ?? DEFAULT_HOST).replace(
+    /^\[(.*)\]$/,
+    '$1', // `[::1]` as written in URLs: listen() wants the bare literal
+  );
   const envLevel = env[ENV.logLevel];
   const logLevel =
     options.logLevel ?? (isLogLevel(envLevel) ? envLevel : undefined) ?? config.logLevel ?? 'info';
@@ -93,6 +101,7 @@ export function resolveOptions(options: DaemonOptions, config: DaemonConfig): Re
     // Pairing is required by default (SPEC §3); loopback daemons may opt out with `false`.
     requireExtensionToken:
       !isLoopback(host) || (options.requireExtensionToken ?? config.requireExtensionToken ?? true),
+    insecureRemote: options.insecureRemote ?? config.insecureRemote === true,
     logLevel,
     logFile: options.logFile ?? true,
     logToStderr: options.logToStderr ?? false,

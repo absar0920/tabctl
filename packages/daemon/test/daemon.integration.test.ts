@@ -69,6 +69,33 @@ describe('tabctld (integration)', () => {
       expect(error.message).toMatch(/already running/);
     });
 
+    it('refuses an unencrypted non-loopback bind unless asked, and warns when asked', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'tabctld-remote-'));
+      try {
+        const error = await rejection(
+          createDaemon({ host: '0.0.0.0', port: 0, env: {}, configDir: dir, logLevel: 'warn' }),
+        );
+        expect(error.code).toBe('E_INVALID_PARAMS');
+        expect(error.message).toMatch(/Refusing to listen on 0\.0\.0\.0.*clear text/);
+        expect(error.hint).toMatch(/ssh -N -L 47321:127\.0\.0\.1:47321/);
+        expect(existsSync(join(dir, 'daemon.pid'))).toBe(false);
+        const daemon = await createDaemon({
+          host: '0.0.0.0',
+          port: 0,
+          env: {},
+          configDir: dir,
+          logLevel: 'warn',
+          insecureRemote: true,
+        });
+        expect(daemon.port).toBeGreaterThan(0);
+        await daemon.stop();
+        const log = readFileSync(join(dir, 'daemon.log'), 'utf8');
+        expect(log).toMatch(/"level":"warn".*without encryption \(--insecure-remote\)/);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
     it('reports a taken port clearly', async () => {
       const dir = await mkdtemp(join(tmpdir(), 'tabctld-port-'));
       try {
@@ -564,7 +591,11 @@ describe('tabctld (integration)', () => {
         timeoutMs: 60,
       });
       expect(result).toMatchObject({ completed: 1, failed: 1 });
-      expect(result.results[0]).toMatchObject({ method: 'tab.list', ok: false, error: { code: 'E_TIMEOUT' } });
+      expect(result.results[0]).toMatchObject({
+        method: 'tab.list',
+        ok: false,
+        error: { code: 'E_TIMEOUT' },
+      });
       expect(e.requests).toHaveLength(1); // the second step never ran
       await until(() => t.daemon.container.resolve(ROUTER).pendingCount === 0);
     });
