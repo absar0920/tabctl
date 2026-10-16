@@ -187,6 +187,21 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
     expect(ext.requests.map((r) => r.method)).toEqual(['tab.reload', 'tab.back', 'el.click']);
   });
 
+  it('reads a {steps, stopOnError} document from stdin whatever its key order', async () => {
+    ext.handler = (req) => {
+      if (req.method === 'tab.reload') throw new TabctlError('E_TIMEOUT', 'slow');
+      return { ok: true };
+    };
+    const doc = { stopOnError: false, steps: [{ method: 'tab.reload' }, { method: 'tab.back' }] };
+    const run = await env.run(['batch'], { stdin: JSON.stringify(doc, null, 2) });
+    expect(run.code).toBe(EXIT_CODES.E_TIMEOUT);
+    expect(ext.requests.map((r) => r.method)).toEqual(['tab.reload', 'tab.back']);
+    expect(run.io.json().result).toMatchObject({ completed: 2, failed: 1 });
+    expect((await env.run(['batch'], { stdin: '[{"method":' })).io.json().error?.message).toMatch(
+      /not valid JSON/,
+    );
+  });
+
   it('exits with the first failed step code and stops on error', async () => {
     ext.handler = (req) => {
       if (req.method === 'el.click') throw new TabctlError('E_ELEMENT_NOT_FOUND', 'nope');

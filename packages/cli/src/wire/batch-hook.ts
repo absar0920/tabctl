@@ -148,19 +148,20 @@ export class BatchHook implements CommandHook {
         'batch: stdin is empty',
         'Pipe a JSON array of {method, params} or one command per line.',
       );
-    if (trimmed.startsWith('[') || (trimmed.startsWith('{') && /^\{\s*"steps"/.test(trimmed))) {
-      let value: unknown;
+    if (trimmed.startsWith('[')) {
       try {
-        value = JSON.parse(trimmed);
+        return this.#compileObjects(JSON.parse(trimmed));
       } catch (error) {
-        throw invalid(`batch: stdin is not valid JSON: ${(error as Error).message}`);
+        if (error instanceof SyntaxError) throw invalid(`batch: stdin is not valid JSON: ${error.message}`);
+        throw error;
       }
-      if (Array.isArray(value)) return this.#compileObjects(value);
-      const obj = value as { steps?: unknown; stopOnError?: unknown };
-      if (typeof obj.stopOnError === 'boolean' && ctx.params.stopOnError === undefined) {
-        ctx.params.stopOnError = obj.stopOnError;
+    }
+    const document = trimmed.startsWith('{') ? batchDocument(trimmed) : undefined;
+    if (document) {
+      if (typeof document.stopOnError === 'boolean' && ctx.params.stopOnError === undefined) {
+        ctx.params.stopOnError = document.stopOnError;
       }
-      return this.#compileObjects(obj.steps);
+      return this.#compileObjects(document.steps);
     }
     const out: CompiledStep[] = [];
     for (const rawLine of trimmed.split('\n')) {
@@ -180,4 +181,20 @@ export class BatchHook implements CommandHook {
     }
     return out;
   }
+}
+
+/**
+ * A whole-stdin `{steps, stopOnError?}` document (keys in any order, pretty-printed or not), or
+ * undefined when the text is something else (e.g. NDJSON with one `{method, params}` per line).
+ */
+function batchDocument(text: string): { steps: unknown; stopOnError?: unknown } | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || !('steps' in value))
+    return undefined;
+  return value as { steps: unknown; stopOnError?: unknown };
 }
