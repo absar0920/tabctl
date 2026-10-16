@@ -22,6 +22,7 @@
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e",
     "gen:docs": "pnpm --filter @tabctl/protocol build && node scripts/gen-docs.mjs",
     "bench": "node scripts/bench.mjs",
+    "setup:firefox": "node scripts/setup-firefox.mjs",
     "clean": "pnpm -r exec rm -rf dist build && rm -rf node_modules/.cache"
   },
   "devDependencies": {

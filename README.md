@@ -16,7 +16,7 @@ The browser extension only touches tabs inside the agent tab group(s) it control
 | `packages/daemon` | `tabctld` broker |
 | `packages/cli` | `tabctl` binary (incl. MCP server and tool export) |
 | `packages/extension` | MV3 WebExtension for Chromium browsers and Firefox |
-| `tests/e2e` | end-to-end tests with headless Chrome for Testing |
+| `tests/e2e` | end-to-end tests with headless Chrome for Testing and Firefox |
 
 ## Development
 
@@ -24,5 +24,9 @@ The browser extension only touches tabs inside the agent tab group(s) it control
 pnpm install
 pnpm build && pnpm test && pnpm lint
 ```
+
+Firefox without root (Linux): `pnpm setup:firefox` installs the latest release into `~/.cache/tabctl/firefox`
+(`--channel esr` for ESR), where `tabctl launch --browser firefox --headless` and the Firefox E2E suite find it
+(`TABCTL_FIREFOX=<path>` overrides).
 
 License: MIT © Justin Rondeau
