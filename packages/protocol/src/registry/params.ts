@@ -45,7 +45,7 @@ export const URL_PARAM: JsonSchema = {
   type: 'string',
   minLength: 1,
   description:
-    'Absolute URL (http, https, file, data, about). A bare host like `example.com` gets https:// prepended.',
+    'Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like `example.com` gets https:// prepended.',
 };
 
 export const WAIT_UNTIL: JsonSchema = {

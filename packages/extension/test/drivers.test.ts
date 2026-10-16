@@ -20,7 +20,7 @@ async function setup() {
   const { tabId } = await groups.create({ title: 'A', color: 'blue' });
   const debuggerApi = browser.api.debugger;
   if (!debuggerApi) throw new Error('no debugger');
-  const sessions = new DebuggerSessions(debuggerApi, groups, silentLogger, 1000);
+  const sessions = new DebuggerSessions(debuggerApi, browser.api.tabs, groups, silentLogger, 1000);
   return { browser, groups, tabId, sessions };
 }
 

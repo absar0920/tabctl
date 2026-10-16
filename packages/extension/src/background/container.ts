@@ -119,9 +119,9 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
 
   c.register(T.cdpSessions, {
     useFactory: (r) => {
-      const debuggerApi = r.resolve(T.browser).debugger;
-      return debuggerApi
-        ? new DebuggerSessions(debuggerApi, r.resolve(T.groups), r.resolve(T.logger))
+      const api = r.resolve(T.browser);
+      return api.debugger
+        ? new DebuggerSessions(api.debugger, api.tabs, r.resolve(T.groups), r.resolve(T.logger))
         : undefined;
     },
   });

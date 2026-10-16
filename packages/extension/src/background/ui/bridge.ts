@@ -35,9 +35,14 @@ export class UiBridge {
   /** `runtime.onMessage` handler; returns true when it will answer asynchronously. */
   receive(message: unknown, sender: MessageSender, sendResponse: (r: unknown) => void): boolean | undefined {
     if (!isEnvelope(message)) return undefined;
-    // Only our own extension pages; never content scripts running in web pages.
+    // Only our own extension pages; never content scripts running in web pages, and never one of our
+    // pages loaded in an agent tab (code the agent ran there must not reach the popup's privileges).
     const fromExtensionPage = sender.url?.startsWith(this.api.runtime.getURL('')) ?? false;
-    if (sender.id !== this.api.runtime.id || (sender.tab !== undefined && !fromExtensionPage)) {
+    const inAgentTab = sender.tab?.id !== undefined && this.groups.groupOf(sender.tab.id) !== undefined;
+    if (
+      sender.id !== this.api.runtime.id ||
+      (sender.tab !== undefined && (!fromExtensionPage || inAgentTab))
+    ) {
       sendResponse({ ok: false, error: 'forbidden' } satisfies UiResponse);
       return undefined;
     }

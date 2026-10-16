@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { cliFor, fixtureUrl } from './harness/context.js';
 import { type CreatedGroup, closeGroup, createGroup, listGroups, type TabInfo } from './harness/fixtures.js';
@@ -189,4 +192,41 @@ describe('tabs', () => {
       code: 'E_INVALID_PARAMS',
     });
   });
+
+  it('refuses extension pages and browser-internal URLs (no escape from the agent group)', async () => {
+    const id = await extensionId();
+    const own = `chrome-extension://${id}/options/options.html`;
+    const before = await cli.ok<TabInfo>(['tab', 'info']);
+    for (const target of [own, 'chrome://settings', 'file:///etc/passwd']) {
+      expect(await cli.fail(['goto', target]), target).toMatchObject({ code: 'E_PERMISSION', exitCode: 11 });
+      expect(
+        await cli.fail(['tab', 'open', target, '--group-id', String(group.groupId)]),
+        target,
+      ).toMatchObject({
+        code: 'E_PERMISSION',
+      });
+    }
+    expect((await cli.ok<TabInfo>(['tab', 'info'])).url).toBe(before.url);
+    expect((await listTabs()).some((t) => t.url.startsWith('chrome-extension:'))).toBe(false);
+  });
 });
+
+/** The id Chrome gave the unpacked extension copy of the shared browser (from its profile). */
+async function extensionId(): Promise<string> {
+  const dir = join(ctx.root, 'browser-main');
+  const extensionDir = join(dir, 'extension');
+  for (const file of ['Secure Preferences', 'Preferences']) {
+    try {
+      const prefs = JSON.parse(await readFile(join(dir, 'profile', 'Default', file), 'utf8')) as {
+        extensions?: { settings?: Record<string, { path?: string }> };
+      };
+      for (const [id, entry] of Object.entries(prefs.extensions?.settings ?? {}))
+        if (entry.path === extensionDir) return id;
+    } catch {
+      // not written yet: compute it below
+    }
+  }
+  // Unpacked extension ids are the first 128 bits of sha256(path), hex digits mapped to a-p.
+  const hex = createHash('sha256').update(extensionDir).digest('hex').slice(0, 32);
+  return [...hex].map((c) => String.fromCharCode(97 + Number.parseInt(c, 16))).join('');
+}

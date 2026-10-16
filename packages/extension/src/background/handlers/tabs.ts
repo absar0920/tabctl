@@ -8,6 +8,7 @@ import type { GroupProvider } from '../groups/provider.js';
 import type { TabGuard } from '../tabs/guard.js';
 import { toTabInfo } from '../tabs/info.js';
 import type { LoadState, NavigationWaiter, WaitUntil } from '../tabs/navigation.js';
+import { assertNavigable } from '../tabs/url-policy.js';
 
 /** How long a history traversal may take to start before it counts as a no-op (no such entry). */
 export const HISTORY_START_GRACE_MS = 1_500;
@@ -51,6 +52,7 @@ export class TabHandlers implements HandlerModule {
 
     'tab.open': async (p: TabOpenParams, ctx: HandlerContext) => {
       const url = p.url === undefined ? 'about:blank' : normalizeUrl(p.url);
+      assertNavigable(url);
       const groupId = p.groupId === undefined ? this.groups.defaultGroupId() : this.guard.group(p.groupId);
       let tabId: number;
       if (groupId === undefined) {
@@ -94,6 +96,7 @@ export class TabHandlers implements HandlerModule {
 
     'tab.navigate': async (p: { url: string; wait: WaitUntil }, ctx: HandlerContext) => {
       const url = normalizeUrl(p.url);
+      assertNavigable(url);
       const tab = await this.#navigate(ctx, p.wait, () =>
         this.api.tabs.update(ctx.tabId, { url }).then(() => true),
       );

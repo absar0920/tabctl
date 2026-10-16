@@ -376,7 +376,7 @@ Creates the tab inside an agent group (auto-creating a group if none exists and 
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--url` | string |  | Absolute URL (http, https, file, data, about). A bare host like `example.com` gets https:// prepended. Default about:blank. |
+| `--url` | string |  | Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like `example.com` gets https:// prepended. Default about:blank. |
 | `--active` | boolean | `false` | Focus the tab in the browser UI (default false). |
 | `--group-id` | integer |  | Agent group to open the tab in (default: most recently used group). |
 | `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
@@ -471,7 +471,7 @@ Refs from a previous `map` become invalid after navigation; run `map` again. Fai
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--url` | string | **required** | Absolute URL (http, https, file, data, about). A bare host like `example.com` gets https:// prepended. |
+| `--url` | string | **required** | Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like `example.com` gets https:// prepended. |
 | `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -2517,7 +2517,7 @@ Saved under the browser download directory; filename is relative to it. Returns 
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--url` | string | **required** | Absolute URL (http, https, file, data, about). A bare host like `example.com` gets https:// prepended. |
+| `--url` | string | **required** | Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like `example.com` gets https:// prepended. |
 | `--filename` | string |  | Relative path under the download directory. |
 | `--wait` | boolean | `false` | Wait until the download completes or fails. |
 

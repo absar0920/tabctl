@@ -1,15 +1,20 @@
 import { TabctlError } from '@tabctl/protocol';
-import type { BrowserApi } from '../browser/api.js';
+import type { BrowserApi, Tab } from '../browser/api.js';
 import type { GroupProvider } from '../groups/provider.js';
+import { extensionPageError, isExtensionUrl } from './url-policy.js';
 
 /**
- * Enforces SPEC §3/§4: commands may only touch tabs inside controlled groups. Resolves the implicit
- * "current tab" for commands called without `tab`.
+ * Enforces SPEC §3/§4: commands may only touch tabs inside controlled groups, and never a tab that shows
+ * a browser extension page (see `url-policy.ts`). Resolves the implicit "current tab" for commands
+ * called without `tab`.
  */
 export interface TabGuard {
   /** Returns the controlled tab to act on (explicit `tab` or the current tab) and marks it current. */
   resolve(tab?: number): Promise<number>;
-  /** Throws E_TAB_NOT_CONTROLLED (or E_TAB_NOT_FOUND) unless the tab is controlled. */
+  /**
+   * Throws E_TAB_NOT_CONTROLLED (or E_TAB_NOT_FOUND) unless the tab is controlled, and E_PERMISSION when
+   * it shows (or is loading) an extension page.
+   */
   assertControlled(tabId: number): Promise<void>;
   /** Explicit group id (must be controlled) or the most recently used group; throws E_NO_GROUP. */
   group(groupId?: number): number;
@@ -23,21 +28,24 @@ export class GroupTabGuard implements TabGuard {
 
   async resolve(tab?: number): Promise<number> {
     const tabId = tab ?? (await this.#currentTab());
-    if (tab !== undefined) await this.assertControlled(tab);
+    await this.assertControlled(tabId);
     this.groups.touch(tabId);
     return tabId;
   }
 
   async assertControlled(tabId: number): Promise<void> {
-    if (this.groups.groupOf(tabId) !== undefined) return;
+    let tab: Tab;
     try {
-      await this.api.tabs.get(tabId);
+      tab = await this.api.tabs.get(tabId);
     } catch {
       throw new TabctlError('E_TAB_NOT_FOUND', `No tab with id ${tabId}.`, {
         hint: 'List controlled tabs with `tabctl tab list`.',
       });
     }
-    throw new TabctlError('E_TAB_NOT_CONTROLLED', `Tab ${tabId} is not in an agent tab group.`);
+    if (this.groups.groupOf(tabId) === undefined) {
+      throw new TabctlError('E_TAB_NOT_CONTROLLED', `Tab ${tabId} is not in an agent tab group.`);
+    }
+    if (isExtensionUrl(tab.url) || isExtensionUrl(tab.pendingUrl)) throw extensionPageError(tabId);
   }
 
   group(groupId?: number): number {

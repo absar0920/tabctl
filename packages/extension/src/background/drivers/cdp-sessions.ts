@@ -1,9 +1,18 @@
 import { DEBUGGER_IDLE_DETACH_MS, TabctlError } from '@tabctl/protocol';
 import { Emitter } from '../../shared/emitter.js';
 import type { Logger } from '../../shared/logger.js';
-import { type Debuggee, type DebuggerApi, type DebuggerSession, errorMessage } from '../browser/api.js';
+import {
+  type Debuggee,
+  type DebuggerApi,
+  type DebuggerSession,
+  errorMessage,
+  type Tab,
+  type TabChangeInfo,
+  type TabsApi,
+} from '../browser/api.js';
 import { toTabctlError } from '../dispatch/errors.js';
 import type { GroupProvider } from '../groups/provider.js';
+import { extensionPageError, isExtensionUrl } from '../tabs/url-policy.js';
 
 export const CDP_VERSION = '1.3';
 
@@ -21,7 +30,8 @@ interface TabSession {
  * Manages `chrome.debugger` attachments: attaches lazily per tab on first use, detaches after
  * {@link DEBUGGER_IDLE_DETACH_MS} without commands (unless held by a long-running capture), when the tab
  * leaves its agent group, or when the user cancels the debugging infobar. One browser `onEvent`
- * listener fans CDP events out to per-tab, per-method subscribers.
+ * listener fans CDP events out to per-tab, per-method subscribers. Never attaches to (and detaches
+ * from) a tab showing an extension page: CDP there would evaluate code with the extension's privileges.
  */
 export interface CdpSessions {
   send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T>;
@@ -44,12 +54,14 @@ export class DebuggerSessions implements CdpSessions {
 
   constructor(
     private readonly debuggerApi: DebuggerApi,
+    private readonly tabs: Pick<TabsApi, 'get' | 'onUpdated'>,
     groups: GroupProvider,
     private readonly logger: Logger,
     private readonly idleMs = DEBUGGER_IDLE_DETACH_MS,
   ) {
     debuggerApi.onEvent.addListener(this.#onEvent);
     debuggerApi.onDetach.addListener(this.#onDetach);
+    tabs.onUpdated.addListener(this.#onTabUpdated);
     this.#unsubscribeGroups = groups.onEvent((event) => {
       if (event.type !== 'tab.removed') return;
       this.#listeners.delete(event.tabId);
@@ -145,6 +157,7 @@ export class DebuggerSessions implements CdpSessions {
   async dispose(): Promise<void> {
     this.debuggerApi.onEvent.removeListener(this.#onEvent);
     this.debuggerApi.onDetach.removeListener(this.#onDetach);
+    this.tabs.onUpdated.removeListener(this.#onTabUpdated);
     this.#unsubscribeGroups();
     await Promise.all([...this.#sessions.keys()].map((tabId) => this.detach(tabId)));
     this.#detached.clear();
@@ -153,19 +166,32 @@ export class DebuggerSessions implements CdpSessions {
   #session(tabId: number): TabSession {
     let session = this.#sessions.get(tabId);
     if (session) return session;
-    const attached = this.debuggerApi
-      .attach({ tabId }, CDP_VERSION)
-      .catch((error: unknown) => {
-        const message = errorMessage(error);
-        // Attached by an earlier service-worker instance: adopt the existing attachment.
-        if (/already attached/i.test(message) && !/another debugger/i.test(message)) return;
-        if (this.#sessions.get(tabId) === session) this.#sessions.delete(tabId);
-        throw cdpError('attach', error);
-      })
-      .then(() => this.#emulateFocus(tabId));
+    const attached = this.#attach(tabId).catch((error: unknown) => {
+      if (this.#sessions.get(tabId) === session) this.#sessions.delete(tabId);
+      throw error;
+    });
     session = { attached, holds: 0, inflight: 0, idleTimer: undefined };
     this.#sessions.set(tabId, session);
     return session;
+  }
+
+  async #attach(tabId: number): Promise<void> {
+    let tab: Tab | undefined;
+    try {
+      tab = await this.tabs.get(tabId);
+    } catch {
+      tab = undefined; // attach reports the missing tab
+    }
+    if (tab && (isExtensionUrl(tab.url) || isExtensionUrl(tab.pendingUrl))) throw extensionPageError(tabId);
+    try {
+      await this.debuggerApi.attach({ tabId }, CDP_VERSION);
+    } catch (error) {
+      const message = errorMessage(error);
+      // Attached by an earlier service-worker instance: adopt the existing attachment.
+      if (!/already attached/i.test(message) || /another debugger/i.test(message))
+        throw cdpError('attach', error);
+    }
+    await this.#emulateFocus(tabId);
   }
 
   /**
@@ -218,6 +244,15 @@ export class DebuggerSessions implements CdpSessions {
           this.logger.error(`CDP listener for ${method} failed`, error);
         }
       }
+    }
+  };
+
+  /** A tab that starts showing an extension page (typed by the user, history) loses the debugger. */
+  readonly #onTabUpdated = (tabId: number, change: TabChangeInfo, tab: Tab): void => {
+    if (!this.#sessions.has(tabId)) return;
+    if (isExtensionUrl(change.url) || isExtensionUrl(tab.pendingUrl)) {
+      this.logger.debug(`tab ${tabId} shows an extension page: detaching the debugger`);
+      void this.detach(tabId);
     }
   };
 

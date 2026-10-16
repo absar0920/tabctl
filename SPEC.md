@@ -167,6 +167,13 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   extension must send the pairing token (set in the extension options page).
 * Extension only operates on tabs inside **controlled groups** (see §4). Commands targeting other
   tabs fail with `E_TAB_NOT_CONTROLLED`. `tab.open` always opens inside a controlled group.
+* Extension pages are privileged (CDP can attach to the extension's own pages, whose code has the full
+  `chrome.*` API), so they are never agent territory: `tab.open`, `tab.navigate`, `group.create` and
+  `download.url` only accept `http(s):`, `data:`, `blob:` of a web origin and `about:blank` (anything else,
+  e.g. `chrome-extension:`, `chrome:`, `about:config`, `file:`, `javascript:`, fails with `E_PERMISSION`);
+  the tab guard refuses (`E_PERMISSION`) a controlled tab whose URL or pending URL is an extension page,
+  the debugger never attaches to one and detaches when a tab goes there, and the popup/options message
+  bridge ignores extension pages loaded in agent tabs (`tabs/url-policy.ts`).
 * The extension popup shows connection state and offers a kill switch ("Pause agent control"). While
   paused the extension stays connected but rejects every command with `E_PERMISSION`.
 

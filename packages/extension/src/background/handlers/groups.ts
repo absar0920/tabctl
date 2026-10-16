@@ -5,6 +5,7 @@ import { defineHandlers, type HandlerModule } from '../dispatch/handler.js';
 import type { ControlledGroup, GroupProvider } from '../groups/provider.js';
 import type { TabGuard } from '../tabs/guard.js';
 import { type TabInfo, toTabInfo } from '../tabs/info.js';
+import { assertNavigable } from '../tabs/url-policy.js';
 
 interface GroupCreateParams {
   title?: string;
@@ -32,11 +33,13 @@ export class GroupHandlers implements HandlerModule {
   readonly handlers = defineHandlers({
     'group.create': async (p: GroupCreateParams) => {
       const settings = this.settings.get();
+      const url = p.url === undefined ? undefined : normalizeUrl(p.url);
+      if (url !== undefined) assertNavigable(url);
       const { group, tabId } = await this.groups.create({
         title: p.title ?? settings.groupTitle,
         color: p.color ?? settings.groupColor,
         ...(p.windowId !== undefined ? { windowId: p.windowId } : {}),
-        ...(p.url !== undefined ? { url: normalizeUrl(p.url) } : {}),
+        ...(url !== undefined ? { url } : {}),
       });
       return {
         groupId: group.groupId,
