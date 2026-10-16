@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const cli = fileURLToPath(new URL('../packages/cli/dist/tabctl.js', import.meta.url));
+const cli = fileURLToPath(new URL('../packages/cli/dist/tabctl.mjs', import.meta.url));
 if (!existsSync(cli)) {
   console.error(`CLI not built (${cli}); run \`pnpm build\` first.`);
   process.exit(1);

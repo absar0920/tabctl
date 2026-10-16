@@ -11,6 +11,11 @@
       "@tabctl/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./version": {
+      "@tabctl/source": "./src/version.ts",
+      "types": "./dist/version.d.ts",
+      "default": "./dist/version.js"
     }
   },
   "main": "./dist/index.js",
