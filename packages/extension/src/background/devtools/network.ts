@@ -101,11 +101,16 @@ export class NetworkService {
     try {
       if (cdp) {
         const started = await this.#startCdp(tabId, state);
-        state.stop = started.stop;
-        state.unsubscribe = started.unsubscribe;
+        if (this.#tabs.get(tabId) !== state) {
+          // Stopped (or detached) while starting: nothing else would release this recording.
+          await started.stop().catch(() => undefined);
+        } else {
+          state.stop = started.stop;
+          state.unsubscribe = started.unsubscribe;
+        }
       } else state.stop = this.#startWebRequest(tabId, state);
     } catch (error) {
-      this.#tabs.delete(tabId);
+      if (this.#tabs.get(tabId) === state) this.#tabs.delete(tabId);
       throw error;
     }
     return { recording: true, driver: state.driver };

@@ -124,14 +124,32 @@ export class ConsoleService implements DocumentScriptOwner {
     try {
       if (driver === 'cdp') {
         const cdp = await this.#startCdp(tabId, buffer);
-        state.stop = cdp.stop;
-        state.unsubscribe = cdp.unsubscribe;
-      } else state.stop = await this.#startHook(tabId);
+        await this.#settle(tabId, state, cdp.stop, cdp.unsubscribe);
+      } else await this.#settle(tabId, state, await this.#startHook(tabId));
     } catch (error) {
-      this.#tabs.delete(tabId);
+      if (this.#tabs.get(tabId) === state) this.#tabs.delete(tabId);
       throw error;
     }
     return { capturing: true, driver };
+  }
+
+  /**
+   * Hands the started capture to its state, unless a `stop` (or a detach) dropped that state while
+   * the capture was starting: then nothing would ever stop it (domain leases, debugger hold and
+   * listeners would leak), so it is stopped now.
+   */
+  async #settle(
+    tabId: number,
+    state: TabConsole,
+    stop: () => Promise<void>,
+    unsubscribe?: () => void,
+  ): Promise<void> {
+    if (this.#tabs.get(tabId) !== state) {
+      await stop().catch(() => undefined);
+      return;
+    }
+    state.stop = stop;
+    if (unsubscribe) state.unsubscribe = unsubscribe;
   }
 
   async read(tabId: number, options: ConsoleReadOptions) {
@@ -216,7 +234,7 @@ export class ConsoleService implements DocumentScriptOwner {
       stop: async () => undefined,
     };
     this.#tabs.set(record.tabId, state);
-    state.stop = await this.#startHook(record.tabId, false);
+    await this.#settle(record.tabId, state, await this.#startHook(record.tabId, false));
   }
 
   async #startHook(tabId: number, now = true): Promise<() => Promise<void>> {
