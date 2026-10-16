@@ -9,6 +9,7 @@ import {
   type BrowserBinary,
   type BrowserFinder,
   type BrowserKind,
+  FIREFOX_ENV,
   which,
 } from '../browsers/finder.js';
 import type { DaemonConnector } from '../connector.js';
@@ -22,6 +23,12 @@ import { type CliCommandHandler, listFlag, positionals, stringFlag } from './typ
 /** File the extension reads from its own package at startup (SPEC §4 "Bootstrap file"). */
 export const BOOTSTRAP_FILE = 'bootstrap.json';
 const DEFAULT_CONNECT_WAIT_MS = 30_000;
+/**
+ * Firefox caches parsed extension manifests per add-on id and version in the profile. A temporary
+ * add-on rebuilt without a version bump would start with the stale manifest (e.g. an old CSP), so
+ * `launch` drops the cache; Firefox rebuilds it on start.
+ */
+export const FIREFOX_WEBEXT_CACHE = ['startupCache', 'webext.sc.lz4'] as const;
 const POLL_MS = 150;
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -219,11 +226,15 @@ export class LaunchCommand implements CliCommandHandler {
     const found = this.#finder.find(kind);
     if (found) return found;
     const available = this.#finder.findAll().map((b) => `${b.kind} (${b.path})`);
+    const install =
+      kind === 'firefox'
+        ? `Install Firefox (Linux, no root: \`pnpm setup:firefox\` in the tabctl repo) or pass --executable <path> / set ${FIREFOX_ENV}.`
+        : 'Install Chrome for Testing (npx @puppeteer/browsers install chrome@stable, or npx playwright install chromium) or pass --executable <path> / set TABCTL_CHROME.';
     throw new TabctlError('E_UNSUPPORTED', `No ${kind} browser found`, {
       hint:
         available.length > 0
-          ? `Found: ${available.join(', ')}. Use --browser <kind> or --executable <path>.`
-          : 'Install Chrome for Testing (npx @puppeteer/browsers install chrome@stable, or npx playwright install chromium) or pass --executable <path> / set TABCTL_CHROME.',
+          ? `Found: ${available.join(', ')}. Use --browser <kind> or --executable <path>. ${install}`
+          : install,
     });
   }
 
@@ -259,6 +270,7 @@ export class LaunchCommand implements CliCommandHandler {
         });
       }
       if (headless) env.MOZ_HEADLESS = '1';
+      await rm(join(profile, ...FIREFOX_WEBEXT_CACHE), { force: true });
       return {
         kind,
         binary,

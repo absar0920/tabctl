@@ -2,6 +2,17 @@ import { accessSync, constants, readdirSync, readFileSync, realpathSync } from '
 import { delimiter, join } from 'node:path';
 import { ENV } from '@tabctl/protocol';
 
+/** Environment variable naming the Firefox executable `tabctl launch --browser firefox` uses. */
+export const FIREFOX_ENV = 'TABCTL_FIREFOX';
+
+/**
+ * Directory `pnpm setup:firefox` (scripts/setup-firefox.mjs) unpacks the Firefox release into:
+ * `$XDG_CACHE_HOME/tabctl/firefox`, else `~/.cache/tabctl/firefox`.
+ */
+export function firefoxCacheDir(env: Readonly<Record<string, string | undefined>>, home: string): string {
+  return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'tabctl', 'firefox');
+}
+
 /** Browser families `tabctl launch --browser` understands. */
 export const BROWSER_KINDS = ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'opera', 'firefox'] as const;
 export type BrowserKind = (typeof BROWSER_KINDS)[number];
@@ -244,6 +255,11 @@ export class SystemBrowserFinder implements BrowserFinder {
     for (const path of this.#cftBuilds()) {
       add({ kind: 'chrome', name: 'Chrome for Testing', engine: 'chromium', loadsUnpacked: true }, path);
     }
+    const firefox = { kind: 'firefox', name: 'Firefox', engine: 'gecko', loadsUnpacked: true } as const;
+    const firefoxOverride = this.#env[FIREFOX_ENV];
+    if (firefoxOverride) add(firefox, firefoxOverride);
+    const cached = firefoxCacheDir(this.#env, this.#home);
+    add(firefox, join(cached, process.platform === 'win32' ? 'firefox.exe' : 'firefox'));
     const dirs = (this.#env.PATH ?? '').split(delimiter).filter(Boolean);
     for (const c of candidates(this.#env)) {
       const meta = { kind: c.kind, name: c.name, engine: c.engine, loadsUnpacked: c.loadsUnpacked };

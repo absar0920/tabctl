@@ -64,6 +64,16 @@ export class NodeProcessRunner implements ProcessRunner {
         return hasExited;
       },
       kill: (signal) => {
+        // A detached child leads its own process group: signal all of it, so a launcher's browser
+        // (web-ext -> firefox) goes too, even after the launcher itself has exited.
+        if (options.detached === true && child.pid !== undefined && process.platform !== 'win32') {
+          try {
+            process.kill(-child.pid, signal);
+            return;
+          } catch {
+            /* group gone: fall through */
+          }
+        }
         if (!hasExited) child.kill(signal);
       },
       unref: () => child.unref(),

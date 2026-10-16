@@ -413,7 +413,12 @@ else Chromium, else Google Chrome (warned: branded Chrome 137+ ignores `--load-e
 `<config>/profiles/<kind>`; browser output goes to `<config>/logs/browser-<profile>.log`. Chromium gets
 `--load-extension`/`--disable-extensions-except`, `--headless=new` when headless, and `--no-sandbox` when
 the sandbox cannot work (root, or unprivileged user namespaces disabled) or after a "No usable sandbox"
-crash (one automatic retry). Firefox runs through `web-ext run` (`MOZ_HEADLESS=1` when headless). The
+crash (one automatic retry). Firefox runs through `web-ext run` (`MOZ_HEADLESS=1` when headless); it is
+found as `TABCTL_FIREFOX`, then the `pnpm setup:firefox` install (`$XDG_CACHE_HOME|~/.cache/tabctl/firefox/firefox`,
+`scripts/setup-firefox.mjs`: latest Linux release, or `--channel esr`, unpacked without root and checked with a
+headless start), then PATH/standard locations. Before each start `launch` deletes the profile's
+`startupCache/webext.sc.lz4` (Firefox would otherwise reuse a cached manifest of the same add-on version).
+Browsers are spawned as process-group leaders and signalled as a group (web-ext's Firefox goes too). The
 command waits (default 30 s, `--timeout`) until a *new* instance connects, prints `{pid, instance, …}`,
 and by default leaves the browser running (`--detach false` stays attached; Ctrl-C closes it).
 

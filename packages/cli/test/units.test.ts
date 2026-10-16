@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { TabctlClient } from '@tabctl/client';
 import { CLI_COMMANDS, COMMANDS, NAMESPACE_TITLES, TabctlError } from '@tabctl/protocol';
 import { describe, expect, it } from 'vitest';
-import { SystemBrowserFinder, which } from '../src/browsers/finder.js';
+import { FIREFOX_ENV, firefoxCacheDir, SystemBrowserFinder, which } from '../src/browsers/finder.js';
 import type { DaemonConnector } from '../src/connector.js';
 import { renderHelp, renderRootHelp } from '../src/help.js';
 import { FileLocations } from '../src/locations.js';
@@ -131,6 +131,20 @@ describe('SystemBrowserFinder', () => {
     );
     expect(new SystemBrowserFinder({ PATH: bin }, '/none').find('chrome')?.name).toBe('Google Chrome');
     expect(which('vivaldi', { PATH: bin })).toBe(join(bin, 'vivaldi'));
+
+    // Firefox: TABCTL_FIREFOX, then the `pnpm setup:firefox` install, then PATH.
+    const cached = join(firefoxCacheDir({}, home), 'firefox');
+    exe(cached);
+    expect(firefoxCacheDir({}, home)).toBe(join(home, '.cache/tabctl/firefox'));
+    expect(firefoxCacheDir({ XDG_CACHE_HOME: '/xdg' }, home)).toBe('/xdg/tabctl/firefox');
+    expect(new SystemBrowserFinder({ PATH: bin }, home).find('firefox')?.path).toBe(cached);
+    const fx = join(bin, 'my-firefox');
+    exe(fx);
+    expect(new SystemBrowserFinder({ PATH: bin, [FIREFOX_ENV]: fx }, home).find('firefox')).toMatchObject({
+      path: fx,
+      engine: 'gecko',
+      kind: 'firefox',
+    });
     expect(which('nope', { PATH: bin })).toBeUndefined();
   });
 });

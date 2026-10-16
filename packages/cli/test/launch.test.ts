@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Container } from '@tabctl/di';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserBinary, BrowserFinder, BrowserKind } from '../src/browsers/finder.js';
-import { chromiumArgs, webExtArgs } from '../src/commands/launch.js';
+import { chromiumArgs, FIREFOX_WEBEXT_CACHE, webExtArgs } from '../src/commands/launch.js';
 import { FileLocations } from '../src/locations.js';
 import type { ChildHandle, ProcessRunner, SpawnOptions } from '../src/process.js';
 import { BROWSER_FINDER, LOCATIONS, PROCESSES } from '../src/tokens.js';
@@ -240,12 +240,78 @@ describe('tabctl launch', () => {
     expect(child?.killed).toEqual(['SIGTERM']);
   });
 
+  it('starts Firefox through web-ext (headless), drops stale manifest caches, kills it on timeout', async () => {
+    runner = new FakeRunner();
+    const firefox: BrowserBinary = {
+      kind: 'firefox',
+      name: 'Firefox',
+      path: '/opt/firefox/firefox',
+      engine: 'gecko',
+      loadsUnpacked: true,
+    };
+    finder = new FakeFinder([chrome, firefox]);
+    class WebExtLocations extends FileLocations {
+      override webExtBinary(): string {
+        return '/opt/web-ext';
+      }
+    }
+    const withWebExt = (c: Container) => {
+      configure(c);
+      c.override(LOCATIONS, { useValue: new WebExtLocations({ TABCTL_EXTENSION_DIR: extRoot }) });
+    };
+    const profile = join(env.dir, 'ff');
+    const cache = join(profile, ...FIREFOX_WEBEXT_CACHE);
+    await mkdir(join(cache, '..'), { recursive: true });
+    await writeFile(cache, 'stale');
+    runner.behaviour = connectOnSpawn('launched-ff');
+    const { code, io } = await env.run(
+      ['launch', '--browser', 'firefox', '--headless', '--profile', profile, '--label', 'fx'],
+      { configure: withWebExt },
+    );
+    expect(code).toBe(0);
+    expect(existsSync(cache)).toBe(false);
+    expect(io.json().result).toMatchObject({
+      kind: 'firefox',
+      engine: 'gecko',
+      executable: '/opt/firefox/firefox',
+      extension: join(profile, 'tabctl-extension-firefox'),
+      headless: true,
+      sandbox: null,
+    });
+    const [spawned] = runner.spawned;
+    expect(spawned?.command).toBe('/opt/web-ext');
+    expect(spawned?.options.env?.MOZ_HEADLESS).toBe('1');
+    expect(spawned?.args).toEqual(
+      webExtArgs({
+        extension: join(profile, 'tabctl-extension-firefox'),
+        firefox: '/opt/firefox/firefox',
+        profile,
+        headless: true,
+        extra: [],
+      }),
+    );
+
+    let child: FakeChild | undefined;
+    runner.behaviour = async (_spawned, c) => {
+      child = c;
+    };
+    const timedOut = await env.run(
+      ['launch', '--browser', 'firefox', '--profile', profile, '--timeout', '300'],
+      { configure: withWebExt },
+    );
+    expect(timedOut.code).toBe(7);
+    expect(child?.killed).toEqual(['SIGTERM']);
+  });
+
   it('reports missing browsers with what was found', async () => {
     runner = new FakeRunner();
     finder = new FakeFinder([chrome]);
     const { code, io } = await env.run(['launch', '--browser', 'vivaldi'], { configure });
     expect(code).toBe(10);
     expect(io.json().error?.hint).toContain('chrome (/opt/cft/chrome)');
+    const firefox = await env.run(['launch', '--browser', 'firefox'], { configure });
+    expect(firefox.code).toBe(10);
+    expect(firefox.io.json().error?.hint).toMatch(/setup:firefox.*TABCTL_FIREFOX/);
     expect((await env.run(['launch', '--browser', 'netscape'], { configure })).code).toBe(2);
   });
 
