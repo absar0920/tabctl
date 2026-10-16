@@ -10,7 +10,9 @@ const unit = (name: string, dir: string) => ({
 });
 
 export default defineConfig({
+  // Tests run in Vite's SSR environment, whose resolver only honours `ssr.resolve` conditions.
   resolve: { conditions: ['@tabctl/source'] },
+  ssr: { resolve: { conditions: ['@tabctl/source'] } },
   test: {
     projects: [
       unit('di', 'packages/di'),
