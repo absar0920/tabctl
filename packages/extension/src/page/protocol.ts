@@ -12,7 +12,7 @@ import type { SyntheticKey } from '../background/drivers/page-input.js';
 /** Global property (isolated world) holding the installed agent. */
 export const AGENT_KEY = '__tabctlPageAgent';
 /** Bumped whenever the agent API changes; a stale agent in a long-lived document is replaced. */
-export const AGENT_VERSION = '1';
+export const AGENT_VERSION = '2'; // 2: document-tagged refs (e12k3f)
 /** Path of the agent bundle inside the extension. */
 export const AGENT_FILE = 'page-agent.js';
 

@@ -64,7 +64,7 @@ export const elementCommands = [
     result: ACTION_RESULT,
     cli: { aliases: [['click']], positionals: ['locator'] },
     examples: [
-      'tabctl click e12',
+      'tabctl click e12k3f',
       'tabctl click "text=Sign in"',
       'tabctl click "role=link[name=\\"Docs\\"]" --modifiers Control',
     ],
@@ -74,7 +74,7 @@ export const elementCommands = [
     'Double-click an element.',
     'Same actionability checks as el.click.',
     'dblclick',
-    'tabctl dblclick e7',
+    'tabctl dblclick e7k3f',
   ),
   elementAction(
     'el.hover',
@@ -103,7 +103,7 @@ export const elementCommands = [
     required: ['text'],
     result: ACTION_RESULT,
     cli: { aliases: [['type']], positionals: ['locator', 'text'] },
-    examples: ['tabctl type e3 "hello world"', 'tabctl el type --text "search terms" --delay-ms 30'],
+    examples: ['tabctl type e3k3f "hello world"', 'tabctl el type --text "search terms" --delay-ms 30'],
   }),
   defineCommand({
     method: 'el.fill',
@@ -118,14 +118,14 @@ export const elementCommands = [
     required: ['locator', 'value'],
     result: ACTION_RESULT,
     cli: { aliases: [['fill']], positionals: ['locator', 'value'] },
-    examples: ['tabctl fill e3 alice@example.com', 'tabctl fill "css=#password" "s3cret"'],
+    examples: ['tabctl fill e3k3f alice@example.com', 'tabctl fill "css=#password" "s3cret"'],
   }),
   elementAction(
     'el.clear',
     'Clear the value of an input, textarea or contenteditable.',
     'Fires input and change events.',
     undefined,
-    'tabctl el clear e3',
+    'tabctl el clear e3k3f',
   ),
   defineCommand({
     method: 'el.select',
@@ -145,28 +145,28 @@ export const elementCommands = [
     required: ['locator', 'values'],
     result: '{ok: true, selected: string[], driver}',
     cli: { aliases: [['select']], positionals: ['locator', 'values'] },
-    examples: ['tabctl select e9 "United States"', 'tabctl select "css=#sizes" S M'],
+    examples: ['tabctl select e9k3f "United States"', 'tabctl select "css=#sizes" S M'],
   }),
   elementAction(
     'el.check',
     'Check a checkbox or radio button (no-op if already checked).',
     'Clicks the element (or its label) only when needed, then verifies the state.',
     'check',
-    'tabctl check e14',
+    'tabctl check e14k3f',
   ),
   elementAction(
     'el.uncheck',
     'Uncheck a checkbox (no-op if already unchecked).',
     'Clicks only when needed, then verifies the state.',
     'uncheck',
-    'tabctl uncheck e14',
+    'tabctl uncheck e14k3f',
   ),
   elementAction(
     'el.focus',
     'Focus an element.',
     'Useful before input.press or el.type without a locator.',
     'focus',
-    'tabctl focus e3',
+    'tabctl focus e3k3f',
   ),
   defineCommand({
     method: 'el.scrollIntoView',
@@ -177,7 +177,7 @@ export const elementCommands = [
     required: ['locator'],
     result: ACTION_RESULT,
     cli: { positionals: ['locator'] },
-    examples: ['tabctl el scroll-into-view e40'],
+    examples: ['tabctl el scroll-into-view e40k3f'],
   }),
   defineCommand({
     method: 'el.upload',
@@ -213,7 +213,7 @@ export const elementCommands = [
     required: ['from', 'to'],
     result: '{ok: true, driver}',
     cli: { aliases: [['drag']], positionals: ['from', 'to'] },
-    examples: ['tabctl drag e5 e9'],
+    examples: ['tabctl drag e5k3f e9k3f'],
   }),
   defineCommand({
     method: 'el.info',
@@ -225,7 +225,7 @@ export const elementCommands = [
     result:
       '{ref, tag, role, name, text, value?, rect:{x,y,width,height}, visible, enabled, checked?, attrs, count}',
     cli: { aliases: [['inspect']], positionals: ['locator'] },
-    examples: ['tabctl el info e12', 'tabctl inspect "css=button.primary"'],
+    examples: ['tabctl el info e12k3f', 'tabctl inspect "css=button.primary"'],
   }),
 ];
 
@@ -248,7 +248,7 @@ export const inputCommands = [
     required: ['keys'],
     result: '{ok: true, driver}',
     cli: { aliases: [['press']], positionals: ['keys'] },
-    examples: ['tabctl press Enter', 'tabctl press Control+A Backspace', 'tabctl press Tab --locator e3'],
+    examples: ['tabctl press Enter', 'tabctl press Control+A Backspace', 'tabctl press Tab --locator e3k3f'],
   }),
   defineCommand({
     method: 'input.scroll',
@@ -312,7 +312,7 @@ export const waitCommands = [
     required: ['locator'],
     result: '{ok: true, waitedMs}',
     cli: { aliases: [['wait-for']], positionals: ['locator'] },
-    examples: ['tabctl wait selector "css=.results"', 'tabctl wait-for e5 --state hidden'],
+    examples: ['tabctl wait selector "css=.results"', 'tabctl wait-for e5k3f --state hidden'],
   }),
   defineCommand({
     method: 'wait.text',

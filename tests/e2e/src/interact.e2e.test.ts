@@ -41,7 +41,7 @@ describe('el.click with every locator kind', () => {
 
   it('clicks by ref from the last map, with trusted CDP input', async () => {
     const map = await cli.ok<{ text: string }>(t('map'));
-    const ref = /\[(e\d+)\] button "Count 0"/.exec(map.text)?.[1];
+    const ref = /\[(e\d+[a-z][a-z0-9]{2})\] button "Count 0"/.exec(map.text)?.[1];
     expect(ref, map.text).toBeDefined();
     const result = await act('click', ref as string);
     expect(result).toMatchObject({ ok: true, ref, driver: 'cdp' });

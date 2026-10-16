@@ -5,7 +5,7 @@ import { ErrorCode, TabctlError } from './errors.js';
  *
  * | input                          | kind  |
  * |--------------------------------|-------|
- * | `e12`, `ref=e12`               | ref (from the last `page.map`) |
+ * | `e12k3f`, `ref=e12k3f`         | ref (from `page.map` & co.: `e<n>` + the document's 3-char tag) |
  * | `css=<selector>`, or starts with `#`, `.`, `[` | css |
  * | `text=Sign in` / `text="Sign in"` | text (substring, case-insensitive / exact) |
  * | `role=button[name="Save"]`     | role (+ accessible name and ARIA attributes) |
@@ -31,12 +31,18 @@ export type Locator =
 
 export type LocatorKind = Locator['kind'];
 
-const REF_RE = /^e\d+$/;
+/**
+ * Refs are `e<n>` plus a 3-char tag of the document that issued them (a letter, then two letters or
+ * digits), so a ref copied from an earlier page can never name an element of the current one. A bare
+ * `e<n>` still parses as a ref (it then fails with E_REF_NOT_FOUND and a hint) rather than as CSS.
+ */
+export const REF_PATTERN = /^e\d+(?:[a-z][a-z0-9]{2})?$/;
+const REF_RE = REF_PATTERN;
 const ROLE_RE = /^([a-z][a-z-]*)/;
 
 const invalid = (input: string, why: string): TabctlError =>
   new TabctlError(ErrorCode.InvalidParams, `Invalid locator ${JSON.stringify(input)}: ${why}`, {
-    hint: 'Use a ref like e12, css=<selector>, text=<text>, role=button[name="Save"] or xpath=<expr>.',
+    hint: 'Use a ref from `tabctl map` (like e12k3f), css=<selector>, text=<text>, role=button[name="Save"] or xpath=<expr>.',
   });
 
 /** Reads a quoted string starting at `start` (which holds the quote). Returns value and end index. */
@@ -134,7 +140,7 @@ export function parseLocator(input: string): Locator {
     const body = src.slice(eq + 1).trim();
     switch (engine) {
       case 'ref':
-        if (!REF_RE.test(body)) throw invalid(input, 'refs look like e12');
+        if (!REF_RE.test(body)) throw invalid(input, 'refs look like e12k3f (as printed by tabctl map)');
         return { kind: 'ref', ref: body };
       case 'css':
         if (!body) throw invalid(input, 'empty CSS selector');

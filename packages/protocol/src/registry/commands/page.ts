@@ -5,9 +5,9 @@ export const pageCommands = [
   defineCommand({
     method: 'page.map',
     summary:
-      'Map the page: list visible interactive/meaningful elements with refs (e1, e2...) for other commands.',
+      'Map the page: list visible interactive/meaningful elements with refs (e1k3f, e2k3f...) for other commands.',
     description:
-      'The primary way to "see" a page. Walks the DOM (open shadow roots and same-origin iframes included) and prints a compact outline: `[e3] textbox "Email" value="" required`. Pass the refs as locators to click/fill/etc. Refs expire on navigation: re-run map after the page changes. Use --all to include text blocks, --within to map one region, --viewport-only to cut output.',
+      'The primary way to "see" a page. Walks the DOM (open shadow roots and same-origin iframes included) and prints a compact outline: `[e3k3f] textbox "Email" value="" required`. Pass the refs as locators to click/fill/etc. A ref is `e<n>` plus a tag of the page (document) that issued it, so refs expire on navigation (E_REF_NOT_FOUND): re-run map after the page changes. Use --all to include text blocks, --within to map one region, --viewport-only to cut output.',
     readOnly: true,
     params: {
       all: {

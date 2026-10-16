@@ -1,8 +1,10 @@
+import { parseLocator } from '@tabctl/protocol';
 import { describe, expect, it } from 'vitest';
 import { implicitRole } from '../src/page/aria.js';
 import { formatElement, formatHeader, formatMap } from '../src/page/format.js';
 import { type MdNode, tidy, toMarkdown } from '../src/page/markdown.js';
 import type { MapElement } from '../src/page/protocol.js';
+import { newRefTag, REF_TAG_RE, RefStore } from '../src/page/refs.js';
 import {
   limitChars,
   nameMatcher,
@@ -245,5 +247,47 @@ describe('implicit ARIA roles', () => {
     expect(role('H3')).toBe('heading');
     expect(role('SECTION', { 'aria-label': 'x' })).toBe('region');
     expect(role('DIV')).toBe('generic');
+  });
+});
+
+describe('RefStore', () => {
+  const element = () => ({ isConnected: true }) as unknown as Element;
+
+  it('issues refs tagged with the document, stable per element', () => {
+    const refs = new RefStore('k3f');
+    const a = element();
+    const b = element();
+    expect(refs.refOf(a)).toBe('e1k3f');
+    expect(refs.refOf(b)).toBe('e2k3f');
+    expect(refs.refOf(a)).toBe('e1k3f');
+    expect(refs.require('e2k3f')).toBe(b);
+    expect(parseLocator(refs.refOf(b))).toEqual({ kind: 'ref', ref: 'e2k3f' });
+  });
+
+  it("never resolves a ref of an earlier document to the new document's element", () => {
+    const pageA = new RefStore('aaa');
+    const stale = pageA.refOf(element()); // e1aaa, copied by the agent from page A's map
+    const pageB = new RefStore('bbb');
+    const fresh = element();
+    expect(pageB.refOf(fresh)).toBe('e1bbb'); // page B numbers from 1 again
+    expect(pageB.get(stale)).toBeUndefined();
+    expect(() => pageB.require(stale)).toThrow(
+      expect.objectContaining({ code: 'E_REF_NOT_FOUND', message: expect.stringMatching(/another page/) }),
+    );
+    expect(() => pageB.require('e1')).toThrow(
+      expect.objectContaining({ code: 'E_REF_NOT_FOUND', message: expect.stringMatching(/no page tag/) }),
+    );
+    expect(() => pageB.require('e9bbb')).toThrow(
+      expect.objectContaining({ code: 'E_REF_NOT_FOUND', hint: expect.stringMatching(/tabctl map/) }),
+    );
+  });
+
+  it('draws tags that the locator grammar accepts', () => {
+    for (const r of [0, 0.5, 0.999_999]) {
+      const tag = newRefTag(() => r);
+      expect(tag).toMatch(REF_TAG_RE);
+      expect(parseLocator(`e3${tag}`)).toEqual({ kind: 'ref', ref: `e3${tag}` });
+    }
+    expect(() => new RefStore('1ab')).toThrow(/Invalid ref tag/);
   });
 });

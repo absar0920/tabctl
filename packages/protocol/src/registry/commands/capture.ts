@@ -47,7 +47,7 @@ export const captureCommands = [
     examples: [
       'tabctl screenshot',
       'tabctl screenshot page.png --full-page',
-      'tabctl shot --locator e4 --format jpeg',
+      'tabctl shot --locator e4k3f --format jpeg',
     ],
   }),
   defineCommand({

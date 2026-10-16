@@ -299,26 +299,32 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 `page.map` (CLI: `tabctl map`) runs the page agent (§6.1), which walks the DOM (incl. shadow roots
 and same-origin iframes), collects **visible, interactive or meaningful** elements (links, buttons,
 inputs, selects, textareas, [role], [onclick], contenteditable, headings, images with alt, labels), and
-assigns stable refs `e1, e2…` stored in the page's isolated world (`WeakRef` map). Output is a compact,
+assigns stable refs stored in the page's isolated world (`WeakRef` map). A ref is `e<n>` followed by a
+3-char tag of the document that issued it (a letter, then two letters/digits: `e1k3f, e2k3f…`), so the
+numbering restarting on a new page can never make a ref copied from an earlier page name a new element. Output is a compact,
 token-efficient outline intended for LLMs:
 
 ```
 # Example Domain — https://example.com/  (viewport 1280x720, scroll 0/1200)
-[e1] heading "Example Domain" level=1
-[e2] link "More information..." -> https://www.iana.org/domains/example
-[e3] textbox "Email" value="" required
-[e4] button "Sign in" disabled
+[e1k3f] heading "Example Domain" level=1
+[e2k3f] link "More information..." -> https://www.iana.org/domains/example
+[e3k3f] textbox "Email" value="" required
+[e4k3f] button "Sign in" disabled
 ```
 Options: `--all` (include non-interactive text blocks), `--within <ref|selector>`, `--viewport-only`,
 `--max <n>`, `--format text|json`. JSON form gives role, name, tag, rect, attributes, state.
 
-Every element-targeting command accepts a **locator**: `e12` (ref from last map), `css=<selector>` or
+Every element-targeting command accepts a **locator**: `e12k3f` (a ref from `map`, `find`, …), `css=<selector>` or
 any string starting with `#`, `.`, `[` (treated as CSS), `text=<visible text>`, `role=button[name="Save"]`,
-`xpath=<expr>` (or any string starting with `//` / `(//`); `ref=e12` is accepted too; anything else is
+`xpath=<expr>` (or any string starting with `//` / `(//`); `ref=e12k3f` is accepted too (a bare `e12` parses as
+a ref and fails as not found, see below); anything else is
 treated as CSS. `text=foo` is a case-insensitive substring, `text="foo"` exact; in `role=…[name="x"]`
 the name is a case-insensitive substring unless suffixed `s` (`[name="x"s]`); other attributes
 (`[level=2]`, `[checked=false]`, `[disabled]`) are typed. Parser: `parseLocator()` in `@tabctl/protocol`
-(throws `E_INVALID_PARAMS`). Refs invalidate on navigation (`E_REF_NOT_FOUND` with hint "run tabctl map again").
+(throws `E_INVALID_PARAMS`). Refs invalidate on navigation (`E_REF_NOT_FOUND` with hint "run tabctl map again"):
+every element-addressing result of a new document (`map`, `find`, `links`, `forms`, element actions) carries
+that document's tag, and a ref with another tag (or none) never resolves, even when the new page has
+assigned the same number.
 Interactions auto-wait (default 5 s) for the element to be attached, visible, enabled and stable, and
 scroll it into view.
 
@@ -328,7 +334,8 @@ scroll it into view.
   document into the extension's **isolated world** of the top frame (guarded by `AGENT_VERSION`) and
   called by name with `scripting.executeScript` (`src/background/page/agent.ts`; contract in
   `src/page/protocol.ts`). It holds the refs (stable per document: an element keeps its ref across
-  maps; `page.map` results carry the store's `generation`). Same-origin iframes and open shadow roots
+  maps; `page.map` results carry the store's `generation`, the document tag every ref ends with;
+  `AGENT_VERSION` 2 introduced tagged refs, so an older agent in a page is replaced). Same-origin iframes and open shadow roots
   are walked from the top frame; closed shadow roots are reached through the extension API on custom
   elements only. Cross-origin iframes are listed as `iframe "title" -> src` but not entered.
 * **Mapper output.** Roles are explicit `role` or implicit HTML-AAM roles; generic elements with

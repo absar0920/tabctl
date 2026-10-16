@@ -170,7 +170,7 @@ describe('tabctl mcp (MCP stdio server)', () => {
     expect(map.isError).toBeFalsy();
     const outline = textOf(map);
     expect(outline).toMatch(/^# Forms — /);
-    const ref = /\[(e\d+)\] textbox "Full name"/.exec(outline)?.[1];
+    const ref = /\[(e\d+[a-z][a-z0-9]{2})\] textbox "Full name"/.exec(outline)?.[1];
     expect(ref, outline).toBeDefined();
 
     expect((await call('el_fill', { tab: info.id, locator: ref, value: 'Via MCP' })).isError).toBeFalsy();

@@ -36,7 +36,7 @@ describe('page.map', () => {
     expect(lines[0]).toMatch(
       /^# Forms — http:\/\/127\.0\.0\.1:\d+\/forms\.html {2}\(viewport \d+x\d+, scroll 0\/\d+\)$/,
     );
-    const body = lines.slice(1).map((l) => l.replace(/^\[e\d+\] /, ''));
+    const body = lines.slice(1).map((l) => l.replace(/^\[e\d+[a-z][a-z0-9]{2}\] /, ''));
     expect(body).toEqual([
       'heading "Sign up" level=1',
       'textbox "Full name" value="" required',
@@ -62,7 +62,7 @@ describe('page.map', () => {
     const labels = text
       .split('\n')
       .filter((l) => / label "/.test(l))
-      .map((l) => l.replace(/^\[e\d+\] /, ''));
+      .map((l) => l.replace(/^\[e\d+[a-z][a-z0-9]{2}\] /, ''));
     expect(labels).toContain('label "I accept the terms"');
     expect(labels).toContain('label "Small"');
     expect(labels).toContain('label "Password"');
@@ -122,6 +122,21 @@ describe('page.map', () => {
     const error = await cli.fail(['text', ref, '--tab', tab]);
     expect(error).toMatchObject({ code: 'E_REF_NOT_FOUND', exitCode: 6 });
     expect(error.hint).toMatch(/map/);
+  });
+
+  it('a stale ref never acts on the new page, even once that page handed out the same number', async () => {
+    await goto('/forms.html');
+    const before = await map('--format', 'json');
+    const stale = before.elements?.[0]?.ref as string; // e1<tag of forms.html>
+    expect(stale).toMatch(/^e1[a-z][a-z0-9]{2}$/);
+    await goto('/forms.html'); // a new document of the same page: same structure, same numbering
+    // Ref-issuing commands on the new document (find, element actions, map) number from e1 again.
+    const after = await map('--format', 'json');
+    expect(after.elements?.[0]?.ref).toMatch(/^e1[a-z][a-z0-9]{2}$/);
+    expect(after.elements?.[0]?.ref).not.toBe(stale);
+    expect(after.generation).not.toBe(before.generation);
+    const error = await cli.fail(['click', stale, '--tab', tab]);
+    expect(error).toMatchObject({ code: 'E_REF_NOT_FOUND', message: expect.stringMatching(/another page/) });
   });
 });
 
@@ -227,7 +242,7 @@ describe('page reading', () => {
     expect(all.links[0]).toMatchObject({
       text: 'Forms page',
       href: url('/forms.html'),
-      ref: expect.stringMatching(/^e\d+$/),
+      ref: expect.stringMatching(/^e\d+[a-z][a-z0-9]{2}$/),
     });
     const filtered = await cli.ok(['links', 'EXTERNAL', '--tab', tab]);
     expect(filtered).toMatchObject({
@@ -289,7 +304,7 @@ describe('page reading', () => {
       ['Banana 0.25', 'B2'],
       ['Cherry 3.00', 'C3'],
     ]);
-    expect(result.items[0]?.attrs.ref).toMatch(/^e\d+$/);
+    expect(result.items[0]?.attrs.ref).toMatch(/^e\d+[a-z][a-z0-9]{2}$/);
     expect(await cli.ok(['query', 'tr.product', '--limit', '1', '--tab', tab])).toMatchObject({
       count: 3,
       truncated: true,
@@ -321,7 +336,7 @@ describe('page reading', () => {
     expect(loose?.fields[0]).toMatchObject({
       label: 'Controlled',
       value: 'initial',
-      ref: expect.stringMatching(/^e\d+$/),
+      ref: expect.stringMatching(/^e\d+[a-z][a-z0-9]{2}$/),
     });
   });
 

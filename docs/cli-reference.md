@@ -701,7 +701,7 @@ tabctl tab zoom 1.5
 
 ### `tabctl page map`
 
-Map the page: list visible interactive/meaningful elements with refs (e1, e2...) for other commands.
+Map the page: list visible interactive/meaningful elements with refs (e1k3f, e2k3f...) for other commands.
 
 ```
 tabctl page map [flags]
@@ -709,12 +709,12 @@ tabctl page map [flags]
 
 method `page.map` · runs in extension · aliases: `tabctl map` · tab-scoped
 
-The primary way to "see" a page. Walks the DOM (open shadow roots and same-origin iframes included) and prints a compact outline: `[e3] textbox "Email" value="" required`. Pass the refs as locators to click/fill/etc. Refs expire on navigation: re-run map after the page changes. Use --all to include text blocks, --within to map one region, --viewport-only to cut output.
+The primary way to "see" a page. Walks the DOM (open shadow roots and same-origin iframes included) and prints a compact outline: `[e3k3f] textbox "Email" value="" required`. Pass the refs as locators to click/fill/etc. A ref is `e<n>` plus a tag of the page (document) that issued it, so refs expire on navigation (E_REF_NOT_FOUND): re-run map after the page changes. Use --all to include text blocks, --within to map one region, --viewport-only to cut output.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--all` | boolean | `false` | Also include non-interactive text blocks (paragraphs, list items, cells). |
-| `--within` | string |  | Only map inside this element. Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--within` | string |  | Only map inside this element. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--viewport-only` | boolean | `false` | Only elements currently in the viewport. |
 | `--max` | integer | `500` | Maximum number of elements (default 500). |
 | `--format` | `text`, `json` | `"text"` | `text` (compact outline for LLMs) or `json` (role, name, tag, rect, attributes, state). |
@@ -742,7 +742,7 @@ Cheaper than html for reading content. Hidden elements are skipped.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string |  | Element to read (default: whole page). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Element to read (default: whole page). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--max-chars` | integer |  | Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000. |
 | `--offset` | integer | `0` | Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -769,7 +769,7 @@ outer=true (default) includes the element tag itself. Can be large: use a locato
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string |  | Element to serialize (default: document). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Element to serialize (default: document). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--outer` | boolean | `true` | outerHTML (true, default) or innerHTML (false). |
 | `--max-chars` | integer |  | Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000. |
 | `--offset` | integer | `0` | Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk. |
@@ -796,7 +796,7 @@ Readability-lite: picks the main content block, drops nav/ads/scripts, keeps hea
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string |  | Element to convert (default: detected main content). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Element to convert (default: detected main content). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--max-chars` | integer |  | Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000. |
 | `--offset` | integer | `0` | Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -974,7 +974,7 @@ Uses trusted input via the debugger when available, otherwise synthetic events. 
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--button` | `left`, `right`, `middle` | `"left"` | Mouse button (default left). |
 | `--click-count` | integer | `1` | Number of clicks (default 1). |
 | `--modifiers` | string[] |  | Modifier keys held during the click. |
@@ -985,7 +985,7 @@ Uses trusted input via the debugger when available, otherwise synthetic events. 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl click e12
+tabctl click e12k3f
 tabctl click "text=Sign in"
 tabctl click "role=link[name=\"Docs\"]" --modifiers Control
 ```
@@ -1004,14 +1004,14 @@ Same actionability checks as el.click.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl dblclick e7
+tabctl dblclick e7k3f
 ```
 
 ### `tabctl el hover`
@@ -1028,7 +1028,7 @@ Trusted hover requires the debugger; otherwise dispatches mouseover/mouseenter/m
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -1052,7 +1052,7 @@ Appends to the current value and fires real key events, which some apps require.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string |  | Element to focus first (default: the focused element). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Element to focus first (default: the focused element). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--text` | string | **required** | Text to type. |
 | `--delay-ms` | integer | `0` | Delay between keystrokes in ms (default 0). |
 | `--clear` | boolean | `false` | Clear the field before typing. |
@@ -1062,7 +1062,7 @@ Appends to the current value and fires real key events, which some apps require.
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl type e3 "hello world"
+tabctl type e3k3f "hello world"
 tabctl el type --text "search terms" --delay-ms 30
 ```
 
@@ -1080,7 +1080,7 @@ Fast and reliable for forms: replaces the whole value in one step. Works with Re
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--value` | string | **required** | New value. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -1088,7 +1088,7 @@ Fast and reliable for forms: replaces the whole value in one step. Works with Re
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl fill e3 alice@example.com
+tabctl fill e3k3f alice@example.com
 tabctl fill "css=#password" "s3cret"
 ```
 
@@ -1106,14 +1106,14 @@ Fires input and change events.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl el clear e3
+tabctl el clear e3k3f
 ```
 
 ### `tabctl el select`
@@ -1130,7 +1130,7 @@ Each entry matches an option value first, then its label. Multiple values need a
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--values` | string[] | **required** | Option values or labels to select. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -1138,7 +1138,7 @@ Each entry matches an option value first, then its label. Multiple values need a
 **Result:** `{ok: true, selected: string[], driver}`
 
 ```sh
-tabctl select e9 "United States"
+tabctl select e9k3f "United States"
 tabctl select "css=#sizes" S M
 ```
 
@@ -1156,14 +1156,14 @@ Clicks the element (or its label) only when needed, then verifies the state.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl check e14
+tabctl check e14k3f
 ```
 
 ### `tabctl el uncheck`
@@ -1180,14 +1180,14 @@ Clicks only when needed, then verifies the state.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl uncheck e14
+tabctl uncheck e14k3f
 ```
 
 ### `tabctl el focus`
@@ -1204,14 +1204,14 @@ Useful before input.press or el.type without a locator.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl focus e3
+tabctl focus e3k3f
 ```
 
 ### `tabctl el scroll-into-view`
@@ -1228,14 +1228,14 @@ Interactions already scroll automatically; use this for screenshots or lazy-load
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, locator, driver}`
 
 ```sh
-tabctl el scroll-into-view e40
+tabctl el scroll-into-view e40k3f
 ```
 
 ### `tabctl el upload`
@@ -1252,7 +1252,7 @@ Paths must exist on the machine where the browser runs (same machine as the daem
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--files` | string[] | **required** | Absolute file paths readable by the browser. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -1277,15 +1277,15 @@ Uses trusted mouse events via the debugger when available, otherwise synthesizes
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--from` | string | **required** | Element to drag. Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
-| `--to` | string | **required** | Drop target. Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--from` | string | **required** | Element to drag. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--to` | string | **required** | Drop target. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ok: true, driver}`
 
 ```sh
-tabctl drag e5 e9
+tabctl drag e5k3f e9k3f
 ```
 
 ### `tabctl el info`
@@ -1302,13 +1302,13 @@ Does not wait for actionability. Fails with E_ELEMENT_NOT_FOUND when nothing mat
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{ref, tag, role, name, text, value?, rect:{x,y,width,height}, visible, enabled, checked?, attrs, count}`
 
 ```sh
-tabctl el info e12
+tabctl el info e12k3f
 tabctl inspect "css=button.primary"
 ```
 
@@ -1331,7 +1331,7 @@ Keys follow KeyboardEvent.key names; combine modifiers with +. Several keys are 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--keys` | string[] | **required** | Keys to press in order, e.g. ["Control+A", "Backspace"]. |
-| `--locator` | string |  | Focus this element first. Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Focus this element first. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--delay-ms` | integer | `0` | Delay between key presses in ms. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -1340,7 +1340,7 @@ Keys follow KeyboardEvent.key names; combine modifiers with +. Several keys are 
 ```sh
 tabctl press Enter
 tabctl press Control+A Backspace
-tabctl press Tab --locator e3
+tabctl press Tab --locator e3k3f
 ```
 
 ### `tabctl input scroll`
@@ -1360,7 +1360,7 @@ x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or botto
 | `--x` | number | `0` | Horizontal delta in px. |
 | `--y` | number | `0` | Vertical delta in px. |
 | `--to` | `top`, `bottom` |  | Scroll to the top or bottom (overrides x/y). |
-| `--locator` | string |  | Scroll inside this element (default: the page). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Scroll inside this element (default: the page). Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
 **Result:** `{scroll:{x,y}, atBottom}`
@@ -1415,7 +1415,7 @@ Default state is visible. Use after actions that render content asynchronously. 
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--locator` | string | **required** | Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--state` | `attached`, `visible`, `hidden`, `detached` | `"visible"` | State to wait for (default visible). |
 | `--timeout-ms` | integer | `10000` | Max ms to wait before failing with E_TIMEOUT (default 10000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -1424,7 +1424,7 @@ Default state is visible. Use after actions that render content asynchronously. 
 
 ```sh
 tabctl wait selector "css=.results"
-tabctl wait-for e5 --state hidden
+tabctl wait-for e5k3f --state hidden
 ```
 
 ### `tabctl wait text`
@@ -1797,7 +1797,7 @@ The CLI writes the image to a file and prints the path (use --base64 to print da
 | `--format` | `png`, `jpeg`, `webp` | `"png"` | Image format (default png). |
 | `--quality` | integer |  | jpeg/webp quality 0-100. |
 | `--full-page` | boolean | `false` | Capture the whole scrollable page (debugger). |
-| `--locator` | string |  | Capture only this element. Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--locator` | string |  | Capture only this element. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--clip` | object |  | Capture this rectangle (CSS pixels relative to the page). |
 | `--scale` | number |  | Scale factor of the output image. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
@@ -1809,7 +1809,7 @@ The CLI writes the image to a file and prints the path (use --base64 to print da
 ```sh
 tabctl screenshot
 tabctl screenshot page.png --full-page
-tabctl shot --locator e4 --format jpeg
+tabctl shot --locator e4k3f --format jpeg
 ```
 
 ### `tabctl capture pdf`

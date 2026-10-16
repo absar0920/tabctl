@@ -181,8 +181,8 @@ describe.skipIf(!firefox)('Firefox (gecko, scripting driver)', () => {
       await goto('/forms.html');
       const map = await cli.ok<{ text: string; count: number; title: string }>(t('map'));
       expect(map.title).toBe('Forms');
-      expect(map.text).toMatch(/\[e\d+\] heading "Sign up" level=1/);
-      expect(map.text).toMatch(/\[e\d+\] textbox "Email" type=email value="pre@example.com"/);
+      expect(map.text).toMatch(/\[e\d+[a-z][a-z0-9]{2}\] heading "Sign up" level=1/);
+      expect(map.text).toMatch(/\[e\d+[a-z][a-z0-9]{2}\] textbox "Email" type=email value="pre@example.com"/);
       expect(map.text).toContain('textbox "Password" type=password value="••••"');
       expect(map.text).toContain('button "Disabled action" disabled');
       expect(map.count).toBe(13);
@@ -235,7 +235,7 @@ describe.skipIf(!firefox)('Firefox (gecko, scripting driver)', () => {
       expect(await cli.ok(t('click', '#counter'))).toMatchObject({ ok: true, driver: 'scripting' });
       await cli.ok(t('click', 'text=Count 1'));
       const map = await cli.ok<{ text: string }>(t('map'));
-      const ref = /\[(e\d+)\] button "Count 2"/.exec(map.text)?.[1];
+      const ref = /\[(e\d+[a-z][a-z0-9]{2})\] button "Count 2"/.exec(map.text)?.[1];
       expect(ref, map.text).toBeDefined();
       expect(await cli.ok(t('click', ref as string))).toMatchObject({ ok: true, ref });
       expect(await value('window.clicks', '--world', 'main')).toBe(3);

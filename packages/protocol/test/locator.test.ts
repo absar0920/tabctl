@@ -3,9 +3,11 @@ import { ErrorCode, type Locator, locatorToString, parseLocator, TabctlError } f
 
 describe('parseLocator', () => {
   it.each<[string, Locator]>([
+    ['e12k3f', { kind: 'ref', ref: 'e12k3f' }],
+    ['  e1a00  ', { kind: 'ref', ref: 'e1a00' }],
+    ['ref=e7zz9', { kind: 'ref', ref: 'e7zz9' }],
+    // Untagged refs parse as refs (and then fail as not found), never as CSS.
     ['e12', { kind: 'ref', ref: 'e12' }],
-    ['  e1  ', { kind: 'ref', ref: 'e1' }],
-    ['ref=e7', { kind: 'ref', ref: 'e7' }],
     ['css=div > a', { kind: 'css', selector: 'div > a' }],
     ['#login', { kind: 'css', selector: '#login' }],
     ['.btn.primary', { kind: 'css', selector: '.btn.primary' }],
@@ -13,6 +15,8 @@ describe('parseLocator', () => {
     ['input[type=email]', { kind: 'css', selector: 'input[type=email]' }],
     ['button', { kind: 'css', selector: 'button' }],
     ['e12x', { kind: 'css', selector: 'e12x' }],
+    ['e121ab', { kind: 'css', selector: 'e121ab' }], // a tag starts with a letter: not e12 + "1ab"
+    ['e12k3fx', { kind: 'css', selector: 'e12k3fx' }],
     ['text=Sign in', { kind: 'text', text: 'Sign in', exact: false }],
     ['text="Sign in"', { kind: 'text', text: 'Sign in', exact: true }],
     ["text='It\\'s'", { kind: 'text', text: "It's", exact: true }],

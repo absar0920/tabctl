@@ -19,7 +19,7 @@ export const LOCATOR: JsonSchema = {
   type: 'string',
   minLength: 1,
   description:
-    'Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`.',
+    'Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`.',
 };
 
 export const optionalLocator = (what: string): JsonSchema => ({
