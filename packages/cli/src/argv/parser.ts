@@ -8,8 +8,10 @@ import {
   type JsonSchema,
   kebab,
   methodFromToolName,
+  positionalSlots,
   resolveCli,
   TabctlError,
+  usageOf,
 } from '@tabctl/protocol';
 import { closest } from './suggest.js';
 
@@ -325,15 +327,16 @@ function buildWire(command: CommandSpec, parsed: ParsedFlags, globals: GlobalOpt
     else explicit[def.name] = convertValue(def.schema, value[value.length - 1] as string, label);
   }
 
-  const slots = command.cli.positionals;
   const { positionals } = parsed;
+  const given = new Set([...Object.keys(explicit), ...Object.keys(flags)]);
+  const slots = positionalSlots(command, positionals.length, given);
   const last = slots[slots.length - 1];
   const variadic = last !== undefined && typesOf(props[last]).includes('array');
   if (positionals.length > slots.length && !variadic) {
     const extra = positionals[slots.length] as string;
     throw invalid(
       `Unexpected argument "${extra}" for ${where}`,
-      `Usage: tabctl ${where}${slots.map((s) => ` [${kebab(s)}]`).join('')} [flags]. Quote values that contain spaces.`,
+      `Usage: ${usageOf(command)}. Quote values that contain spaces.`,
     );
   }
   positionals.forEach((value, i) => {

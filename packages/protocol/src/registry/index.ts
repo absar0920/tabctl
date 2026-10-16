@@ -92,6 +92,45 @@ export function resolveCli(words: readonly string[]): (CliTarget & { consumed: n
   return found;
 }
 
+/**
+ * The slots that `count` CLI positionals fill, in order (SPEC §8 "Arguments"); the last slot repeats
+ * when it is a variadic array. Slots already given as flags (`filled`) are skipped while the
+ * positionals fit the others (`type --locator e3 hi`; otherwise binding one twice is reported). When
+ * fewer positionals are given than there are open slots, optional slots that come before a required one
+ * are left out first, so `tabctl type hello` binds `text` (usage `[locator] <text>`) while
+ * `tabctl type e3 hello` and `tabctl type e3 --text hi` bind `locator`. A trailing optional slot
+ * (`tab open [url]`) is unaffected.
+ */
+export function positionalSlots(
+  command: CommandSpec,
+  count: number,
+  filled: ReadonlySet<string> = new Set(),
+): string[] {
+  const props = command.params.properties;
+  const isArray = (slot: string): boolean => {
+    const type = props[slot]?.type;
+    return type === 'array' || (Array.isArray(type) && type.includes('array'));
+  };
+  const all = command.cli.positionals;
+  const unfilled = all.filter((slot) => !filled.has(slot) || isArray(slot));
+  const variadic = unfilled.length > 0 && isArray(unfilled[unfilled.length - 1] as string);
+  const open = count <= unfilled.length || variadic ? unfilled : [...all];
+  const required = new Set(command.params.required ?? []);
+  let drop = open.length - count;
+  if (drop <= 0) return open;
+  let lastRequired = -1;
+  open.forEach((slot, i) => {
+    if (required.has(slot)) lastRequired = i;
+  });
+  return open.filter((slot, i) => {
+    if (drop > 0 && i < lastRequired && !required.has(slot)) {
+      drop--;
+      return false;
+    }
+    return true;
+  });
+}
+
 /** Sub-command words available after a prefix (for help and shell completion). */
 export function cliChildren(prefix: readonly string[]): string[] {
   let node: TrieNode | undefined = trie;

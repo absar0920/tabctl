@@ -15,6 +15,7 @@ export {
   cliChildren,
   getCommand,
   namespaceOf,
+  positionalSlots,
   resolveCli,
 } from './registry/index.js';
 export type { CliCommandSpec, CliFlag, CliSpec, CommandSpec, Executor } from './registry/types.js';

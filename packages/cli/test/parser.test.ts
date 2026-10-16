@@ -136,6 +136,28 @@ describe('parseArgv', () => {
     expect(fails(() => parseArgv(['frobnicate'])).code).toBe('E_UNKNOWN_METHOD');
   });
 
+  it('binds a lone positional to the required slot after an optional one (type <text>)', () => {
+    expect(wire(['type', 'hello']).params).toEqual({ text: 'hello' });
+    expect(wire(['type', 'e3', 'hello']).params).toEqual({ locator: 'e3', text: 'hello' });
+    expect(wire(['type', 'e3', '--text', 'hi']).params).toEqual({ locator: 'e3', text: 'hi' });
+    expect(wire(['type', '--locator', 'e3', 'hi']).params).toEqual({ locator: 'e3', text: 'hi' });
+    // A trailing optional slot is unaffected.
+    expect(wire(['open', 'a.com']).params).toEqual({ url: 'a.com' });
+  });
+
+  it('every usage line means what it says: one positional per required slot is enough', () => {
+    for (const command of COMMANDS) {
+      const required = command.cli.positionals.filter((p) => command.params.required?.includes(p));
+      if (required.length === 0) continue;
+      const argv = [...command.cli.path, ...required.map((p) => `v-${p}`)];
+      const inv = wire(argv);
+      for (const slot of required) {
+        const value = inv.params[slot];
+        expect(Array.isArray(value) ? value[0] : value, `${argv.join(' ')} -> ${slot}`).toBe(`v-${slot}`);
+      }
+    }
+  });
+
   it('rejects surplus positionals with a usage hint', () => {
     const e = fails(() => parseArgv(['click', 'e1', 'e2']));
     expect(e.message).toContain('Unexpected argument "e2"');

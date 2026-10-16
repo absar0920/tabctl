@@ -9,6 +9,7 @@ import {
   type JsonSchema,
   kebab,
   namespaceOf,
+  positionalSlots,
   resolveCli,
   toolName,
   validate,
@@ -150,7 +151,11 @@ function parseExample(command: CommandSpec, argv: string[]): ParsedExample {
     }
   }
 
-  const slots = command.cli.positionals;
+  const slots = positionalSlots(
+    command,
+    positionals.length,
+    new Set([...Object.keys(params), ...usedCliFlags]),
+  );
   if (positionals.length > slots.length) {
     const last = slots[slots.length - 1];
     if (!last || props[last]?.type !== 'array') {

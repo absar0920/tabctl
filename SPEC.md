@@ -550,7 +550,10 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   `--flag value`; booleans also as `--no-<flag>`; clustered boolean shorts (`-qv`); `--` ends flags;
   negative numbers are values. Array params repeat (`--keys a --keys b`) or take a JSON array literal;
   object params take JSON; untyped values (script `args`) are parsed as JSON when possible, else strings.
-  `--tab` given before the command words still targets the tab param. `--timeout` takes ms (or `2s`, `1m`),
+  `--tab` given before the command words still targets the tab param. Positionals fill `cli.positionals`
+  in order (`positionalSlots()` in `@tabctl/protocol`, also used by the registry tests): slots given as
+  flags are skipped while the rest fit, and with fewer positionals than open slots an optional slot before
+  a required one is left out, so `tabctl type hello` (usage `[locator] <text>`) binds `text`. `--timeout` takes ms (or `2s`, `1m`),
   at least 1 ms (`E_INVALID_PARAMS` otherwise); larger than `MAX_TIMEOUT_MS` (2³¹−1 ms ≈ 24.8 days, the
   largest timer delay) is clamped to it, here, in the client and in the daemon.
   Unknown commands/flags fail with `E_UNKNOWN_METHOD`/`E_INVALID_PARAMS` and a "did you mean" hint.
