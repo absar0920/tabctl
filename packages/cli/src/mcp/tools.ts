@@ -1,0 +1,109 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { CallOptions, TabctlClient } from '@tabctl/client';
+import { getCommand, methodFromToolName, TabctlError } from '@tabctl/protocol';
+import { hintFor } from '../output/printer.js';
+import { validateParams } from '../wire/params.js';
+
+/** MCP tool-call result content (text and image blocks). */
+export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+
+export interface McpToolResult {
+  [key: string]: unknown;
+  content: McpContent[];
+  isError?: boolean;
+}
+
+export interface ToolExecutorOptions {
+  /** Returns a connected client (reconnecting after daemon restarts). */
+  client: () => Promise<TabctlClient>;
+  /** Browser selector for every call (`tabctl mcp --browser`). */
+  call: CallOptions;
+  /** Where PDFs, MHTML and HAR files are written (they are too big for a tool result). */
+  outputDir: string;
+}
+
+/** Results whose payload is text: returned verbatim (token-efficient) instead of as JSON. */
+const TEXT_FIELD: Record<string, string> = {
+  'page.map': 'text',
+  'page.text': 'text',
+  'page.markdown': 'markdown',
+  'page.html': 'html',
+  'page.accessibility': 'text',
+  'script.get': 'code',
+};
+
+const FILE_OUTPUT: Record<string, { base: string; ext: string; field: 'data' | 'har' }> = {
+  'capture.pdf': { base: 'page', ext: 'pdf', field: 'data' },
+  'capture.snapshot': { base: 'page', ext: 'mhtml', field: 'data' },
+  'network.har': { base: 'network', ext: 'har', field: 'har' },
+};
+
+const MIME: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
+
+const text = (value: string): McpContent => ({ type: 'text', text: value });
+const json = (value: unknown): McpContent => text(JSON.stringify(value));
+
+export function errorResult(error: unknown): McpToolResult {
+  const e = TabctlError.from(error);
+  const hint = hintFor(e);
+  return { isError: true, content: [text(`${e.code}: ${e.message}${hint ? `\nhint: ${hint}` : ''}`)] };
+}
+
+/** Executes MCP tool calls against the daemon and shapes the results for LLMs. */
+export class McpToolExecutor {
+  readonly #options: ToolExecutorOptions;
+
+  constructor(options: ToolExecutorOptions) {
+    this.#options = options;
+  }
+
+  async execute(name: string, args: Record<string, unknown> | undefined): Promise<McpToolResult> {
+    try {
+      const method = getCommand(name) ? name : methodFromToolName(name);
+      const command = method === undefined ? undefined : getCommand(method);
+      if (!command) throw new TabctlError('E_UNKNOWN_METHOD', `Unknown tool "${name}"`);
+      const params = validateParams(command, args ?? {});
+      const result = await this.#call(command.method, params);
+      return await this.#shape(command.method, result);
+    } catch (error) {
+      return errorResult(error);
+    }
+  }
+
+  async #call(method: string, params: Record<string, unknown>): Promise<unknown> {
+    const client = await this.#options.client();
+    return client.call(method, params, this.#options.call);
+  }
+
+  async #shape(method: string, result: unknown): Promise<McpToolResult> {
+    const r = (typeof result === 'object' && result !== null ? result : {}) as Record<string, unknown>;
+    if (method === 'capture.screenshot' && typeof r.data === 'string') {
+      const { data, ...meta } = r;
+      const format = typeof r.format === 'string' ? r.format : 'png';
+      return { content: [{ type: 'image', data, mimeType: MIME[format] ?? 'image/png' }, json(meta)] };
+    }
+    const file = FILE_OUTPUT[method];
+    if (file && r[file.field] !== undefined) {
+      await mkdir(this.#options.outputDir, { recursive: true });
+      const path = join(
+        this.#options.outputDir,
+        `${file.base}-${new Date().toISOString().replace(/[:.]/g, '-')}.${file.ext}`,
+      );
+      const body = file.field === 'har' ? JSON.stringify(r.har) : Buffer.from(String(r.data), 'base64');
+      await writeFile(path, body);
+      const { [file.field]: _omit, ...rest } = r;
+      return {
+        content: [
+          json({ ...rest, path, bytes: typeof body === 'string' ? Buffer.byteLength(body) : body.length }),
+        ],
+      };
+    }
+    const field = TEXT_FIELD[method];
+    if (field !== undefined && typeof r[field] === 'string') {
+      const suffix = r.truncated === true ? '\n[truncated]' : '';
+      return { content: [text(`${r[field] as string}${suffix}`)] };
+    }
+    return { content: [json(result)] };
+  }
+}

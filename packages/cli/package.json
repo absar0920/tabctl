@@ -19,7 +19,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b && node build.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
@@ -29,6 +29,10 @@
     "@tabctl/protocol": "workspace:*"
   },
   "bin": {
-    "tabctl": "./dist/tabctl.js"
+    "tabctl": "./dist/tabctl.mjs"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "ws": "^8.22.0"
   }
 }

@@ -1,0 +1,318 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Container } from '@tabctl/di';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { BrowserBinary, BrowserFinder, BrowserKind } from '../src/browsers/finder.js';
+import { chromiumArgs, webExtArgs } from '../src/commands/launch.js';
+import { FileLocations } from '../src/locations.js';
+import type { ChildHandle, ProcessRunner, SpawnOptions } from '../src/process.js';
+import { BROWSER_FINDER, LOCATIONS, PROCESSES } from '../src/tokens.js';
+import { FakeExtension, instanceInfo, type MemoryIo, startEnv, type TestEnv } from './helpers.js';
+
+class FakeFinder implements BrowserFinder {
+  sandbox = true;
+  constructor(readonly binaries: BrowserBinary[]) {}
+  findAll(): BrowserBinary[] {
+    return this.binaries;
+  }
+  find(kind: BrowserKind): BrowserBinary | undefined {
+    return this.binaries.find((b) => b.kind === kind);
+  }
+  chromiumSandbox(): boolean {
+    return this.sandbox;
+  }
+}
+
+interface Spawned {
+  command: string;
+  args: readonly string[];
+  options: SpawnOptions;
+}
+
+/** Simulates browsers: each spawn runs `behaviour`, which may connect a fake extension or exit. */
+class FakeRunner implements ProcessRunner {
+  readonly spawned: Spawned[] = [];
+  readonly extensions: FakeExtension[] = [];
+  behaviour: (spawned: Spawned, child: FakeChild) => Promise<void> = async () => {};
+
+  spawn(command: string, args: readonly string[], options: SpawnOptions): ChildHandle {
+    const spawned = { command, args, options };
+    this.spawned.push(spawned);
+    const child = new FakeChild(4242 + this.spawned.length);
+    void this.behaviour(spawned, child);
+    return child;
+  }
+}
+
+class FakeChild implements ChildHandle {
+  hasExited = false;
+  killed: string[] = [];
+  unrefed = false;
+  #resolve: (code: number | null) => void = () => {};
+  readonly exited = new Promise<number | null>((resolve) => {
+    this.#resolve = resolve;
+  });
+  constructor(readonly pid: number) {}
+  exit(code: number): void {
+    this.hasExited = true;
+    this.#resolve(code);
+  }
+  kill(signal?: NodeJS.Signals): void {
+    this.killed.push(signal ?? 'SIGTERM');
+    this.exit(0);
+  }
+  unref(): void {
+    this.unrefed = true;
+  }
+}
+
+const chrome: BrowserBinary = {
+  kind: 'chrome',
+  name: 'Chrome for Testing',
+  path: '/opt/cft/chrome',
+  engine: 'chromium',
+  loadsUnpacked: true,
+};
+
+describe('tabctl launch', () => {
+  let env: TestEnv;
+  let extRoot: string;
+  let runner: FakeRunner;
+  let finder: FakeFinder;
+
+  const configure = (c: Container) => {
+    c.override(PROCESSES, { useValue: runner });
+    c.override(BROWSER_FINDER, { useValue: finder });
+    c.override(LOCATIONS, { useValue: new FileLocations({ TABCTL_EXTENSION_DIR: extRoot }) });
+  };
+
+  beforeAll(async () => {
+    env = await startEnv();
+    extRoot = await mkdtemp(join(tmpdir(), 'tabctl-ext-'));
+    for (const target of ['chrome', 'firefox']) {
+      await mkdir(join(extRoot, target), { recursive: true });
+      await writeFile(join(extRoot, target, 'manifest.json'), '{"version":"0.1.0"}');
+      await writeFile(join(extRoot, target, 'background.js'), '');
+    }
+  });
+
+  afterEach(async () => {
+    await Promise.all(runner.extensions.map((e) => e.close()));
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  const connectOnSpawn = (id: string) => async () => {
+    runner.extensions.push(
+      await FakeExtension.connect(env.daemon.url, instanceInfo({ instanceId: id, label: id })),
+    );
+  };
+
+  it('starts Chromium with the extension and a persistent profile, then waits for the instance', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    runner.behaviour = connectOnSpawn('launched-1');
+    const { code, io } = await env.run(['launch', '--headless', '--label', 'agent', '--arg=--lang=en'], {
+      configure,
+    });
+    expect(code).toBe(0);
+    const result = io.json().result as Record<string, unknown>;
+    const profile = join(env.dir, 'profiles', 'chrome');
+    expect(result).toMatchObject({
+      pid: 4243,
+      browser: 'Chrome for Testing',
+      profile,
+      headless: true,
+      sandbox: true,
+      detached: true,
+      instance: { instanceId: 'launched-1' },
+    });
+    expect(existsSync(profile)).toBe(true);
+    const [spawned] = runner.spawned;
+    expect(spawned?.command).toBe('/opt/cft/chrome');
+    expect(spawned?.options).toMatchObject({
+      detached: true,
+      stdio: { logFile: join(env.dir, 'logs', 'browser-chrome.log') },
+    });
+    // The test daemon runs on a random port, so the extension gets a bootstrap copy with its URL.
+    const extension = join(profile, 'tabctl-extension-chrome');
+    expect(result.extension).toBe(extension);
+    expect(JSON.parse(readFileSync(join(extension, 'bootstrap.json'), 'utf8'))).toEqual({
+      daemonUrl: `${env.daemon.url}/ext`,
+      label: 'agent',
+    });
+    expect(spawned?.args).toEqual(
+      expect.arrayContaining([
+        `--user-data-dir=${profile}`,
+        `--load-extension=${extension}`,
+        `--disable-extensions-except=${extension}`,
+        '--headless=new',
+        '--lang=en',
+      ]),
+    );
+    expect(spawned?.args).not.toContain('--no-sandbox');
+  });
+
+  it('opens a URL in the new instance with --open', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    runner.behaviour = async () => {
+      const ext = await FakeExtension.connect(env.daemon.url, instanceInfo({ instanceId: 'launched-2' }));
+      ext.handler = (req) => ({ id: 5, url: (req.params as { url: string }).url, method: req.method });
+      runner.extensions.push(ext);
+    };
+    const { code, io } = await env.run(
+      ['launch', '--open', 'example.com', '--profile', join(env.dir, 'p2')],
+      { configure },
+    );
+    expect(code).toBe(0);
+    expect((io.json().result as { opened: unknown }).opened).toEqual({
+      id: 5,
+      url: 'example.com',
+      method: 'tab.open',
+    });
+  });
+
+  it('retries with --no-sandbox when Chromium reports no usable sandbox', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    runner.behaviour = async (spawned, child) => {
+      if (!spawned.args.includes('--no-sandbox')) {
+        await writeFile(
+          (spawned.options.stdio as { logFile: string }).logFile,
+          'FATAL: No usable sandbox!\n',
+        );
+        child.exit(133);
+        return;
+      }
+      await connectOnSpawn('launched-3')();
+    };
+    const { code, io } = await env.run(['launch', '--headless', '--profile', join(env.dir, 'p3')], {
+      configure,
+      tty: true,
+    });
+    expect(code).toBe(0);
+    expect(io.stderr).toContain('retrying with --no-sandbox');
+    expect(runner.spawned).toHaveLength(2);
+    expect(io.stdout).toContain('instance launched-3');
+  }, 15_000);
+
+  it('passes --no-sandbox up front when the sandbox is known to be unavailable', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    finder.sandbox = false;
+    runner.behaviour = connectOnSpawn('launched-4');
+    const { code, io } = await env.run(['launch', '--profile', join(env.dir, 'p4')], { configure });
+    expect(code).toBe(0);
+    expect(runner.spawned[0]?.args).toContain('--no-sandbox');
+    expect(io.json().result).toMatchObject({ sandbox: false });
+  });
+
+  it('fails with the log tail when the browser exits without connecting', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    runner.behaviour = async (spawned, child) => {
+      await writeFile((spawned.options.stdio as { logFile: string }).logFile, 'profile in use\n');
+      child.exit(21);
+    };
+    const { code, io } = await env.run(['launch', '--profile', join(env.dir, 'p5')], { configure });
+    expect(code).toBe(4);
+    const error = io.json().error as { code: string; message: string; data: { tail: string[] } };
+    expect(error.code).toBe('E_NO_BROWSER');
+    expect(error.data.tail).toEqual(['profile in use']);
+  }, 15_000);
+
+  it('times out (and kills the browser) when the extension never connects', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    let child: FakeChild | undefined;
+    runner.behaviour = async (_spawned, c) => {
+      child = c;
+    };
+    const { code } = await env.run(['launch', '--profile', join(env.dir, 'p6'), '--timeout', '300'], {
+      configure,
+    });
+    expect(code).toBe(7);
+    expect(child?.killed).toEqual(['SIGTERM']);
+  });
+
+  it('reports missing browsers with what was found', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    const { code, io } = await env.run(['launch', '--browser', 'vivaldi'], { configure });
+    expect(code).toBe(10);
+    expect(io.json().error?.hint).toContain('chrome (/opt/cft/chrome)');
+    expect((await env.run(['launch', '--browser', 'netscape'], { configure })).code).toBe(2);
+  });
+
+  it('stays attached with --detach false until interrupted, then closes the browser', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    let child: FakeChild | undefined;
+    runner.behaviour = async (_spawned, c) => {
+      child = c;
+      await connectOnSpawn('launched-7')();
+    };
+    let io: MemoryIo | undefined;
+    const pending = env.run(['launch', '--detach', 'false', '--profile', join(env.dir, 'p7')], {
+      configure,
+      onIo: (i) => (io = i),
+    });
+    while (!io?.stdout) await new Promise((r) => setTimeout(r, 20));
+    expect(JSON.parse(io.stdout).result).toMatchObject({ detached: false });
+    io.interrupt();
+    expect((await pending).code).toBe(0);
+    expect(child?.killed).toContain('SIGTERM');
+    expect(child?.unrefed).toBe(false);
+  });
+});
+
+describe('browser command lines', () => {
+  it('builds Chromium args', () => {
+    expect(
+      chromiumArgs({ profile: '/p', extension: '/e', headless: false, noSandbox: true, extra: [] }),
+    ).toEqual([
+      '--user-data-dir=/p',
+      '--load-extension=/e',
+      '--disable-extensions-except=/e',
+      '--disable-features=DisableLoadExtensionCommandLineSwitch',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-search-engine-choice-screen',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--no-sandbox',
+    ]);
+    const headless = chromiumArgs({
+      profile: '/p',
+      extension: '/e',
+      headless: true,
+      noSandbox: false,
+      extra: ['--window-size=800,600'],
+    });
+    expect(headless).toContain('--headless=new');
+    expect(headless.filter((a) => a.startsWith('--window-size'))).toEqual(['--window-size=800,600']);
+  });
+
+  it('builds web-ext args for Firefox', () => {
+    expect(
+      webExtArgs({ extension: '/e', firefox: '/ff', profile: '/p', headless: true, extra: ['-devtools'] }),
+    ).toEqual([
+      'run',
+      '--source-dir=/e',
+      '--firefox=/ff',
+      '--firefox-profile=/p',
+      '--profile-create-if-missing',
+      '--keep-profile-changes',
+      '--no-reload',
+      '--no-input',
+      '--arg=--headless',
+      '--arg=-devtools',
+    ]);
+  });
+});

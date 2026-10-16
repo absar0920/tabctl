@@ -48,6 +48,7 @@ update this file in the same commit.
 Workspace packages export their TypeScript sources under the custom export condition
 `@tabctl/source` (used by vitest and esbuild: `conditions: ['@tabctl/source']`), and `dist/` for Node.
 `tsc -b` at the root typechecks every package and its `test/` project (TypeScript 7).
+`@tabctl/protocol/version` exports only `TABCTL_VERSION` (the CLI's `--version` fast path).
 
 Tooling: pnpm workspaces, TypeScript project references (`tsc -b`), esbuild for bundling (CLI, daemon,
 extension), vitest for tests, biome for lint+format. No decorators / reflect-metadata.
@@ -190,6 +191,12 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   tab and none exists (default **on**).
 * "Current tab": each controlled group tracks the last tab the agent acted on (or the active tab of
   that group). Commands without `--tab` use it. `tab.select` changes it explicitly.
+* **Bootstrap file.** If the extension package contains `bootstrap.json` (`{daemonUrl?, token?, label?}`,
+  all strings), the background reads it at startup (`fetch(runtime.getURL('bootstrap.json'))`, missing file =
+  no-op) and applies the present keys over the stored settings (persisting them). `tabctl launch` writes it
+  into a per-profile copy of the extension (`<profile>/tabctl-extension-<target>/`) when the daemon is not
+  at `ws://127.0.0.1:47321`, when `--label` is given, or when the daemon requires the pairing token; the
+  build in `packages/extension/dist` is never modified.
 
 ## 5. Execution drivers (inside the extension)
 
@@ -322,11 +329,23 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 - `schema {method?}` (`tabctl schema`) — JSON-schema registry for agents.
 - `tools {format: 'openai'|'anthropic'|'gemini'|'mcp'|'json-schema'}` (`tabctl tools --format openai`) — export tool definitions so any LLM framework can call tabctl.
 
-CLI-only: `tabctl doctor` (diagnose daemon/extension/browser setup), `tabctl config get/set`,
-`tabctl completion bash|zsh|fish`, `tabctl mcp` (MCP stdio server exposing the registry as MCP tools),
-`tabctl launch [--browser chrome|chromium|firefox] [--headless] [--profile dir]` (start a browser with
-the extension loaded — essential for headless servers/VPS), `tabctl extension path` (print built
-extension dir for "Load unpacked").
+CLI-only (`CLI_COMMANDS`): `tabctl help [command…]`, `tabctl doctor` (diagnose daemon/extension/browser
+setup; exit 1 when a check fails), `tabctl config get [key]` / `set <key> <value>` / `unset <key>` (keys of
+`config.json`, validated), `tabctl completion bash|zsh|fish`, `tabctl mcp` (MCP stdio server exposing the
+registry as MCP tools), `tabctl daemon start [--foreground] [--host] [--port] [--log-level]`,
+`tabctl daemon logs [-f] [-n]`, `tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox]
+[--headless] [--profile dir] [--executable path] [--open url] [--label name] [--arg <browser-arg>]…
+[--detach false]` (start a browser with the extension loaded — essential for headless servers/VPS),
+`tabctl extension path [--target chrome|firefox]` (print built extension dir for "Load unpacked").
+
+`tabctl launch` details: `chrome` means Chrome for Testing (Playwright/Puppeteer caches, `TABCTL_CHROME`),
+else Chromium, else Google Chrome (warned: branded Chrome 137+ ignores `--load-extension`). Profile default
+`<config>/profiles/<kind>`; browser output goes to `<config>/logs/browser-<profile>.log`. Chromium gets
+`--load-extension`/`--disable-extensions-except`, `--headless=new` when headless, and `--no-sandbox` when
+the sandbox cannot work (root, or unprivileged user namespaces disabled) or after a "No usable sandbox"
+crash (one automatic retry). Firefox runs through `web-ext run` (`MOZ_HEADLESS=1` when headless). The
+command waits (default 30 s, `--timeout`) until a *new* instance connects, prints `{pid, instance, …}`,
+and by default leaves the browser running (`--detach false` stays attached; Ctrl-C closes it).
 
 ## 8. CLI behaviour
 
@@ -348,6 +367,45 @@ extension dir for "Load unpacked").
   (`--pinned false`).
 * Cold start budget: `tabctl --version` < 80 ms; `tabctl tab list` round-trip with warm daemon < 150 ms
   wall clock. Bundle with esbuild; lazy-import heavy modules (MCP server).
+
+Implementation notes (`packages/cli`, the contract for scripts and agents):
+
+* **Binary.** `packages/cli/dist/tabctl.mjs` (package bin) + content-hashed chunks loaded on demand
+  (the MCP SDK chunk only for `tabctl mcp`), plus `dist/tabctld.mjs`, the bundled daemon that the CLI
+  spawns for autostart and `daemon start`. `tabctl --version [--json]` never loads the registry. The CLI
+  talks to `ws://` daemons through its own minimal RFC 6455 channel over `node:net` (the `ws` package,
+  ~25 ms to load, is only used for `wss://`). Env `TABCTL_EXTENSION_DIR` overrides where the extension
+  build (`<dir>/chrome`, `<dir>/firefox`) is looked up.
+* **Arguments.** `[global flags] <command words> [positionals and flags in any order]`. Command words may
+  also be a wire method or tool name (`tabctl tab.open x`, `tabctl tab_open x`). `--flag=value` and
+  `--flag value`; booleans also as `--no-<flag>`; clustered boolean shorts (`-qv`); `--` ends flags;
+  negative numbers are values. Array params repeat (`--keys a --keys b`) or take a JSON array literal;
+  object params take JSON; untyped values (script `args`) are parsed as JSON when possible, else strings.
+  `--tab` given before the command words still targets the tab param. `--timeout` takes ms (or `2s`, `1m`).
+  Unknown commands/flags fail with `E_UNKNOWN_METHOD`/`E_INVALID_PARAMS` and a "did you mean" hint.
+  `tabctl <namespace>` (e.g. `tabctl tab`) prints that namespace's help.
+* **Output.** `--raw` > `--json` > JSON when stdout is not a TTY > human. Errors: JSON on stdout in JSON
+  mode, otherwise `error: <message> [<code>]` + `hint:` on stderr. Documents (help, completion scripts,
+  `extension path`) print as plain text unless `--json` is explicit, so `$(tabctl extension path)` works.
+  `--raw` prints the bare value: `text`/`markdown`/`html`/`code`/`value`/`path`/`data` field, or the only
+  array of a list result, strings unquoted. `--quiet` prints nothing on success.
+* **Exit codes.** From the error code (§2). `batch` prints its result and exits with the code of the first
+  failed step; `doctor` exits 1 when a check fails.
+* **Files.** `screenshot`/`pdf`/`mhtml`/`network har` write `./<base>-<ISO timestamp>.<ext>` (or the given
+  path; a directory gets the default name) and print `{path, bytes, …}`; `--base64` keeps the data.
+  `js run`/`js inject`/`script save --file <path|->` read code from a file or stdin.
+* **Batch.** Steps from repeated `-e "<command line>"` (per-step CLI flags such as a screenshot path are
+  honoured), `--params '{"steps":…}'`, or stdin: a JSON array, `{steps, stopOnError?}`, or one step per line
+  (NDJSON `{method, params}` or a command line; blank lines and `#` comments skipped). Steps may use tool
+  names. `--browser`/`--daemon-url`/`--token` inside a step are rejected.
+* **Events.** `tabctl events [names…]` prints NDJSON `{event, instanceId?, data}`; without `-f` it exits
+  after the first match (`--timeout` bounds the wait, `E_TIMEOUT`), with `-f` it streams until Ctrl-C.
+* **Local commands.** `schema` and `tools` are answered by the CLI from its own registry (no daemon).
+  `daemon stop` never auto-starts a daemon and waits until the process is gone.
+* **MCP.** `tabctl mcp` lists every `tool: true` registry command (`toToolDefinitions('mcp')`), validates
+  arguments with coercion, returns page text/markdown/html/map/a11y text verbatim, screenshots as image
+  content (+ JSON metadata), writes PDF/MHTML/HAR to `$TMPDIR/tabctl-mcp/` and returns their paths, and
+  reports failures as `isError` results `CODE: message\nhint: …`. It reconnects after daemon restarts.
 
 ## 9. Performance requirements
 
