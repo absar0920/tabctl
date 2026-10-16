@@ -236,7 +236,16 @@ export function contentText(el: Element, budget = 2000): string {
 }
 
 /** Input types whose value is not text a user reads (or must never be exposed, like passwords). */
-const VALUELESS_INPUTS = new Set(['checkbox', 'radio', 'file', 'hidden', 'password', 'range', 'color', 'image']);
+const VALUELESS_INPUTS = new Set([
+  'checkbox',
+  'radio',
+  'file',
+  'hidden',
+  'password',
+  'range',
+  'color',
+  'image',
+]);
 
 /**
  * What an `<input>` nested in a name source contributes (accname "embedded control"): the visible
