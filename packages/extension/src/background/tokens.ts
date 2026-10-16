@@ -1,6 +1,7 @@
 import { token } from '@tabctl/di';
 import type { Logger } from '../shared/logger.js';
 import type { SettingsStore } from '../shared/settings-store.js';
+import type { BootstrapSource } from './bootstrap.js';
 import type { BrowserApi } from './browser/api.js';
 import type { Connection, EventSink, SocketFactory } from './connection/connection.js';
 import type { ConnectionWatchdog } from './connection/watchdog.js';
@@ -36,6 +37,7 @@ export const TOKENS = {
   environment: token<Environment>('Environment'),
   logger: token<Logger>('Logger'),
   settings: token<SettingsStore>('SettingsStore'),
+  bootstrap: token<BootstrapSource>('BootstrapSource'),
   instanceInfo: token<InstanceInfoProvider>('InstanceInfoProvider'),
   control: token<ControlState>('ControlState'),
   groups: token<GroupProvider>('GroupProvider'),

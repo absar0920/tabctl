@@ -1,6 +1,7 @@
 import { Container, type Token } from '@tabctl/di';
 import { ConsoleLogger, type Logger } from '../shared/logger.js';
 import { StorageSettingsStore } from '../shared/settings-store.js';
+import { applyBootstrap, type Fetcher, PackagedBootstrap } from './bootstrap.js';
 import type { BrowserApi } from './browser/api.js';
 import { Backoff } from './connection/backoff.js';
 import { DaemonConnection, type SocketFactory } from './connection/connection.js';
@@ -74,6 +75,8 @@ export interface BackgroundOptions {
   logger?: Logger;
   /** Defaults to the global WebSocket. */
   socketFactory?: SocketFactory;
+  /** Reads the packaged `bootstrap.json`; defaults to the global `fetch`. */
+  fetcher?: Fetcher;
 }
 
 /** The composition root of the background service worker: every service is wired here and only here. */
@@ -90,6 +93,14 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   });
 
   c.register(T.settings, { useFactory: (r) => new StorageSettingsStore(r.resolve(T.browser).storage) });
+  c.register(T.bootstrap, {
+    useFactory: (r) =>
+      new PackagedBootstrap(
+        r.resolve(T.browser).runtime,
+        options.fetcher ?? ((url) => fetch(url)),
+        r.resolve(T.logger),
+      ),
+  });
   c.register(T.instanceInfo, {
     useClass: StoredInstanceInfo,
     deps: [T.browser, T.environment, T.settings],
@@ -244,6 +255,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
 /** Loads persisted state and starts every long-lived service. Resolves once commands can be served. */
 export async function startBackground(c: Container): Promise<void> {
   await Promise.all([c.resolve(TOKENS.settings).load(), c.resolve(TOKENS.control).load()]);
+  await applyBootstrap(c.resolve(TOKENS.bootstrap), c.resolve(TOKENS.settings));
   await c.resolve(TOKENS.groups).init();
   c.resolve(TOKENS.events).start();
   await c.resolve(TOKENS.watchdog).start();
