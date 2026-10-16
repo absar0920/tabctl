@@ -63,6 +63,8 @@ interface TabConsole {
   driver: DriverKind;
   buffer: RingBuffer<ConsoleMessage>;
   stop(): Promise<void>;
+  /** CDP: drops the event subscriptions (they outlive a detach otherwise; see {@link CdpSessions.on}). */
+  unsubscribe?: () => void;
 }
 
 export interface ConsoleReadOptions {
@@ -93,7 +95,12 @@ export class ConsoleService {
       if (event.type === 'tab.removed') void this.stop(event.tabId);
     });
     sessions?.onDetach(({ tabId }) => {
-      if (this.#tabs.get(tabId)?.driver === 'cdp') this.#tabs.delete(tabId);
+      const state = this.#tabs.get(tabId);
+      if (state?.driver !== 'cdp') return;
+      // The capture ends with the session (domain leases die with it). Its listeners must go too, or a
+      // later capture would see every message twice (once through this orphaned state).
+      this.#tabs.delete(tabId);
+      state.unsubscribe?.();
     });
     api.webNavigation?.onBeforeNavigate.addListener(this.#onBeforeNavigate);
   }
@@ -106,7 +113,11 @@ export class ConsoleService {
     const state: TabConsole = { driver, buffer, stop: async () => undefined };
     this.#tabs.set(tabId, state);
     try {
-      state.stop = driver === 'cdp' ? await this.#startCdp(tabId, buffer) : await this.#startHook(tabId);
+      if (driver === 'cdp') {
+        const cdp = await this.#startCdp(tabId, buffer);
+        state.stop = cdp.stop;
+        state.unsubscribe = cdp.unsubscribe;
+      } else state.stop = await this.#startHook(tabId);
     } catch (error) {
       this.#tabs.delete(tabId);
       throw error;
@@ -142,7 +153,10 @@ export class ConsoleService {
     this.sink.emit('console.message', { tabId, ...message });
   }
 
-  async #startCdp(tabId: number, buffer: RingBuffer<ConsoleMessage>): Promise<() => Promise<void>> {
+  async #startCdp(
+    tabId: number,
+    buffer: RingBuffer<ConsoleMessage>,
+  ): Promise<{ stop: () => Promise<void>; unsubscribe: () => void }> {
     const sessions = this.sessions;
     const domains = this.domains;
     if (!sessions || !domains) throw new Error('CDP console capture without a debugger.');
@@ -163,18 +177,24 @@ export class ConsoleService {
         live(fromLogEntry(p as Parameters<typeof fromLogEntry>[0])),
       ),
     ];
+    const unsubscribe = () => {
+      for (const off of offs.splice(0)) off();
+    };
     const releases: (() => Promise<void>)[] = [];
     try {
       releases.push(await domains.enable(tabId, 'Runtime'));
       releases.push(await domains.enable(tabId, 'Log'));
     } catch (error) {
-      for (const off of offs) off();
+      unsubscribe();
       await Promise.all(releases.map((r) => r()));
       throw error;
     }
-    return async () => {
-      for (const off of offs) off();
-      await Promise.all(releases.map((r) => r()));
+    return {
+      unsubscribe,
+      stop: async () => {
+        unsubscribe();
+        await Promise.all(releases.map((r) => r()));
+      },
     };
   }
 

@@ -20,6 +20,8 @@ interface TabNetwork {
   captureBodies: boolean;
   bodyBytes: number;
   stop(): Promise<void>;
+  /** CDP: drops the event subscriptions (they outlive a detach otherwise; see {@link CdpSessions.on}). */
+  unsubscribe?: () => void;
 }
 
 /**
@@ -42,7 +44,12 @@ export class NetworkService {
       if (event.type === 'tab.removed') void this.stop(event.tabId);
     });
     sessions?.onDetach(({ tabId }) => {
-      if (this.#tabs.get(tabId)?.driver === 'cdp') this.#tabs.delete(tabId);
+      const state = this.#tabs.get(tabId);
+      if (state?.driver !== 'cdp') return;
+      // The recording ends with the session; an orphaned log still subscribed would emit every request
+      // twice and fetch bodies against the next recording's budget.
+      this.#tabs.delete(tabId);
+      state.unsubscribe?.();
     });
   }
 
@@ -65,7 +72,11 @@ export class NetworkService {
     };
     this.#tabs.set(tabId, state);
     try {
-      state.stop = cdp ? await this.#startCdp(tabId, state) : this.#startWebRequest(tabId, state);
+      if (cdp) {
+        const started = await this.#startCdp(tabId, state);
+        state.stop = started.stop;
+        state.unsubscribe = started.unsubscribe;
+      } else state.stop = this.#startWebRequest(tabId, state);
     } catch (error) {
       this.#tabs.delete(tabId);
       throw error;
@@ -167,7 +178,10 @@ export class NetworkService {
     }
   }
 
-  async #startCdp(tabId: number, state: TabNetwork): Promise<() => Promise<void>> {
+  async #startCdp(
+    tabId: number,
+    state: TabNetwork,
+  ): Promise<{ stop: () => Promise<void>; unsubscribe: () => void }> {
     const sessions = this.sessions;
     const domains = this.domains;
     if (!sessions || !domains) throw new Error('CDP network recording without a debugger.');
@@ -186,16 +200,22 @@ export class NetworkService {
         log.loadingFailed(p as Parameters<NetworkLog['loadingFailed']>[0]),
       ),
     ];
+    const unsubscribe = () => {
+      for (const off of offs.splice(0)) off();
+    };
     let release: () => Promise<void>;
     try {
       release = await domains.enable(tabId, 'Network', { maxPostDataSize: 65536 });
     } catch (error) {
-      for (const off of offs) off();
+      unsubscribe();
       throw error;
     }
-    return async () => {
-      for (const off of offs) off();
-      await release();
+    return {
+      unsubscribe,
+      stop: async () => {
+        unsubscribe();
+        await release();
+      },
     };
   }
 

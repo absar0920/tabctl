@@ -1,6 +1,6 @@
 import type { Container } from '@tabctl/di';
 import type { RequestFrame, ResponseFrame } from '@tabctl/protocol';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cookie, DnrRule, DownloadItem } from '../src/background/browser/api.js';
 import type { SocketLike } from '../src/background/connection/connection.js';
 import { createBackgroundContainer, startBackground } from '../src/background/container.js';
@@ -407,6 +407,41 @@ describe('page, wait, js, capture and devtools handlers', () => {
     expect(sent(h.browser, 'Runtime.disable')).toHaveLength(1);
   });
 
+  it('console and network capture restarted after a debugger detach report each event once', async () => {
+    const emitted = vi.spyOn(h.container.resolve(TOKENS.connection), 'emit');
+    await h.ok('console.start');
+    await h.ok('network.start');
+    // The user cancels the debugging infobar: the session (and both captures) end.
+    h.browser.attached.delete(h.tabId);
+    h.browser.events.cdpDetach.emit({ tabId: h.tabId }, 'canceled_by_user');
+    expect(await h.ok('console.read')).toMatchObject({ messages: [], driver: 'cdp' }); // restarts capture
+    await h.ok('network.start');
+    expect(sent(h.browser, 'Runtime.enable')).toHaveLength(2); // re-enabled on the new session
+    emitted.mockClear();
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Runtime.consoleAPICalled', {
+      type: 'log',
+      args: [{ type: 'string', value: 'once' }],
+      timestamp: Date.now() + 1,
+    });
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Network.requestWillBeSent', {
+      requestId: '7',
+      request: { url: 'https://a.test/x', method: 'GET' },
+      timestamp: 1,
+      wallTime: 1000,
+      type: 'Fetch',
+    });
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Network.loadingFinished', {
+      requestId: '7',
+      timestamp: 1.1,
+      encodedDataLength: 1,
+    });
+    const events = emitted.mock.calls.map(([event]) => event);
+    expect(events.filter((e) => e === 'console.message')).toHaveLength(1);
+    expect(events.filter((e) => e === 'network.request')).toHaveLength(1);
+    const read = await h.ok<{ messages: { text: string }[] }>('console.read');
+    expect(read.messages.map((m) => m.text)).toEqual(['once']);
+  });
+
   it('network recording and HAR export use the CDP Network domain', async () => {
     await h.ok('network.start');
     h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Network.requestWillBeSent', {
@@ -505,6 +540,22 @@ describe('page, wait, js, capture and devtools handlers', () => {
     });
     await h.ok('dialog.policy', { action: 'none' });
     expect(await h.ok('dialog.list')).toEqual({ dialogs: [], pending: null });
+  });
+
+  it('a dialog policy set again after a debugger detach answers each dialog once', async () => {
+    const emitted = vi.spyOn(h.container.resolve(TOKENS.connection), 'emit');
+    await h.ok('dialog.policy', { action: 'accept' });
+    h.browser.attached.delete(h.tabId);
+    h.browser.events.cdpDetach.emit({ tabId: h.tabId }, 'canceled_by_user');
+    await h.ok('dialog.policy', { action: 'dismiss' });
+    emitted.mockClear();
+    h.browser.events.cdpEvent.emit({ tabId: h.tabId }, 'Page.javascriptDialogOpening', {
+      type: 'confirm',
+      message: 'Sure?',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent(h.browser, 'Page.handleJavaScriptDialog')).toEqual([{ accept: false }]);
+    expect(emitted.mock.calls.filter(([event]) => event === 'dialog.opened')).toHaveLength(1);
   });
 
   it('emulation holds the debugger and validates input', async () => {
