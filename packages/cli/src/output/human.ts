@@ -298,6 +298,10 @@ const FORMATTERS: Record<string, Formatter> = {
           ],
           width,
         ),
+  'network.body': (r) =>
+    r.base64 === true
+      ? `${str(r.mimeType)} body: ${str(r.length)} characters of base64 (print it with --raw)`
+      : withTruncation(str(r.text), r),
   'download.wait': (r) =>
     [
       `download ${str(r.id)}  ${str(r.state)}  ${bytes(r.bytesReceived)}`.trimEnd(),

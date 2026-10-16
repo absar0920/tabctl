@@ -59,6 +59,9 @@ export class NetworkHandlers implements HandlerModule {
       return { har, entries: entries.length };
     },
 
+    'network.body': (p: { id: string; maxChars: number; offset: number }, ctx: HandlerContext) =>
+      this.network.body(ctx.tabId, p.id, p.maxChars, p.offset),
+
     'network.stop': (_p: unknown, ctx: HandlerContext) => this.network.stop(ctx.tabId),
 
     'network.block': (p: { patterns: string[] }, ctx: HandlerContext) =>

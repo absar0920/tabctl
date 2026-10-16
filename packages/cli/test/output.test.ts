@@ -113,6 +113,15 @@ describe('human formatting', () => {
     expect(links).not.toMatch(/showing/);
   });
 
+  it('prints a response body as text, binary ones as a note', () => {
+    expect(
+      formatHuman('network.body', { text: '{"a":1}', base64: false, length: 7, offset: 0, truncated: false }),
+    ).toBe('{"a":1}');
+    expect(
+      formatHuman('network.body', { text: 'iVBO', base64: true, mimeType: 'image/png', length: 4 }),
+    ).toBe('image/png body: 4 characters of base64 (print it with --raw)');
+  });
+
   it('shows the file a download.wait returned', () => {
     expect(
       formatHuman('download.wait', {

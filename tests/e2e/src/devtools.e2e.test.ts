@@ -15,13 +15,14 @@ interface ConsoleMessage {
   ts: number;
 }
 interface RequestEntry {
+  id: string;
   url: string;
   method: string;
   status: number;
   type: string;
   mimeType?: string;
   failed: boolean;
-  durationMs?: number;
+  durationMs?: number | null;
 }
 
 let group: CreatedGroup;
@@ -138,6 +139,21 @@ describe('network capture', () => {
     expect(entry?.response.content.text).toBe('{"ok":true,"items":[1,2,3]}');
   });
 
+  it('network body returns what one request returned', async () => {
+    const api = await read('api/data.json');
+    const id = api.requests.find((r) => r.url.endsWith('/api/data.json'))?.id as string;
+    expect(await cli.ok(t('network', 'body', id))).toMatchObject({
+      id,
+      status: 200,
+      mimeType: 'application/json',
+      base64: false,
+      text: '{"ok":true,"items":[1,2,3]}',
+      truncated: false,
+    });
+    const missing = await cli.fail(t('network', 'body', 'no-such-id'));
+    expect(missing).toMatchObject({ code: 'E_BAD_REQUEST', exitCode: 2 });
+  });
+
   it('block makes matching requests fail; unblock restores them', async () => {
     const fetchData = 'fetch("/api/data.json").then((r) => r.status, () => "blocked")';
     expect(await cli.ok(t('block', '*api/data.json*'))).toEqual({ blocked: ['*api/data.json*'] });
@@ -145,6 +161,21 @@ describe('network capture', () => {
     expect(await cli.ok(t('unblock'))).toEqual({ blocked: [] });
     expect(await value(fetchData)).toBe(200);
     expect(await cli.ok(t('network', 'stop'))).toEqual({ recording: false });
+  });
+
+  it('network body fetches the body on demand when bodies were not captured', async () => {
+    await cli.ok(t('network', 'start'));
+    // The page reads the body (an unread body never finishes loading, and has none to give yet).
+    expect(await value('fetch("/api/data.json?fresh=1").then((r) => r.text()).then((b) => b.length)')).toBe(
+      27,
+    );
+    const api = await until(
+      () => read('fresh=1'),
+      (r) => typeof r.requests[0]?.durationMs === 'number', // finished loading
+    );
+    const id = api.requests[0]?.id as string;
+    expect(await cli.ok(t('network', 'body', id))).toMatchObject({ text: '{"ok":true,"items":[1,2,3]}' });
+    await cli.ok(t('network', 'stop'));
   });
 });
 

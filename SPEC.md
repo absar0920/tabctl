@@ -496,7 +496,9 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 
 **devtools-ish** [E]
 - `console.start/console.read {level?, clear?}` — buffered console messages per tab (CDP or MAIN-world hook).
-- `network.start/network.read {filter?, clear?}` — request log (url, method, status, type, timing, size); `network.har` export (CDP).
+- `network.start/network.read {filter?, clear?}` — request log (url, method, status, type, timing, size); `network.har` export (CDP);
+  `network.body {id, maxChars?, offset?}` — one response body by `network.read` id (CDP: kept by
+  `--capture-bodies`, else `Network.getResponseBody` on demand; textual base64 decoded; chunked like `page.text`).
 - `network.block {patterns}` / `network.unblock` (declarativeNetRequest session rules scoped to tab).
 - `cookies.get {url?, name?}` · `cookies.set {...}` · `cookies.clear {url?}` (scoped to URLs of controlled tabs unless `--any-url`).
 - `storage.get {area: local|session, key?}` · `storage.set` · `storage.clear`.

@@ -14,6 +14,33 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024;
 /** Total body memory per tab. */
 const MAX_BODIES_BYTES = 50 * 1024 * 1024;
 
+/** MIME types whose base64-encoded bodies are decoded to text for `network.body`. */
+const TEXTUAL_MIME =
+  /^text\/|[/+](json|xml|javascript|ecmascript|csv)\b|^application\/x-www-form-urlencoded/i;
+
+function decodeBase64Text(data: string): string | undefined {
+  try {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return undefined; // not valid UTF-8: keep base64
+  }
+}
+
+export interface BodyChunk {
+  id: string;
+  url: string;
+  status: number | null;
+  mimeType: string;
+  /** True when `text` is base64 (binary content). */
+  base64: boolean;
+  text: string;
+  length: number;
+  offset: number;
+  nextOffset?: number;
+  truncated: boolean;
+}
+
 interface TabNetwork {
   driver: DriverKind;
   log: NetworkLog;
@@ -102,6 +129,74 @@ export class NetworkService {
       });
     }
     return state.log.entries();
+  }
+
+  /**
+   * `network.body`: the response body of one recorded request, from the recording (captureBodies) or
+   * fetched on demand with `Network.getResponseBody` (works while the browser still has it). Textual
+   * base64 bodies are decoded; the text is chunked like page.text (`offset`, `nextOffset`).
+   */
+  async body(tabId: number, id: string, maxChars: number, offset: number): Promise<BodyChunk> {
+    const state = this.#tabs.get(tabId);
+    const sessions = this.sessions;
+    if (state?.driver !== 'cdp' || !sessions) {
+      throw new TabctlError('E_BAD_REQUEST', 'No debugger network recording for this tab.', {
+        hint: 'Run `tabctl network start` (debugger) first, reproduce the traffic, then take ids from `tabctl network read`.',
+      });
+    }
+    const entry = state.log.get(id);
+    if (!entry) {
+      throw new TabctlError('E_BAD_REQUEST', `No recorded request with id "${id}".`, {
+        hint: `Take ids from \`tabctl network read\` (the log keeps the last ${NETWORK_CAPACITY} requests).`,
+      });
+    }
+    if (entry.failed)
+      throw new TabctlError(
+        'E_BAD_REQUEST',
+        `Request ${id} failed (${entry.error ?? 'error'}); it has no body.`,
+      );
+    if (!entry.finished)
+      throw new TabctlError('E_BAD_REQUEST', `Request ${id} is still loading.`, {
+        hint: 'Wait for it (`tabctl wait idle`), then read the body. A response the page never reads stays in flight.',
+      });
+    let body = entry.body;
+    if (!body) {
+      try {
+        const got = await sessions.send<{ body: string; base64Encoded: boolean }>(
+          tabId,
+          'Network.getResponseBody',
+          { requestId: id },
+        );
+        body = { text: got.body, base64: got.base64Encoded };
+      } catch (error) {
+        throw new TabctlError('E_BAD_REQUEST', `The browser no longer has the body of request ${id}.`, {
+          hint: 'Redirects and some cached responses have none. Record with `tabctl network start --capture-bodies` to keep bodies.',
+          cause: error,
+        });
+      }
+    }
+    let { text, base64 } = body;
+    if (base64 && TEXTUAL_MIME.test(entry.mimeType)) {
+      const decoded = decodeBase64Text(text);
+      if (decoded !== undefined) {
+        text = decoded;
+        base64 = false;
+      }
+    }
+    const start = Math.min(offset, text.length);
+    const end = Math.min(text.length, start + maxChars);
+    return {
+      id,
+      url: entry.url,
+      status: entry.status,
+      mimeType: entry.mimeType,
+      base64,
+      text: text.slice(start, end),
+      length: text.length,
+      offset: start,
+      ...(end < text.length ? { nextOffset: end } : {}),
+      truncated: end < text.length,
+    };
   }
 
   /** Stops every recording (pause). */

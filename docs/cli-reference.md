@@ -2,7 +2,7 @@
 
 <!-- Generated from the command registry (packages/protocol) by `pnpm gen:docs`. Do not edit by hand. -->
 
-tabctl has 105 registry commands plus 11 CLI-only commands. Every command
+tabctl has 106 registry commands plus 11 CLI-only commands. Every command
 parameter is also a `--kebab-case` flag, positionals map to parameters in the order shown in the usage line,
 and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the machine-readable form.
 
@@ -21,7 +21,7 @@ and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the ma
 - [Script library](#script) (5)
 - [Capture](#capture) (3)
 - [Console](#console) (3)
-- [Network](#network) (6)
+- [Network](#network) (7)
 - [Cookies](#cookies) (3)
 - [Web storage](#storage) (3)
 - [Emulation](#emulate) (8)
@@ -1982,7 +1982,7 @@ tabctl network read [filter] [flags]
 
 method `network.read` · runs in extension · aliases: `tabctl requests` · tab-scoped
 
-filter is a case-insensitive substring of the URL; also narrow by resource type or status. Find API calls and failures quickly.
+filter is a case-insensitive substring of the URL; also narrow by resource type or status. Find API calls and failures quickly. To read what a request returned, pass its id to network.body (debugger).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -1998,6 +1998,32 @@ filter is a case-insensitive substring of the URL; also narrow by resource type 
 ```sh
 tabctl network read api/
 tabctl requests --type fetch --failed
+```
+
+### `tabctl network body`
+
+Read the response body of one recorded request (e.g. the JSON an API call returned).
+
+```
+tabctl network body <id> [flags]
+```
+
+method `network.body` · runs in extension · tab-scoped · requires: debugger
+
+Takes an id from network.read. Uses the body kept by network.start --capture-bodies, else asks the browser for it (works while it still has it). Text and JSON come back as text; binary content as base64 (`base64: true`). Long bodies come in chunks: call again with offset=nextOffset. Requires the debugger.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--id` | string | **required** | Request id from network.read. |
+| `--max-chars` | integer | `100000` | Characters to return (default 100000). |
+| `--offset` | integer | `0` | Start of the chunk (default 0). |
+| `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
+
+**Result:** `{id, url, status, mimeType, base64, text, length, offset, nextOffset?, truncated}`
+
+```sh
+tabctl network body 1234.56
+tabctl network body 1234.56 --raw > orders.json
 ```
 
 ### `tabctl network har`

@@ -165,6 +165,11 @@ export class NetworkLog {
     return this.#entries.toArray();
   }
 
+  /** The entry with this id (as `read` reports it), if it is still in the log. */
+  get(id: string): NetworkEntry | undefined {
+    return this.#inflight.get(id) ?? this.entries().find((e) => e.id === id);
+  }
+
   read(f: ReadFilter): RequestSummary[] {
     const needle = f.filter?.toLowerCase();
     const matching = this.#entries

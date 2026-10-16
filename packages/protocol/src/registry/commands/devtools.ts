@@ -78,7 +78,7 @@ export const networkCommands = [
     method: 'network.read',
     summary: 'Read recorded requests, optionally filtered.',
     description:
-      'filter is a case-insensitive substring of the URL; also narrow by resource type or status. Find API calls and failures quickly.',
+      'filter is a case-insensitive substring of the URL; also narrow by resource type or status. Find API calls and failures quickly. To read what a request returned, pass its id to network.body (debugger).',
     readOnly: true,
     params: {
       filter: { type: 'string', description: 'URL substring filter.' },
@@ -110,6 +110,28 @@ export const networkCommands = [
       '{requests: [{id, url, method, status, type, mimeType, startedAt, durationMs, size, failed, error?}], dropped}',
     cli: { aliases: [['requests']], positionals: ['filter'] },
     examples: ['tabctl network read api/', 'tabctl requests --type fetch --failed'],
+  }),
+  defineCommand({
+    method: 'network.body',
+    summary: 'Read the response body of one recorded request (e.g. the JSON an API call returned).',
+    description:
+      'Takes an id from network.read. Uses the body kept by network.start --capture-bodies, else asks the browser for it (works while it still has it). Text and JSON come back as text; binary content as base64 (`base64: true`). Long bodies come in chunks: call again with offset=nextOffset. Requires the debugger.',
+    readOnly: true,
+    params: {
+      id: { type: 'string', minLength: 1, description: 'Request id from network.read.' },
+      maxChars: {
+        type: 'integer',
+        minimum: 1,
+        default: 100_000,
+        description: 'Characters to return (default 100000).',
+      },
+      offset: { type: 'integer', minimum: 0, default: 0, description: 'Start of the chunk (default 0).' },
+    },
+    required: ['id'],
+    result: '{id, url, status, mimeType, base64, text, length, offset, nextOffset?, truncated}',
+    cli: { positionals: ['id'] },
+    examples: ['tabctl network body 1234.56', 'tabctl network body 1234.56 --raw > orders.json'],
+    requires: ['debugger'],
   }),
   defineCommand({
     method: 'network.har',

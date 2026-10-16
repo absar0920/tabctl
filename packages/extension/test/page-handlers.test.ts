@@ -581,6 +581,73 @@ describe('page, wait, js, capture and devtools handlers', () => {
     expect(res.ok ? undefined : res.error.code).toBe('E_BAD_REQUEST');
   });
 
+  it('network.body returns one response body: kept, fetched on demand, decoded and chunked', async () => {
+    const request = (id: string, url: string, mimeType: string) => {
+      const emit = (method: string, params: object) =>
+        h.browser.events.cdpEvent.emit({ tabId: h.tabId }, method, params);
+      emit('Network.requestWillBeSent', {
+        requestId: id,
+        request: { url, method: 'GET' },
+        timestamp: 1,
+        wallTime: 1000,
+        type: 'Fetch',
+      });
+      emit('Network.responseReceived', { requestId: id, type: 'Fetch', response: { status: 200, mimeType } });
+      emit('Network.loadingFinished', { requestId: id, timestamp: 1.1, encodedDataLength: 20 });
+    };
+    // Without a debugger recording there is nothing to read from.
+    expect(await h.call('network.body', { id: '1' })).toMatchObject({
+      ok: false,
+      error: { code: 'E_BAD_REQUEST' },
+    });
+    const json = '{"orders":[1,2,3]}';
+    h.browser.cdpHandler = (method, params) => {
+      if (method !== 'Network.getResponseBody') return {};
+      const id = (params as { requestId: string }).requestId;
+      if (id === 'json') return { body: Buffer.from(json).toString('base64'), base64Encoded: true };
+      if (id === 'png') return { body: 'iVBORw0K', base64Encoded: true };
+      throw new Error('No resource with given identifier found');
+    };
+    await h.ok('network.start');
+    request('json', 'https://a.test/api/orders', 'application/json');
+    request('png', 'https://a.test/logo.png', 'image/png');
+    request('gone', 'https://a.test/evicted', 'text/plain');
+    expect(await h.ok('network.body', { id: 'json' })).toEqual({
+      id: 'json',
+      url: 'https://a.test/api/orders',
+      status: 200,
+      mimeType: 'application/json',
+      base64: false,
+      text: json,
+      length: json.length,
+      offset: 0,
+      truncated: false,
+    });
+    expect(await h.ok('network.body', { id: 'json', maxChars: 5, offset: 2 })).toMatchObject({
+      text: 'orders'.slice(0, 5),
+      offset: 2,
+      nextOffset: 7,
+      truncated: true,
+    });
+    expect(await h.ok('network.body', { id: 'png' })).toMatchObject({ base64: true, text: 'iVBORw0K' });
+    expect(await h.call('network.body', { id: 'gone' })).toMatchObject({
+      ok: false,
+      error: { code: 'E_BAD_REQUEST', hint: expect.stringMatching(/--capture-bodies/) },
+    });
+    expect(await h.call('network.body', { id: 'nope' })).toMatchObject({
+      ok: false,
+      error: { code: 'E_BAD_REQUEST', message: expect.stringMatching(/No recorded request/) },
+    });
+    // A body kept by --capture-bodies is served without asking the browser again.
+    await h.ok('network.stop');
+    await h.ok('network.start', { captureBodies: true });
+    request('json', 'https://a.test/api/orders', 'application/json');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const asked = sent(h.browser, 'Network.getResponseBody').length;
+    expect(await h.ok('network.body', { id: 'json' })).toMatchObject({ text: json });
+    expect(sent(h.browser, 'Network.getResponseBody')).toHaveLength(asked);
+  });
+
   it('network.block manages tab-scoped declarativeNetRequest session rules', async () => {
     let rules: DnrRule[] = [];
     h.browser.api.declarativeNetRequest = {
