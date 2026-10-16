@@ -14,6 +14,11 @@ import type {
 
 export const VIRTUAL_GROUPS_KEY = 'groups.virtual';
 export const VIRTUAL_SESSION_KEY = 'groups.virtual.session';
+/**
+ * Browser-session marker in `storage.session`, which survives service-worker/event-page restarts but
+ * not a browser restart. Without it the stored tab ids are from an earlier browser session.
+ */
+export const VIRTUAL_ALIVE_KEY = 'groups.virtual.alive';
 /** Badge shown on the toolbar icon for tabs inside a virtual agent group. */
 export const VIRTUAL_BADGE = 'AI';
 
@@ -33,8 +38,12 @@ const unsupported = () =>
 
 /**
  * Fallback for browsers without `tabGroups`: the extension tracks group membership itself and marks
- * member tabs with a toolbar badge. Tab ids do not survive a browser restart, so persisted groups are
- * pruned to tabs that still exist and empty groups are dropped (like native groups).
+ * member tabs with a toolbar badge. Membership lasts for one browser session only: tab ids are reused
+ * after a browser restart (they restart from small integers), so stored ids would then name unrelated,
+ * often restored user tabs. A marker in `storage.session` ({@link VIRTUAL_ALIVE_KEY}) tells a service
+ * worker restart (membership restored, pruned to tabs that still exist) from a browser restart (stored
+ * groups dropped; only `nextId` is kept so group ids are never reused). Empty groups are dropped, like
+ * native groups.
  */
 export class VirtualGroupProvider implements GroupProvider {
   readonly native = false;
@@ -60,9 +69,14 @@ export class VirtualGroupProvider implements GroupProvider {
     ]);
     const state = stored[VIRTUAL_GROUPS_KEY] as StoredVirtualState | undefined;
     const alive = new Set(tabs.map((t) => t.id));
+    const session = this.api.storage.session;
+    // No session storage: the browser session cannot be told apart, so stored ids are never trusted.
+    const sameBrowserSession =
+      session !== undefined && (await session.get(VIRTUAL_ALIVE_KEY))[VIRTUAL_ALIVE_KEY] === true;
+    await session?.set({ [VIRTUAL_ALIVE_KEY]: true });
     if (state) {
       this.#nextId = state.nextId;
-      for (const [id, g] of Object.entries(state.groups)) {
+      for (const [id, g] of Object.entries(sameBrowserSession ? state.groups : {})) {
         const tabIds = g.tabIds.filter((t) => alive.has(t));
         if (tabIds.length === 0) continue;
         const { tabIds: _, ...rest } = g;

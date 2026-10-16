@@ -65,6 +65,41 @@ describe('VirtualGroupProvider', () => {
     expect((browser.local.data.get(VIRTUAL_GROUPS_KEY) as { nextId: number }).nextId).toBe(group.groupId + 2);
   });
 
+  it('drops stored membership after a browser restart: reused tab ids are not adopted', async () => {
+    const p1 = await provider(browser);
+    const { group, tabId } = await p1.create({ title: 'A', color: 'purple' });
+    const extra = browser.createTab({});
+    const agentIds = [tabId, extra.id as number];
+    await p1.addTab(agentIds[1] as number, group.groupId);
+    await p1.flush();
+    p1.dispose();
+    // Browser restart: session storage is gone, the agent tabs are gone, and session restore gives the
+    // user's own tabs the same (small) ids.
+    browser.session.data.clear();
+    for (const id of agentIds) {
+      browser.tabs.delete(id);
+      browser.badges.delete(id); // per-tab badges die with the tab
+    }
+    for (const id of agentIds) {
+      const userTab = browser.createTab({ url: 'https://bank.test/' });
+      browser.tabs.delete(userTab.id as number);
+      browser.tabs.set(id, { ...userTab, id });
+    }
+    const p2 = await provider(browser);
+    expect(p2.list()).toEqual([]);
+    for (const id of agentIds) {
+      expect(p2.groupOf(id)).toBeUndefined();
+      expect(browser.badges.get(id) ?? '').not.toBe(VIRTUAL_BADGE);
+    }
+    // Group ids keep counting up.
+    const next = await p2.create({ title: 'B', color: 'blue' });
+    expect(next.group.groupId).toBe(group.groupId + 1);
+    await p2.flush();
+    expect(Object.keys((browser.local.data.get(VIRTUAL_GROUPS_KEY) as { groups: object }).groups)).toEqual([
+      String(next.group.groupId),
+    ]);
+  });
+
   it('cannot adopt (there are no native groups) and lists no candidates', async () => {
     const p = await provider(browser);
     await expect(p.adopt()).rejects.toMatchObject({ code: 'E_UNSUPPORTED' });

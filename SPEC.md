@@ -190,8 +190,11 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 * `GroupProvider` interface with two implementations, chosen at startup by capability detection:
   * `NativeGroupProvider` — Chromium browsers and Firefox ≥ 138 (`tabGroups` API).
   * `VirtualGroupProvider` — fallback: extension-tracked set of tab ids (member tabs get an "AI"
-    toolbar badge), persisted in `storage.session`/`storage.local`. Group ids are small integers
-    (1, 2, …); tabs opened from a member tab (links, `window.open`) join its group.
+    toolbar badge), persisted in `storage.local` with a browser-session marker in `storage.session`.
+    Membership lasts one browser session: after a browser restart tab ids are reused by unrelated tabs,
+    so stored groups are dropped (only the group id counter survives); a service-worker restart keeps
+    them. Group ids are small integers (1, 2, …); tabs opened from a member tab (links, `window.open`)
+    join its group.
 * Recovery detail: each persisted record whose group id vanished re-adopts one live group, first by equal
   title, then by the configured title prefix; released groups are dropped from the records and are never
   re-adopted. Browsers cannot keep pinned tabs inside tab groups, so `tab.pin` (pinned=true) fails with
