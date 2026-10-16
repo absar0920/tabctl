@@ -1,5 +1,5 @@
 import { defineCommand } from '../define.js';
-import { LIMIT, MAX_CHARS, optionalLocator } from '../params.js';
+import { LIMIT, MAX_CHARS, OFFSET, optionalLocator } from '../params.js';
 
 export const pageCommands = [
   defineCommand({
@@ -49,16 +49,24 @@ export const pageCommands = [
     summary: 'Get the visible text of the page or an element (whitespace-normalized).',
     description: 'Cheaper than html for reading content. Hidden elements are skipped.',
     readOnly: true,
-    params: { locator: optionalLocator('Element to read (default: whole page).'), maxChars: MAX_CHARS },
-    result: '{text, length, truncated}',
+    params: {
+      locator: optionalLocator('Element to read (default: whole page).'),
+      maxChars: MAX_CHARS,
+      offset: OFFSET,
+    },
+    result: '{text, length, offset, nextOffset?, truncated}',
     cli: { aliases: [['text']], positionals: ['locator'] },
-    examples: ['tabctl text', 'tabctl text "css=article" --max-chars 4000'],
+    examples: [
+      'tabctl text',
+      'tabctl text "css=article" --max-chars 4000',
+      'tabctl text --max-chars 4000 --offset 4000',
+    ],
   }),
   defineCommand({
     method: 'page.html',
     summary: 'Get the HTML of the page or an element.',
     description:
-      'outer=true (default) includes the element tag itself. Can be large: use maxChars or a locator.',
+      'outer=true (default) includes the element tag itself. Can be large: use a locator, or read it in chunks with maxChars + offset.',
     readOnly: true,
     params: {
       locator: optionalLocator('Element to serialize (default: document).'),
@@ -68,8 +76,9 @@ export const pageCommands = [
         description: 'outerHTML (true, default) or innerHTML (false).',
       },
       maxChars: MAX_CHARS,
+      offset: OFFSET,
     },
-    result: '{html, length, truncated}',
+    result: '{html, length, offset, nextOffset?, truncated}',
     cli: { aliases: [['html']], positionals: ['locator'] },
     examples: ['tabctl html "#main" --outer false', 'tabctl page html --max-chars 20000'],
   }),
@@ -77,15 +86,16 @@ export const pageCommands = [
     method: 'page.markdown',
     summary: 'Convert the main content (or an element) to Markdown.',
     description:
-      'Readability-lite: picks the main content block, drops nav/ads/scripts, keeps headings, links, lists, tables, code. Best format for an LLM to read an article.',
+      'Readability-lite: picks the main content block, drops nav/ads/scripts, keeps headings, links, lists, tables, code. Best format for an LLM to read an article. Long pages: read in chunks with maxChars + offset (nextOffset).',
     readOnly: true,
     params: {
       locator: optionalLocator('Element to convert (default: detected main content).'),
       maxChars: MAX_CHARS,
+      offset: OFFSET,
     },
-    result: '{markdown, title, length, truncated}',
+    result: '{markdown, title, length, offset, nextOffset?, truncated}',
     cli: { aliases: [['markdown'], ['md']], positionals: ['locator'] },
-    examples: ['tabctl md', 'tabctl markdown "css=#content"'],
+    examples: ['tabctl md', 'tabctl markdown "css=#content"', 'tabctl md --max-chars 8000 --offset 8000'],
   }),
   defineCommand({
     method: 'page.links',

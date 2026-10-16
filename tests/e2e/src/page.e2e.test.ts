@@ -137,6 +137,7 @@ describe('page reading', () => {
     expect(await cli.ok(['text', '#lead', '--tab', tab])).toEqual({
       text: 'A small site used by the end-to-end suite. The answer is 42.',
       length: 60,
+      offset: 0,
       truncated: false,
     });
     const cut = await cli.ok<{ text: string; truncated: boolean }>([
@@ -148,6 +149,39 @@ describe('page reading', () => {
     ]);
     expect(cut.truncated).toBe(true);
     expect(cut.text.length).toBeLessThanOrEqual(10);
+  });
+
+  it('text, markdown and html can be read in chunks with --offset / nextOffset', async () => {
+    type Chunk = { length: number; offset: number; nextOffset?: number; truncated: boolean };
+    for (const [command, field] of [
+      ['text', 'text'],
+      ['md', 'markdown'],
+      ['html', 'html'],
+    ] as const) {
+      const whole = await cli.ok<Chunk & Record<string, string>>([command, '--tab', tab]);
+      let offset: number | undefined = 0;
+      let joined = '';
+      let chunks = 0;
+      while (offset !== undefined) {
+        const chunk: Chunk & Record<string, string> = await cli.ok([
+          command,
+          '--max-chars',
+          String(Math.ceil(whole.length / 3)),
+          '--offset',
+          String(offset),
+          '--tab',
+          tab,
+        ]);
+        expect(chunk.offset).toBe(offset);
+        expect(chunk.length).toBe(whole.length);
+        expect(chunk.truncated).toBe(chunk.nextOffset !== undefined);
+        joined += chunk[field];
+        offset = chunk.nextOffset;
+        chunks++;
+      }
+      expect(chunks, command).toBeGreaterThan(1);
+      expect(joined, command).toBe(whole[field]);
+    }
   });
 
   it('--raw prints the bare text', async () => {

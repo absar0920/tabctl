@@ -743,14 +743,16 @@ Cheaper than html for reading content. Hidden elements are skipped.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string |  | Element to read (default: whole page). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
-| `--max-chars` | integer |  | Truncate the output to this many characters (a `truncated: true` flag is set when cut). |
+| `--max-chars` | integer |  | Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000. |
+| `--offset` | integer | `0` | Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{text, length, truncated}`
+**Result:** `{text, length, offset, nextOffset?, truncated}`
 
 ```sh
 tabctl text
 tabctl text "css=article" --max-chars 4000
+tabctl text --max-chars 4000 --offset 4000
 ```
 
 ### `tabctl page html`
@@ -763,16 +765,17 @@ tabctl page html [locator] [flags]
 
 method `page.html` · runs in extension · aliases: `tabctl html` · tab-scoped
 
-outer=true (default) includes the element tag itself. Can be large: use maxChars or a locator.
+outer=true (default) includes the element tag itself. Can be large: use a locator, or read it in chunks with maxChars + offset.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string |  | Element to serialize (default: document). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--outer` | boolean | `true` | outerHTML (true, default) or innerHTML (false). |
-| `--max-chars` | integer |  | Truncate the output to this many characters (a `truncated: true` flag is set when cut). |
+| `--max-chars` | integer |  | Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000. |
+| `--offset` | integer | `0` | Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{html, length, truncated}`
+**Result:** `{html, length, offset, nextOffset?, truncated}`
 
 ```sh
 tabctl html "#main" --outer false
@@ -789,19 +792,21 @@ tabctl page markdown [locator] [flags]
 
 method `page.markdown` · runs in extension · aliases: `tabctl markdown`, `tabctl md` · tab-scoped
 
-Readability-lite: picks the main content block, drops nav/ads/scripts, keeps headings, links, lists, tables, code. Best format for an LLM to read an article.
+Readability-lite: picks the main content block, drops nav/ads/scripts, keeps headings, links, lists, tables, code. Best format for an LLM to read an article. Long pages: read in chunks with maxChars + offset (nextOffset).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string |  | Element to convert (default: detected main content). Element locator: a ref like `e12` from the last `map`, `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
-| `--max-chars` | integer |  | Truncate the output to this many characters (a `truncated: true` flag is set when cut). |
+| `--max-chars` | integer |  | Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000. |
+| `--offset` | integer | `0` | Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{markdown, title, length, truncated}`
+**Result:** `{markdown, title, length, offset, nextOffset?, truncated}`
 
 ```sh
 tabctl md
 tabctl markdown "css=#content"
+tabctl md --max-chars 8000 --offset 8000
 ```
 
 ### `tabctl page links`

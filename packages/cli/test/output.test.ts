@@ -105,6 +105,9 @@ describe('human formatting', () => {
     expect(formatHuman('page.markdown', { markdown: '# A', truncated: true, length: 3 })).toBe(
       '# A\n[truncated at 3 chars]',
     );
+    expect(
+      formatHuman('page.text', { text: 'cde', length: 10, offset: 2, nextOffset: 5, truncated: true }),
+    ).toBe('cde\n[characters 2-5 of 10; more with --offset 5]');
   });
 
   it('prints script values as raw strings or pretty JSON', () => {

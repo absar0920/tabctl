@@ -16,10 +16,24 @@ export function normalizeBlock(s: string): string {
 /** Truncates to `max` characters with an ellipsis. */
 export const truncate = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** Cuts text to `maxChars` and reports whether it was cut. */
-export function limitChars(text: string, maxChars: number | undefined): { text: string; truncated: boolean } {
-  if (maxChars === undefined || text.length <= maxChars) return { text, truncated: false };
-  return { text: text.slice(0, maxChars), truncated: true };
+export interface CharWindow {
+  text: string;
+  /** Where the returned text starts (the requested offset, clamped to the length). */
+  offset: number;
+  /** Set when more text follows: pass it as `offset` to read the next chunk. */
+  nextOffset?: number;
+  /** True when more text follows the returned chunk. */
+  truncated: boolean;
+}
+
+/** The chunk `[offset, offset + maxChars)` of `text` (all of the rest without `maxChars`). */
+export function limitChars(text: string, maxChars: number | undefined, offset = 0): CharWindow {
+  const start = Math.min(Math.max(0, Math.floor(offset)), text.length);
+  const end = maxChars === undefined ? text.length : Math.min(text.length, start + maxChars);
+  const chunk = start === 0 && end === text.length ? text : text.slice(start, end);
+  return end < text.length
+    ? { text: chunk, offset: start, nextOffset: end, truncated: true }
+    : { text: chunk, offset: start, truncated: false };
 }
 
 export type TextMatcher = (normalizedText: string) => boolean;

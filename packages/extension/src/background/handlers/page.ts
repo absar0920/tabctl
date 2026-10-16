@@ -31,13 +31,15 @@ export class PageHandlers implements HandlerModule {
       });
     },
 
-    'page.text': (p: { locator?: string; maxChars?: number }, ctx: HandlerContext) =>
+    'page.text': (p: { locator?: string; maxChars?: number; offset?: number }, ctx: HandlerContext) =>
       this.agent.call(ctx.tabId, 'text', this.#read(p)),
 
-    'page.html': (p: { locator?: string; outer: boolean; maxChars?: number }, ctx: HandlerContext) =>
-      this.agent.call(ctx.tabId, 'html', { ...this.#read(p), outer: p.outer }),
+    'page.html': (
+      p: { locator?: string; outer: boolean; maxChars?: number; offset?: number },
+      ctx: HandlerContext,
+    ) => this.agent.call(ctx.tabId, 'html', { ...this.#read(p), outer: p.outer }),
 
-    'page.markdown': (p: { locator?: string; maxChars?: number }, ctx: HandlerContext) =>
+    'page.markdown': (p: { locator?: string; maxChars?: number; offset?: number }, ctx: HandlerContext) =>
       this.agent.call(ctx.tabId, 'markdown', this.#read(p)),
 
     'page.links': (p: { filter?: string; limit: number }, ctx: HandlerContext) =>
@@ -77,8 +79,16 @@ export class PageHandlers implements HandlerModule {
     },
   });
 
-  #read(p: { locator?: string; maxChars?: number }): { locator?: Locator; maxChars?: number } {
+  #read(p: { locator?: string; maxChars?: number; offset?: number }): {
+    locator?: Locator;
+    maxChars?: number;
+    offset?: number;
+  } {
     const locator = optionalLocator(p.locator);
-    return { ...(locator ? { locator } : {}), ...(p.maxChars !== undefined ? { maxChars: p.maxChars } : {}) };
+    return {
+      ...(locator ? { locator } : {}),
+      ...(p.maxChars !== undefined ? { maxChars: p.maxChars } : {}),
+      ...(p.offset ? { offset: p.offset } : {}),
+    };
   }
 }

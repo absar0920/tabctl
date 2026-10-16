@@ -26,8 +26,14 @@ const bytes = (n: unknown): string => {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 };
 
-const withTruncation = (text: string, r: Obj): string =>
-  r.truncated === true ? `${text}\n[truncated at ${str(r.length) || 'max'} chars]` : text;
+const withTruncation = (text: string, r: Obj): string => {
+  if (r.truncated !== true) return text;
+  if (typeof r.nextOffset === 'number' && typeof r.length === 'number') {
+    const offset = typeof r.offset === 'number' ? r.offset : 0;
+    return `${text}\n[characters ${offset}-${offset + text.length} of ${r.length}; more with --offset ${r.nextOffset}]`;
+  }
+  return `${text}\n[truncated at ${str(r.length) || 'max'} chars]`;
+};
 
 const browserName = (i: Obj): string => {
   const b = isObj(i.browser) ? i.browser : {};

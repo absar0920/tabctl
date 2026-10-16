@@ -60,15 +60,18 @@ const target = (refs: RefStore, locator: Locator | undefined, fallback: () => El
 
 const body = (): Element => document.body ?? document.documentElement;
 
-export function readText(refs: RefStore, args: { locator?: Locator; maxChars?: number }): TextResult {
+export function readText(
+  refs: RefStore,
+  args: { locator?: Locator; maxChars?: number; offset?: number },
+): TextResult {
   const full = visibleText(target(refs, args.locator, body));
-  const { text, truncated } = limitChars(full, args.maxChars);
-  return { text, length: full.length, truncated };
+  const { text, ...chunk } = limitChars(full, args.maxChars, args.offset);
+  return { text, length: full.length, ...chunk };
 }
 
 export function readHtml(
   refs: RefStore,
-  args: { locator?: Locator; outer: boolean; maxChars?: number },
+  args: { locator?: Locator; outer: boolean; maxChars?: number; offset?: number },
 ): HtmlResult {
   let full: string;
   if (args.locator) {
@@ -79,8 +82,8 @@ export function readHtml(
     const doctype = document.doctype ? `<!DOCTYPE ${document.doctype.name}>\n` : '';
     full = args.outer ? doctype + root.outerHTML : root.innerHTML;
   }
-  const { text, truncated } = limitChars(full, args.maxChars);
-  return { html: text, length: full.length, truncated };
+  const { text, ...chunk } = limitChars(full, args.maxChars, args.offset);
+  return { html: text, length: full.length, ...chunk };
 }
 
 const MAIN_CANDIDATES =
@@ -103,7 +106,10 @@ export function mainContent(): Element {
   return best && bestLength >= total * 0.2 ? best : root;
 }
 
-export function readMarkdown(refs: RefStore, args: { locator?: Locator; maxChars?: number }): MarkdownResult {
+export function readMarkdown(
+  refs: RefStore,
+  args: { locator?: Locator; maxChars?: number; offset?: number },
+): MarkdownResult {
   const root = target(refs, args.locator, mainContent);
   const hiddenCache = new WeakMap<object, boolean>();
   const full = toMarkdown(root as unknown as MdNode, {
@@ -126,8 +132,8 @@ export function readMarkdown(refs: RefStore, args: { locator?: Locator; maxChars
     },
     children: (node) => renderedChildNodes(node as unknown as Element) as unknown as ArrayLike<MdNode>,
   });
-  const { text, truncated } = limitChars(full, args.maxChars);
-  return { markdown: text, title: document.title, length: full.length, truncated };
+  const { text, ...chunk } = limitChars(full, args.maxChars, args.offset);
+  return { markdown: text, title: document.title, length: full.length, ...chunk };
 }
 
 export function readLinks(refs: RefStore, args: { filter?: string; limit: number }) {

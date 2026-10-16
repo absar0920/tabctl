@@ -82,23 +82,25 @@ export interface MapResult {
 // Reading
 // ---------------------------------------------------------------------------------------------
 
-export interface TextResult {
+/** Chunked reads: `offset` where the chunk starts, `nextOffset` where the next one does (if any). */
+interface Chunk {
+  length: number;
+  offset: number;
+  nextOffset?: number;
+  truncated: boolean;
+}
+
+export interface TextResult extends Chunk {
   text: string;
-  length: number;
-  truncated: boolean;
 }
 
-export interface HtmlResult {
+export interface HtmlResult extends Chunk {
   html: string;
-  length: number;
-  truncated: boolean;
 }
 
-export interface MarkdownResult {
+export interface MarkdownResult extends Chunk {
   markdown: string;
   title: string;
-  length: number;
-  truncated: boolean;
 }
 
 export interface LinkInfo {
@@ -239,9 +241,9 @@ export type StorageAreaName = 'local' | 'session';
  */
 export interface AgentOps {
   map(args: MapArgs): MapResult;
-  text(args: { locator?: Locator; maxChars?: number }): TextResult;
-  html(args: { locator?: Locator; outer: boolean; maxChars?: number }): HtmlResult;
-  markdown(args: { locator?: Locator; maxChars?: number }): MarkdownResult;
+  text(args: { locator?: Locator; maxChars?: number; offset?: number }): TextResult;
+  html(args: { locator?: Locator; outer: boolean; maxChars?: number; offset?: number }): HtmlResult;
+  markdown(args: { locator?: Locator; maxChars?: number; offset?: number }): MarkdownResult;
   links(args: { filter?: string; limit: number }): { links: LinkInfo[]; count: number; truncated: boolean };
   forms(args: Record<string, never>): { forms: FormInfo[] };
   find(args: { text: string; regex: boolean; limit: number }): { matches: FindMatch[]; count: number };

@@ -194,6 +194,34 @@ describe('McpToolExecutor', () => {
     expect(unknown.content[0]).toEqual({ type: 'text', text: 'E_UNKNOWN_METHOD: Unknown tool "nope"' });
   });
 
+  it('reads pages in chunks: default maxChars and a note telling how to continue', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const exec = new McpToolExecutor({
+      client: async () =>
+        fakeClient((_m, p) => {
+          calls.push(p);
+          return {
+            markdown: 'chunk',
+            title: 'T',
+            length: 120_000,
+            offset: 40_000,
+            nextOffset: 40_005,
+            truncated: true,
+          };
+        }),
+      call: {},
+      outputDir: tmp('tabctl-mcp-'),
+    });
+    const res = await exec.execute('page_markdown', { offset: 40_000 });
+    expect(calls[0]).toMatchObject({ maxChars: 40_000, offset: 40_000 });
+    expect(res.content[0]).toEqual({
+      type: 'text',
+      text: 'chunk\n[truncated: showing characters 40000-40005 of 120000; call again with offset=40005 for more]',
+    });
+    await exec.execute('page_text', { maxChars: 10 });
+    expect(calls[1]).toMatchObject({ maxChars: 10 });
+  });
+
   it('writes PDFs and HAR files to the output dir and returns text for text results', async () => {
     const outputDir = tmp('tabctl-mcp-');
     const exec = new McpToolExecutor({

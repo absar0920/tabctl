@@ -33,6 +33,13 @@ const TEXT_FIELD: Record<string, string> = {
   'script.get': 'code',
 };
 
+/**
+ * Page reads return their text verbatim into the model's context: without an explicit `maxChars` they
+ * are read in chunks of this size (the result says how to get the next chunk).
+ */
+export const MCP_DEFAULT_MAX_CHARS = 40_000;
+const CHUNKED_READS = new Set(['page.text', 'page.markdown', 'page.html']);
+
 const FILE_OUTPUT: Record<string, { base: string; ext: string; field: 'data' | 'har' }> = {
   'capture.pdf': { base: 'page', ext: 'pdf', field: 'data' },
   'capture.snapshot': { base: 'page', ext: 'mhtml', field: 'data' },
@@ -64,6 +71,8 @@ export class McpToolExecutor {
       const command = method === undefined ? undefined : getCommand(method);
       if (!command) throw new TabctlError('E_UNKNOWN_METHOD', `Unknown tool "${name}"`);
       const params = validateParams(command, args ?? {});
+      if (CHUNKED_READS.has(command.method) && params.maxChars === undefined)
+        params.maxChars = MCP_DEFAULT_MAX_CHARS;
       const result = await this.#call(command.method, params);
       return await this.#shape(command.method, result);
     } catch (error) {
@@ -101,9 +110,17 @@ export class McpToolExecutor {
     }
     const field = TEXT_FIELD[method];
     if (field !== undefined && typeof r[field] === 'string') {
-      const suffix = r.truncated === true ? '\n[truncated]' : '';
-      return { content: [text(`${r[field] as string}${suffix}`)] };
+      const body = r[field] as string;
+      return { content: [text(`${body}${truncationNote(r, body.length)}`)] };
     }
     return { content: [json(result)] };
   }
+}
+
+/** Tells the model what it got and how to read on (`page.text` & co. are chunked by offset). */
+function truncationNote(r: Record<string, unknown>, shown: number): string {
+  if (r.truncated !== true) return '';
+  const offset = typeof r.offset === 'number' ? r.offset : 0;
+  if (typeof r.length !== 'number' || typeof r.nextOffset !== 'number') return '\n[truncated]';
+  return `\n[truncated: showing characters ${offset}-${offset + shown} of ${r.length}; call again with offset=${r.nextOffset} for more]`;
 }

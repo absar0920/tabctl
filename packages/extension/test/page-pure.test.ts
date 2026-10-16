@@ -204,8 +204,13 @@ describe('text helpers', () => {
     expect(normalizeSpace('  a \n\t b ')).toBe('a b');
     expect(normalizeBlock('  a   b \n\n\n\n c  d ')).toBe('a b\n\nc d');
     expect(truncate('abcdef', 4)).toBe('abc…');
-    expect(limitChars('abcdef', 3)).toEqual({ text: 'abc', truncated: true });
-    expect(limitChars('ab', undefined)).toEqual({ text: 'ab', truncated: false });
+    expect(limitChars('abcdef', 3)).toEqual({ text: 'abc', offset: 0, nextOffset: 3, truncated: true });
+    expect(limitChars('ab', undefined)).toEqual({ text: 'ab', offset: 0, truncated: false });
+    // Chunks by offset: the next chunk starts at nextOffset; the last one has none.
+    expect(limitChars('abcdef', 3, 3)).toEqual({ text: 'def', offset: 3, truncated: false });
+    expect(limitChars('abcdefg', 3, 2)).toEqual({ text: 'cde', offset: 2, nextOffset: 5, truncated: true });
+    expect(limitChars('abcdef', undefined, 4)).toEqual({ text: 'ef', offset: 4, truncated: false });
+    expect(limitChars('abc', 10, 99)).toEqual({ text: '', offset: 3, truncated: false });
   });
 
   it('matches text and names per SPEC §6', () => {

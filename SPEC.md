@@ -389,8 +389,11 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 - `tab.info` · `tab.duplicate` · `tab.wait {state|url|timeoutMs}` · `tab.pin {pinned}` · `tab.mute {muted}` · `tab.zoom {factor}`
 
 **page reading** [E]
-- `page.map` (see §6) · `page.text {locator?, maxChars?}` (visible text, whitespace-normalized)
-- `page.html {locator?, outer?=true}` · `page.markdown {locator?}` (readability-lite DOM→Markdown)
+- `page.map` (see §6) · `page.text {locator?, maxChars?, offset?=0}` (visible text, whitespace-normalized)
+- `page.html {locator?, outer?=true, maxChars?, offset?}` · `page.markdown {locator?, maxChars?, offset?}`
+  (readability-lite DOM→Markdown). The three read in chunks: the result is `{text|html|markdown, length,
+  offset, nextOffset?, truncated}` with `length` the full size and `nextOffset` (set when more follows,
+  then `truncated: true`) the `offset` of the next chunk.
 - `page.links {filter?}` · `page.forms` (fields with current values, labels, refs) · `page.find {text|regex}` (matches with refs)
 - `page.query {selector, attrs?: string[], limit?}` — structured extraction (text + chosen attributes).
 - `page.info` — url, title, readyState, viewport, scroll, document size, frames.
@@ -514,7 +517,9 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
 * **Local commands.** `schema` and `tools` are answered by the CLI from its own registry (no daemon).
   `daemon stop` never auto-starts a daemon and waits until the process is gone.
 * **MCP.** `tabctl mcp` lists every `tool: true` registry command (`toToolDefinitions('mcp')`), validates
-  arguments with coercion, returns page text/markdown/html/map/a11y text verbatim, screenshots as image
+  arguments with coercion, returns page text/markdown/html/map/a11y text verbatim (`page.text/markdown/html`
+  default to `maxChars` 40000 there, and a cut result ends with `[truncated: showing characters a-b of n;
+  call again with offset=…]`), screenshots as image
   content (+ JSON metadata), writes PDF/MHTML/HAR to `$TMPDIR/tabctl-mcp/` and returns their paths, and
   reports failures as `isError` results `CODE: message\nhint: …`. It reconnects after daemon restarts.
 

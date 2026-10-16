@@ -76,7 +76,16 @@ export const GROUP_COLOR: JsonSchema = {
 export const MAX_CHARS: JsonSchema = {
   type: 'integer',
   minimum: 1,
-  description: 'Truncate the output to this many characters (a `truncated: true` flag is set when cut).',
+  description:
+    'Return at most this many characters, starting at `offset`. When more follows, `truncated` is true and `nextOffset` is where the next chunk starts. MCP tools default to 40000.',
+};
+
+export const OFFSET: JsonSchema = {
+  type: 'integer',
+  minimum: 0,
+  default: 0,
+  description:
+    'Character offset to start from (default 0): pass the previous `nextOffset` to read the next chunk.',
 };
 
 export const ARGS: JsonSchema = {
