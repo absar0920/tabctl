@@ -130,6 +130,7 @@ export async function tailLines(path: string, count: number): Promise<{ lines: s
   const handle = await open(path, 'r');
   try {
     const { size } = await handle.stat();
+    if (count <= 0) return { lines: [], size };
     const chunk = 64 * 1024;
     let position = size;
     let text = '';
