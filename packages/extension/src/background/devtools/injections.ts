@@ -96,6 +96,11 @@ export class InjectionService {
     return { id, driver: injection.driver };
   }
 
+  /** Removes every init script of every tab (pause: the agent's scripts must stop running). */
+  async releaseAll(): Promise<void> {
+    await Promise.all([...this.#tabs.keys()].map((tabId) => this.uninject(tabId).catch(() => undefined)));
+  }
+
   async uninject(tabId: number, id?: string): Promise<{ removed: number }> {
     const injections = this.#tabs.get(tabId);
     if (!injections) return { removed: 0 };

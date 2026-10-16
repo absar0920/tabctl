@@ -27,6 +27,11 @@ export interface HandlerContext {
   readonly deadline: number;
   /** Milliseconds left until {@link deadline} (minus a small safety margin), never negative. */
   remainingMs(): number;
+  /**
+   * Aborts (reason: E_PERMISSION) when the user pauses agent control while the command runs. The
+   * dispatcher answers at once; page steps are refused anyway, long waits may also check it.
+   */
+  readonly signal: AbortSignal;
 }
 
 export type Handler<P = Record<string, unknown>, R = unknown> = (

@@ -15,6 +15,7 @@ import type { SettingsStore } from '../../shared/settings-store.js';
 import type { RequestHandler } from '../connection/connection.js';
 import type { ControlState } from '../control.js';
 import type { Environment } from '../env/instance.js';
+import { pausedError } from '../tabs/access.js';
 import type { TabGuard } from '../tabs/guard.js';
 import { toWireError } from './errors.js';
 import type { HandlerContext } from './handler.js';
@@ -29,6 +30,7 @@ class Context implements HandlerContext {
     readonly requestId: string,
     private readonly tab: number | undefined,
     readonly deadline: number,
+    readonly signal: AbortSignal,
   ) {}
 
   get tabId(): number {
@@ -90,15 +92,25 @@ export class Dispatcher implements RequestHandler {
       });
     }
     this.#checkRequirements(spec);
-    if (this.control.isPaused()) {
-      throw new TabctlError('E_PERMISSION', 'Agent control is paused in the tabctl extension.', {
-        hint: 'The user must click "Resume" in the tabctl extension popup.',
-      });
+    if (this.control.isPaused()) throw pausedError();
+    // The kill switch also stops commands already running: the response is E_PERMISSION at once, and
+    // every further page step of the handler is refused (TabAccess), so loops end at their next step.
+    const abort = new AbortController();
+    const unsubscribe = this.control.onChange((paused) => {
+      if (paused) abort.abort(pausedError());
+    });
+    try {
+      const params = checked.value;
+      const tabId = spec.tabScoped ? await this.guard.resolve(params.tab as number | undefined) : undefined;
+      abort.signal.throwIfAborted();
+      const deadline = started + (request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const running = Promise.resolve(
+        handler(params, new Context(spec.method, request.id, tabId, deadline, abort.signal)),
+      );
+      return await Promise.race([running, aborted(abort.signal)]);
+    } finally {
+      unsubscribe();
     }
-    const params = checked.value;
-    const tabId = spec.tabScoped ? await this.guard.resolve(params.tab as number | undefined) : undefined;
-    const deadline = started + (request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-    return handler(params, new Context(spec.method, request.id, tabId, deadline));
   }
 
   #checkRequirements(spec: CommandSpec): void {
@@ -120,4 +132,12 @@ export class Dispatcher implements RequestHandler {
       }
     }
   }
+}
+
+/** Rejects with the signal's reason once it aborts (never settles otherwise). */
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
 }

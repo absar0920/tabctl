@@ -125,6 +125,11 @@ export class ConsoleService {
     return { messages, dropped, driver: state.driver };
   }
 
+  /** Stops every capture (pause). */
+  async releaseAll(): Promise<void> {
+    await Promise.all([...this.#tabs.keys()].map((tabId) => this.stop(tabId).catch(() => undefined)));
+  }
+
   async stop(tabId: number): Promise<{ capturing: false }> {
     const state = this.#tabs.get(tabId);
     this.#tabs.delete(tabId);

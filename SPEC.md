@@ -175,7 +175,12 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
   the debugger never attaches to one and detaches when a tab goes there, and the popup/options message
   bridge ignores extension pages loaded in agent tabs (`tabs/url-policy.ts`).
 * The extension popup shows connection state and offers a kill switch ("Pause agent control"). While
-  paused the extension stays connected but rejects every command with `E_PERMISSION`.
+  paused the extension stays connected but rejects every command with `E_PERMISSION`. Pausing also stops
+  commands already running (their response is `E_PERMISSION` at once, `HandlerContext.signal` aborts, and
+  their next page step is refused) and tears down every effect the agent left behind (`PauseTeardown`):
+  `js.inject` scripts, dialog policies (dialogs are the user's again), console/network capture, request
+  blocking, emulation overrides and geolocation grants, and every debugger session. Resuming restores none
+  of them.
 
 ## 4. Controlled tab groups
 

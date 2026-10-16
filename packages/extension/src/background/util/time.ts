@@ -8,6 +8,8 @@ export interface PollOptions {
   intervalMs: number | ((attempt: number) => number);
   /** Error message (E_TIMEOUT) when the budget runs out. */
   what: string;
+  /** Stops polling (rejecting with the signal's reason), e.g. when the user pauses agent control. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -21,6 +23,7 @@ export async function poll<T>(
 ): Promise<{ value: T; waitedMs: number }> {
   const started = Date.now();
   for (let i = 0; ; i++) {
+    options.signal?.throwIfAborted();
     const value = await attempt();
     const waitedMs = Date.now() - started;
     if (value !== undefined) return { value, waitedMs };

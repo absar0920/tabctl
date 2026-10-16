@@ -81,6 +81,16 @@ export class RequestBlocker {
     return { blocked: blockedPatterns(await dnr.getSessionRules(), tabId) };
   }
 
+  /** Removes every tab-scoped block rule (pause). */
+  async releaseAll(): Promise<void> {
+    const dnr = this.api.declarativeNetRequest;
+    if (!dnr) return;
+    const removeRuleIds = (await dnr.getSessionRules())
+      .filter((r) => r.action.type === 'block' && (r.condition.tabIds?.length ?? 0) > 0)
+      .map((r) => r.id);
+    if (removeRuleIds.length > 0) await dnr.updateSessionRules({ removeRuleIds });
+  }
+
   async unblock(tabId: number, patterns?: readonly string[]): Promise<{ blocked: string[] }> {
     const dnr = this.#dnr();
     const removeRuleIds = planUnblock(await dnr.getSessionRules(), tabId, patterns);

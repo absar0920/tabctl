@@ -54,6 +54,8 @@ export interface CdpSessions {
   onDetach(listener: (event: { tabId: number; reason: string }) => void): () => void;
   isAttached(tabId: number): boolean;
   detach(tabId: number): Promise<void>;
+  /** Detaches from every tab (pause): drops all CDP state (init scripts, overrides, captures). */
+  detachAll(): Promise<void>;
 }
 
 export class DebuggerSessions implements CdpSessions {
@@ -196,6 +198,10 @@ export class DebuggerSessions implements CdpSessions {
       // Already detached or the tab is gone.
     }
     this.#detached.emit({ tabId, reason: 'detached' });
+  }
+
+  async detachAll(): Promise<void> {
+    await Promise.all([...this.#sessions.keys()].map((tabId) => this.detach(tabId)));
   }
 
   async dispose(): Promise<void> {

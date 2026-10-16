@@ -47,6 +47,7 @@ export class WaitHandlers implements HandlerModule {
           timeoutMs: budget(p.timeoutMs, ctx),
           intervalMs: backoffInterval,
           what: `${p.locator} to be ${p.state}`,
+          signal: ctx.signal,
         },
       );
       return { ok: true, waitedMs };
@@ -64,6 +65,7 @@ export class WaitHandlers implements HandlerModule {
           timeoutMs: budget(p.timeoutMs, ctx),
           intervalMs: backoffInterval,
           what: `text ${JSON.stringify(p.text)} to ${p.gone ? 'disappear' : 'appear'}`,
+          signal: ctx.signal,
         },
       );
       return { ok: true, waitedMs };
@@ -105,7 +107,12 @@ export class WaitHandlers implements HandlerModule {
           );
           return result?.value ? result.value : undefined;
         },
-        { timeoutMs: budget(p.timeoutMs, ctx), intervalMs: p.pollMs, what: `${p.expression} to be truthy` },
+        {
+          timeoutMs: budget(p.timeoutMs, ctx),
+          intervalMs: p.pollMs,
+          what: `${p.expression} to be truthy`,
+          signal: ctx.signal,
+        },
       );
       return { value, waitedMs, driver: driver.kind };
     },

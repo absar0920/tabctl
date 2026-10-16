@@ -93,6 +93,11 @@ export class NetworkService {
     return state.log.entries();
   }
 
+  /** Stops every recording (pause). */
+  async releaseAll(): Promise<void> {
+    await Promise.all([...this.#tabs.keys()].map((tabId) => this.stop(tabId).catch(() => undefined)));
+  }
+
   async stop(tabId: number): Promise<{ recording: false }> {
     const state = this.#tabs.get(tabId);
     this.#tabs.delete(tabId);

@@ -27,6 +27,7 @@ import type { EventForwarder } from './events.js';
 import type { GroupProvider } from './groups/provider.js';
 import type { Actionability } from './page/actionability.js';
 import type { PageAgent } from './page/agent.js';
+import type { PauseTeardown } from './pause.js';
 import type { TabAccess } from './tabs/access.js';
 import type { TabGuard } from './tabs/guard.js';
 import type { NavigationWaiter } from './tabs/navigation.js';
@@ -71,6 +72,7 @@ export const TOKENS = {
   watchdog: token<ConnectionWatchdog>('ConnectionWatchdog'),
   events: token<EventForwarder>('EventForwarder'),
   ui: token<UiBridge>('UiBridge'),
+  pauseTeardown: token<PauseTeardown>('PauseTeardown'),
 } as const;
 
 /** Tokens of individual handler modules (one per command family). */

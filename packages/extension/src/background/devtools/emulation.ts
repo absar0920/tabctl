@@ -178,16 +178,30 @@ export class EmulationService {
         downloadThroughput: -1,
         uploadThroughput: -1,
       });
-      await state.releaseNetwork();
     }
+    await this.#release(tabId, state);
+    return { reset: true as const };
+  }
+
+  /**
+   * Drops every override's bookkeeping without CDP commands (pause: the debugger is detached next,
+   * which clears the overrides) and reverts the browser-wide geolocation grants.
+   */
+  async releaseAll(): Promise<void> {
+    await Promise.all([...this.#tabs].map(([tabId, state]) => this.#release(tabId, state)));
+  }
+
+  async #release(tabId: number, state: TabEmulation): Promise<void> {
+    if (this.#tabs.get(tabId) === state) this.#tabs.delete(tabId);
+    await state.releaseNetwork?.().catch(() => undefined);
+    delete state.releaseNetwork;
     for (const pattern of state.geolocationGrants ?? []) {
       await this.api.contentSettings?.location
         ?.set({ primaryPattern: pattern, setting: 'ask' })
         .catch(() => undefined);
     }
-    this.#tabs.delete(tabId);
+    state.geolocationGrants?.clear();
     state.releaseHold();
-    return { reset: true as const };
   }
 
   async #state(tabId: number): Promise<TabEmulation> {

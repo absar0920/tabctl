@@ -135,6 +135,23 @@ export class DialogService {
     };
   }
 
+  /**
+   * Drops every dialog policy (pause): dialogs are the user's again, nothing is auto-accepted. The
+   * dialog log is kept.
+   */
+  async releaseAll(): Promise<void> {
+    await Promise.all(
+      [...this.#tabs.values()].map(async (state) => {
+        const stop = state.stop;
+        state.action = 'none';
+        delete state.stop;
+        delete state.driver;
+        delete state.promptText;
+        await stop?.().catch(() => undefined);
+      }),
+    );
+  }
+
   async list(tabId: number, clear: boolean): Promise<{ dialogs: DialogRecord[] }> {
     const state = this.#state(tabId);
     if (state.driver === 'scripting') await this.#drain(tabId, state);

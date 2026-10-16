@@ -43,6 +43,7 @@ import { TabHandlers } from './handlers/tabs.js';
 import { WaitHandlers } from './handlers/wait.js';
 import { ProbeActionability } from './page/actionability.js';
 import { ScriptingPageAgent } from './page/agent.js';
+import { PauseTeardown } from './pause.js';
 import { AgentTabAccess } from './tabs/access.js';
 import { GroupTabGuard } from './tabs/guard.js';
 import { BrowserNavigationWaiter } from './tabs/navigation.js';
@@ -255,6 +256,22 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
     useClass: EventForwarder,
     deps: [T.browser, T.groups, T.control, T.connection],
   });
+  c.register(T.pauseTeardown, {
+    useFactory: (r) =>
+      new PauseTeardown(
+        r.resolve(T.control),
+        [
+          r.resolve(T.injections),
+          r.resolve(T.dialogs),
+          r.resolve(T.console),
+          r.resolve(T.network),
+          r.resolve(T.blocker),
+          r.resolve(T.emulation),
+        ],
+        r.resolve(T.cdpSessions),
+        r.resolve(T.logger),
+      ),
+  });
   c.register(T.ui, {
     useClass: UiBridge,
     deps: [T.browser, T.groups, T.control, T.connection, T.instanceInfo, T.settings],
@@ -268,6 +285,7 @@ export async function startBackground(c: Container): Promise<void> {
   await applyBootstrap(c.resolve(TOKENS.bootstrap), c.resolve(TOKENS.settings));
   await c.resolve(TOKENS.groups).init();
   c.resolve(TOKENS.events).start();
+  c.resolve(TOKENS.pauseTeardown).start();
   await c.resolve(TOKENS.watchdog).start();
   c.resolve(TOKENS.connection).start();
 }
