@@ -45,8 +45,11 @@ async function setup() {
     Object.assign(item, { state, bytesReceived: 100, filename: `/dl/export-${item.id}.csv` });
     onChanged.emit({ id: item.id, state: { current: state } });
   };
-  const tracker = new DownloadTracker(browser.api, groups, { emit() {} });
-  return { tracker, start, finish };
+  const events: { event: string; data: unknown }[] = [];
+  const tracker = new DownloadTracker(browser.api, groups, {
+    emit: (event, data) => events.push({ event, data }),
+  });
+  return { tracker, start, finish, browser, tabId, page, events };
 }
 
 describe('download.wait (DownloadTracker.waitFor)', () => {
@@ -102,5 +105,43 @@ describe('download.wait (DownloadTracker.waitFor)', () => {
     start();
     await settle(5);
     await expect(tracker.waitFor({}, 60)).rejects.toMatchObject({ code: 'E_TIMEOUT' });
+  });
+});
+
+describe('download attribution', () => {
+  it("does not take the user's download from a page the agent also has open", async () => {
+    const { tracker, start, browser, page, events } = await setup();
+    // The user's own tab (outside the agent group) on the same page.
+    browser.createTab({ url: page });
+    const item = start({ url: 'https://shop.test/statement.pdf' });
+    await settle(5);
+    expect(events).toEqual([]);
+    expect((await tracker.list(10)).downloads).toEqual([]);
+    await expect(tracker.waitFor({ id: item.id }, 50)).rejects.toMatchObject({ code: 'E_BAD_REQUEST' });
+  });
+
+  it('takes a download whose referrer only a controlled tab has open', async () => {
+    const { tracker, start, events } = await setup();
+    const item = start();
+    await settle(5);
+    expect(events).toEqual([{ event: 'download.created', data: expect.objectContaining({ id: item.id }) }]);
+    expect((await tracker.list(10)).downloads.map((d) => d.id)).toEqual([item.id]);
+  });
+
+  it('attributes a navigation-started download only when no user tab went to that URL too', async () => {
+    const { tracker, start, browser, tabId, events } = await setup();
+    const url = 'https://files.test/export.csv';
+    browser.navigate(tabId, url); // the agent's link click turns into a download
+    const ours = start({ url, referrer: undefined });
+    await settle(5);
+    expect(events.map((e) => e.event)).toEqual(['download.created']);
+    // The user opens the same URL in their own tab: from now on such downloads are ambiguous.
+    const user = browser.createTab({ url: 'https://news.test/' });
+    browser.navigate(user.id as number, url);
+    const theirs = start({ url, referrer: undefined });
+    await settle(5);
+    expect(events).toHaveLength(1);
+    expect((await tracker.list(10)).downloads.map((d) => d.id)).toEqual([ours.id]);
+    expect(theirs.id).not.toBe(ours.id);
   });
 });

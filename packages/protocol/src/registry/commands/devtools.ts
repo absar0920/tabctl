@@ -488,7 +488,8 @@ export const downloadCommands = [
   defineCommand({
     method: 'download.list',
     summary: 'List downloads started from controlled tabs or by download.url.',
-    description: 'Newest first, with state (in_progress, complete, interrupted), bytes and local filename.',
+    description:
+      'Newest first, with state (in_progress, complete, interrupted), bytes and local filename. A download counts as started from a controlled tab when its referrer page or URL comes from one, and from no tab outside the agent groups (the user may have the same page open: such a download stays theirs).',
     tabScoped: false,
     readOnly: true,
     params: { limit: LIMIT(50) },

@@ -38,16 +38,24 @@ export const summarizeDownload = (d: DownloadItem): DownloadSummary => ({
   startedAt: d.startTime,
 });
 
+/** Last top-frame navigation to a URL, by the agent's tabs and by the user's (other) tabs. */
+interface NavigationSeen {
+  agent?: number;
+  user?: number;
+}
+
 /**
  * Downloads attributed to the agent (SPEC download.*): those started by `download.url` and those
  * initiated from controlled tabs. Browsers do not report the source tab of a download, so attribution
  * uses the referrer (a page open in a controlled tab) or a recent navigation of a controlled tab to the
- * download URL (links that turn into downloads). Tracked ids persist in `storage.session`.
+ * download URL (links that turn into downloads). Either only counts when no tab outside the agent
+ * groups shares it: a user's download from the same page must not reach the agent (URL, local path).
+ * Tracked ids persist in `storage.session`.
  */
 export class DownloadTracker {
   #tracked: Set<number> | undefined;
-  /** Recent top-frame navigation URLs of controlled tabs → timestamp. */
-  readonly #navigations = new Map<string, number>();
+  /** Recent top-frame navigation URLs (of every tab) → when the agent's / the user's tabs went there. */
+  readonly #navigations = new Map<string, NavigationSeen>();
   readonly #waiters = new Map<number, Set<(item: DownloadItem) => void>>();
   /** `download.wait` calls waiting for the next attributed download to start. */
   readonly #nextWaiters = new Set<(item: DownloadItem) => void>();
@@ -233,21 +241,26 @@ export class DownloadTracker {
     return true;
   }
 
-  /** True when the download comes from a page or navigation of a controlled tab. */
+  /**
+   * True when the download comes from a page or navigation of a controlled tab, and from no tab
+   * outside the agent groups (an ambiguous download is the user's).
+   */
   async #fromControlledTab(item: DownloadItem): Promise<boolean> {
     const now = Date.now();
-    for (const [url, ts] of this.#navigations)
-      if (now - ts > NAVIGATION_WINDOW_MS) this.#navigations.delete(url);
-    if (this.#navigations.has(item.url) || (item.finalUrl && this.#navigations.has(item.finalUrl)))
-      return true;
+    const recent = (ts: number | undefined) => ts !== undefined && now - ts <= NAVIGATION_WINDOW_MS;
+    this.#prune(now);
+    const urls = [item.url, ...(item.finalUrl && item.finalUrl !== item.url ? [item.finalUrl] : [])];
+    const seen = urls.map((url) => this.#navigations.get(url));
+    if (seen.some((s) => recent(s?.user))) return false;
+    if (seen.some((s) => recent(s?.agent))) return true;
     if (!item.referrer) return false;
-    const tabs = await this.api.tabs.query({});
-    return tabs.some(
-      (t) =>
-        t.id !== undefined &&
-        this.groups.groupOf(t.id) !== undefined &&
-        (t.url === item.referrer || t.pendingUrl === item.referrer),
-    );
+    let agent = false;
+    for (const t of await this.api.tabs.query({})) {
+      if (t.id === undefined || (t.url !== item.referrer && t.pendingUrl !== item.referrer)) continue;
+      if (this.groups.groupOf(t.id) === undefined) return false; // the user has that page open too
+      agent = true;
+    }
+    return agent;
   }
 
   readonly #onCreated = (item: DownloadItem): void => {
@@ -281,9 +294,19 @@ export class DownloadTracker {
     })();
   };
 
+  /** Drops navigations older than the attribution window. */
+  #prune(now: number): void {
+    for (const [url, seen] of this.#navigations)
+      if (Math.max(seen.agent ?? 0, seen.user ?? 0) < now - NAVIGATION_WINDOW_MS)
+        this.#navigations.delete(url);
+  }
+
   readonly #onBeforeNavigate = (details: WebNavigationDetails): void => {
-    if (details.frameId === 0 && this.groups.groupOf(details.tabId) !== undefined) {
-      this.#navigations.set(details.url, Date.now());
-    }
+    if (details.frameId !== 0) return;
+    if (this.#navigations.size >= 1_000) this.#prune(Date.now());
+    const seen = this.#navigations.get(details.url) ?? {};
+    if (this.groups.groupOf(details.tabId) !== undefined) seen.agent = Date.now();
+    else seen.user = Date.now();
+    this.#navigations.set(details.url, seen);
   };
 }

@@ -423,7 +423,9 @@ scroll it into view.
   controlled tab (`anyUrl` lifts it). `network.block` rules are DNR session rules with
   `condition.tabIds = [tab]`, rebuilt from `getSessionRules()` (stateless). Downloads count as the
   agent's when started by `download.url`, or when their referrer is a controlled tab's URL or their URL
-  was a recent navigation of a controlled tab.
+  was a recent (60 s) top-frame navigation of a controlled tab — only when no tab outside the agent groups
+  shares that referrer or navigation URL (such a download may be the user's: its URL and local path never
+  reach the agent).
 * **Firefox manifest** declares `gecko_android.strict_min_version: 142.0` (data-collection key) and its own
   `content_security_policy.extension_pages` (`script-src 'self'; object-src 'self'`): Firefox's MV3 default
   adds `upgrade-insecure-requests`, which would turn the daemon's `ws://127.0.0.1` into `wss://`.
