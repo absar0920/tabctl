@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { createManifest, GECKO_ID } from '../scripts/manifest.mjs';
+
+const pkg = { version: '1.2.3', description: 'd' };
+
+describe('manifest generator', () => {
+  it('chrome: service worker, debugger and pageCapture', () => {
+    const m = createManifest('chrome', pkg) as Record<string, unknown> & { permissions: string[] };
+    expect(m).toMatchObject({
+      manifest_version: 3,
+      version: '1.2.3',
+      background: { service_worker: 'background.js' },
+    });
+    expect(m.permissions).toEqual(
+      expect.arrayContaining([
+        'tabs',
+        'tabGroups',
+        'scripting',
+        'storage',
+        'debugger',
+        'pageCapture',
+        'alarms',
+        'webNavigation',
+        'cookies',
+        'downloads',
+        'declarativeNetRequestWithHostAccess',
+      ]),
+    );
+    expect(m.host_permissions).toEqual(['<all_urls>']);
+    expect(m.browser_specific_settings).toBeUndefined();
+  });
+
+  it('firefox: background scripts, gecko id, no chromium-only permissions', () => {
+    const m = createManifest('firefox', pkg) as Record<string, unknown> & { permissions: string[] };
+    expect(m.background).toEqual({ scripts: ['background.js'] });
+    expect(m.browser_specific_settings).toMatchObject({
+      gecko: { id: GECKO_ID, strict_min_version: expect.any(String) },
+    });
+    expect(m.permissions).not.toContain('debugger');
+    expect(m.permissions).not.toContain('pageCapture');
+    expect(m.permissions).toContain('tabGroups');
+    expect(() => createManifest('safari' as never, pkg)).toThrow(/Unknown target/);
+  });
+});

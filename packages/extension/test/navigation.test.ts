@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
+import { BrowserNavigationWaiter } from '../src/background/tabs/navigation.js';
+import { FakeBrowser, settle } from './fakes/fake-browser.js';
+
+function setup(options: { webNavigation?: boolean } = {}) {
+  const browser = new FakeBrowser({ autoLoad: false, ...options });
+  browser.createWindow();
+  const tab = browser.createTab({ url: 'https://a.test/' });
+  const waiter = new BrowserNavigationWaiter(browser.api, new ScriptingPageScripts(browser.api));
+  return { browser, tabId: tab.id as number, waiter };
+}
+
+describe('BrowserNavigationWaiter', () => {
+  for (const webNavigation of [true, false]) {
+    it(`expect() resolves on the new document's load (webNavigation=${webNavigation})`, async () => {
+      const { browser, tabId, waiter } = setup({ webNavigation });
+      const pending = waiter.expect(tabId, 'load', 1000);
+      let done = false;
+      void pending.done.then(() => {
+        done = true;
+      });
+      // A 'complete' for the old document (before the navigation started) is ignored.
+      browser.events.tabUpdated.emit(tabId, { status: 'complete' }, browser.query({})[0] as never);
+      await settle();
+      expect(done).toBe(false);
+      browser.navigate(tabId, 'https://b.test/');
+      await settle();
+      expect(done).toBe(false);
+      browser.finishLoad(tabId);
+      await pending.done;
+    });
+  }
+
+  it('resolves domcontentloaded before load', async () => {
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'domcontentloaded', 1000);
+    browser.navigate(tabId, 'https://b.test/');
+    browser.events.navDcl.emit({ tabId, frameId: 0, url: 'https://b.test/', timeStamp: 0 });
+    await pending.done;
+  });
+
+  it('resolves same-document navigations immediately', async () => {
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'load', 1000);
+    browser.events.navFragment.emit({ tabId, frameId: 0, url: 'https://a.test/#x', timeStamp: 0 });
+    await pending.done;
+  });
+
+  it('rejects with E_NAVIGATION on network errors (ignoring subframes)', async () => {
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'load', 1000);
+    browser.events.navError.emit({
+      tabId,
+      frameId: 3,
+      url: 'https://ads.test/',
+      timeStamp: 0,
+      error: 'net::ERR_FAILED',
+    });
+    browser.events.navError.emit({
+      tabId,
+      frameId: 0,
+      url: 'https://nx.test/',
+      timeStamp: 0,
+      error: 'net::ERR_NAME_NOT_RESOLVED',
+    });
+    await expect(pending.done).rejects.toMatchObject({
+      code: 'E_NAVIGATION',
+      message: expect.stringMatching(/ERR_NAME_NOT_RESOLVED/),
+    });
+  });
+
+  it('treats an aborted navigation that left a loaded page as done', async () => {
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'load', 1000);
+    browser.events.navError.emit({
+      tabId,
+      frameId: 0,
+      url: 'https://file.test/x.zip',
+      timeStamp: 0,
+      error: 'net::ERR_ABORTED',
+    });
+    await pending.done;
+  });
+
+  it('times out with E_TIMEOUT and rejects when the tab closes', async () => {
+    const { browser, tabId, waiter } = setup();
+    await expect(waiter.expect(tabId, 'load', 20).done).rejects.toMatchObject({ code: 'E_TIMEOUT' });
+    const pending = waiter.expect(tabId, 'load', 1000);
+    browser.removeTab(tabId);
+    await expect(pending.done).rejects.toMatchObject({ code: 'E_TAB_NOT_FOUND' });
+  });
+
+  it('cancel() detaches every listener', async () => {
+    const { browser, tabId, waiter } = setup();
+    const before = browser.events.tabUpdated.listeners.size + browser.events.navCompleted.listeners.size;
+    const pending = waiter.expect(tabId, 'load', 50);
+    pending.cancel();
+    expect(browser.events.tabUpdated.listeners.size + browser.events.navCompleted.listeners.size).toBe(
+      before,
+    );
+    await settle(80); // the timeout must not fire an unhandled rejection
+  });
+
+  it('waitForState resolves at once for loaded tabs and waits for loading ones', async () => {
+    const { browser, tabId, waiter } = setup();
+    await waiter.waitForState(tabId, 'load', 100);
+    browser.navigate(tabId, 'https://c.test/');
+    const waiting = waiter.waitForState(tabId, 'load', 1000);
+    browser.finishLoad(tabId);
+    await waiting;
+    await expect(waiter.waitForState(4242, 'load', 100)).rejects.toMatchObject({ code: 'E_TAB_NOT_FOUND' });
+  });
+
+  it('ignores a late "complete" of the initial about:blank while the real URL is pending', async () => {
+    const { browser, tabId, waiter } = setup();
+    const tab = browser.tabs.get(tabId) as { status?: string; pendingUrl?: string };
+    tab.status = 'loading';
+    tab.pendingUrl = 'https://target.test/';
+    let done = false;
+    const waiting = waiter.waitForState(tabId, 'load', 1000).then(() => {
+      done = true;
+    });
+    browser.events.tabUpdated.emit(tabId, { status: 'complete' }, { ...browser.query({})[0] } as never);
+    await settle();
+    expect(done).toBe(false);
+    delete tab.pendingUrl;
+    browser.finishLoad(tabId);
+    await waiting;
+  });
+
+  it('networkidle runs the in-page probe after load', async () => {
+    const { browser, tabId, waiter } = setup();
+    const probes: unknown[][] = [];
+    browser.scriptHandler = (_f, args) => {
+      probes.push(args);
+      return true;
+    };
+    await waiter.waitForState(tabId, 'networkidle', 1000);
+    expect(probes).toEqual([[500, 1000]]);
+    browser.scriptHandler = () => false;
+    await expect(waiter.waitForState(tabId, 'networkidle', 1000)).rejects.toMatchObject({
+      code: 'E_TIMEOUT',
+    });
+  });
+
+  it('waitForUrl matches the current or a future URL', async () => {
+    const { browser, tabId, waiter } = setup();
+    expect(await waiter.waitForUrl(tabId, 'a.test', 100)).toBe('https://a.test/');
+    const later = waiter.waitForUrl(tabId, '*/done', 1000);
+    browser.navigate(tabId, 'https://a.test/done');
+    expect(await later).toBe('https://a.test/done');
+    await expect(waiter.waitForUrl(tabId, '/zzz/', 20)).rejects.toMatchObject({ code: 'E_TIMEOUT' });
+  });
+});

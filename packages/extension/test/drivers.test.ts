@@ -1,0 +1,300 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CdpDriver, remoteValue, withArgs } from '../src/background/drivers/cdp.js';
+import { DebuggerSessions } from '../src/background/drivers/cdp-sessions.js';
+import type { Driver } from '../src/background/drivers/driver.js';
+import { ScriptingDriver } from '../src/background/drivers/scripting.js';
+import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
+import { OptionDriverSelector } from '../src/background/drivers/selector.js';
+import { VirtualGroupProvider } from '../src/background/groups/virtual.js';
+import { FakeBrowser } from './fakes/fake-browser.js';
+import { chromeEnv, settingsFor, silentLogger } from './fakes/helpers.js';
+
+async function setup() {
+  const browser = new FakeBrowser();
+  browser.createWindow();
+  const groups = new VirtualGroupProvider(browser.api);
+  await groups.init();
+  const { tabId } = await groups.create({ title: 'A', color: 'blue' });
+  const debuggerApi = browser.api.debugger;
+  if (!debuggerApi) throw new Error('no debugger');
+  const sessions = new DebuggerSessions(debuggerApi, groups, silentLogger, 1000);
+  return { browser, groups, tabId, sessions };
+}
+
+describe('DebuggerSessions', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('attaches lazily once, detaches after idle time', async () => {
+    const { browser, tabId, sessions } = await setup();
+    expect(browser.attached.size).toBe(0);
+    await Promise.all([sessions.send(tabId, 'A.one'), sessions.send(tabId, 'A.two')]);
+    expect(browser.attached.has(tabId)).toBe(true);
+    expect(browser.sentCommands.map((c) => c.method)).toEqual(['A.one', 'A.two']);
+    await vi.advanceTimersByTimeAsync(900);
+    await sessions.send(tabId, 'A.three'); // resets the idle timer
+    await vi.advanceTimersByTimeAsync(900);
+    expect(sessions.isAttached(tabId)).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sessions.isAttached(tabId)).toBe(false);
+    expect(browser.attached.has(tabId)).toBe(false);
+  });
+
+  it('hold() keeps the debugger attached until released', async () => {
+    const { tabId, sessions } = await setup();
+    const release = await sessions.hold(tabId);
+    await sessions.send(tabId, 'X.y');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sessions.isAttached(tabId)).toBe(true);
+    release();
+    release();
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(sessions.isAttached(tabId)).toBe(false);
+  });
+
+  it('fans events out per tab and method, including wildcard', async () => {
+    const { browser, tabId, sessions } = await setup();
+    const exact = vi.fn();
+    const any = vi.fn();
+    const off = sessions.on(tabId, 'Runtime.consoleAPICalled', exact);
+    sessions.on(tabId, '*', any);
+    await sessions.send(tabId, 'Runtime.enable');
+    browser.events.cdpEvent.emit({ tabId }, 'Runtime.consoleAPICalled', { a: 1 });
+    browser.events.cdpEvent.emit({ tabId: tabId + 1 }, 'Runtime.consoleAPICalled', { a: 2 });
+    browser.events.cdpEvent.emit({ tabId }, 'Network.requestWillBeSent', { b: 1 });
+    expect(exact).toHaveBeenCalledWith({ a: 1 }, 'Runtime.consoleAPICalled', undefined);
+    expect(any).toHaveBeenCalledTimes(2);
+    off();
+    browser.events.cdpEvent.emit({ tabId }, 'Runtime.consoleAPICalled', { a: 3 });
+    expect(exact).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets sessions the browser detached and re-attaches on the next command', async () => {
+    const { browser, tabId, sessions } = await setup();
+    const detached = vi.fn();
+    sessions.onDetach(detached);
+    await sessions.send(tabId, 'A.b');
+    browser.attached.delete(tabId);
+    browser.events.cdpDetach.emit({ tabId }, 'canceled_by_user');
+    expect(detached).toHaveBeenCalledWith({ tabId, reason: 'canceled_by_user' });
+    await sessions.send(tabId, 'A.c');
+    expect(browser.attached.has(tabId)).toBe(true);
+  });
+
+  it('re-attaches once when the browser says it is not attached', async () => {
+    const { browser, tabId, sessions } = await setup();
+    await sessions.send(tabId, 'A.b');
+    browser.attached.delete(tabId); // detached behind our back, no event
+    await expect(sessions.send(tabId, 'A.c')).resolves.toBeDefined();
+    expect(browser.attached.has(tabId)).toBe(true);
+  });
+
+  it('maps attach and command failures to tabctl errors', async () => {
+    const { browser, tabId, sessions } = await setup();
+    browser.attached.add(tabId); // someone else (DevTools) is attached
+    await expect(sessions.send(tabId, 'A.b')).rejects.toMatchObject({ code: 'E_PERMISSION' });
+    browser.attached.delete(tabId);
+    browser.cdpHandler = () => {
+      throw new Error('Cannot access a chrome-extension:// URL of different extension');
+    };
+    await expect(sessions.send(tabId, 'Page.navigate')).rejects.toMatchObject({ code: 'E_PERMISSION' });
+    browser.cdpHandler = () => {
+      throw new Error('weird');
+    };
+    await expect(sessions.send(tabId, 'Page.foo')).rejects.toMatchObject({
+      code: 'E_INTERNAL',
+      message: 'CDP Page.foo failed: weird',
+    });
+  });
+
+  it('detaches when the tab leaves its agent group', async () => {
+    const { browser, groups, tabId, sessions } = await setup();
+    await sessions.send(tabId, 'A.b');
+    await groups.removeTab(tabId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(browser.attached.has(tabId)).toBe(false);
+    await sessions.dispose();
+  });
+});
+
+describe('CdpDriver', () => {
+  it('evaluates by value and maps exceptions', async () => {
+    const { browser, tabId, sessions } = await setup();
+    const driver = new CdpDriver(sessions);
+    browser.cdpHandler = (method, params) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'F' } } };
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 9 };
+      const expression = (params as { expression: string }).expression;
+      if (expression.includes('throw')) {
+        return {
+          result: { type: 'object' },
+          exceptionDetails: {
+            text: 'Uncaught',
+            exception: { type: 'object', description: 'Error: bad\n    at x' },
+          },
+        };
+      }
+      return { result: { type: 'number', value: 42 } };
+    };
+    expect(await driver.evaluate(tabId, { expression: '6*7', world: 'main', awaitPromise: true })).toBe(42);
+    expect(browser.sentCommands.at(-1)?.params).toMatchObject({ returnByValue: true, awaitPromise: true });
+    await driver.evaluate(tabId, {
+      expression: 'args[0]',
+      world: 'isolated',
+      awaitPromise: false,
+      args: [1],
+    });
+    expect(browser.sentCommands.at(-1)?.params).toMatchObject({
+      contextId: 9,
+      expression: '((args) => (args[0]\n))([1])',
+    });
+    await expect(
+      driver.evaluate(tabId, { expression: 'throw 1', world: 'main', awaitPromise: true }),
+    ).rejects.toMatchObject({
+      code: 'E_SCRIPT_ERROR',
+      message: 'Error: bad',
+    });
+    await sessions.dispose();
+  });
+
+  it('converts remote values', () => {
+    expect(remoteValue({ type: 'undefined' })).toBeNull();
+    expect(remoteValue({ type: 'number', unserializableValue: 'NaN' })).toBeNaN();
+    expect(remoteValue({ type: 'number', unserializableValue: '-0' })).toBe(-0);
+    expect(remoteValue({ type: 'bigint', unserializableValue: '12n' })).toBe('12n');
+    expect(remoteValue({ type: 'object', value: { a: 1 } })).toEqual({ a: 1 });
+    expect(withArgs('1', undefined)).toBe('1');
+  });
+
+  it('dispatches trusted key and mouse sequences', async () => {
+    const { browser, tabId, sessions } = await setup();
+    const driver = new CdpDriver(sessions);
+    await driver.press(tabId, 'Control+a');
+    const keys = browser.sentCommands.map(
+      (c) => c.params as { type: string; key: string; modifiers: number },
+    );
+    expect(keys.map((k) => `${k.type}:${k.key}:${k.modifiers}`)).toEqual([
+      'rawKeyDown:Control:2',
+      'rawKeyDown:a:2',
+      'keyUp:a:2',
+      'keyUp:Control:0',
+    ]);
+    browser.sentCommands.length = 0;
+    await driver.press(tabId, 'x');
+    expect(browser.sentCommands[0]?.params).toMatchObject({ type: 'keyDown', text: 'x' });
+    browser.sentCommands.length = 0;
+    await driver.mouse(tabId, { action: 'click', x: 5, y: 6, clickCount: 2 });
+    expect(browser.sentCommands.map((c) => (c.params as { type: string; clickCount?: number }).type)).toEqual(
+      ['mouseMoved', 'mousePressed', 'mouseReleased', 'mousePressed', 'mouseReleased'],
+    );
+    expect(browser.sentCommands[3]?.params).toMatchObject({ clickCount: 2, button: 'left', x: 5, y: 6 });
+    await driver.insertText(tabId, 'hi');
+    expect(browser.sentCommands.at(-1)).toMatchObject({ method: 'Input.insertText', params: { text: 'hi' } });
+    await sessions.dispose();
+  });
+
+  it('captures full-page screenshots from layout metrics', async () => {
+    const { browser, tabId, sessions } = await setup();
+    browser.cdpHandler = (method) =>
+      method === 'Page.getLayoutMetrics'
+        ? { cssContentSize: { width: 800.4, height: 3000 } }
+        : { data: 'BASE64' };
+    const shot = await new CdpDriver(sessions).screenshot(tabId, {
+      format: 'jpeg',
+      quality: 70,
+      fullPage: true,
+    });
+    expect(shot).toEqual({ data: 'BASE64', format: 'jpeg' });
+    expect(browser.sentCommands.at(-1)?.params).toMatchObject({
+      format: 'jpeg',
+      quality: 70,
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: 801, height: 3000, scale: 1 },
+    });
+    await sessions.dispose();
+  });
+});
+
+describe('ScriptingDriver', () => {
+  it('runs page functions and unwraps their outcome', async () => {
+    const { browser, tabId } = await setup();
+    const scripts = new ScriptingPageScripts(browser.api);
+    const driver = new ScriptingDriver(browser.api, scripts);
+    const calls: { name: string; args: unknown[] }[] = [];
+    browser.scriptHandler = (func, args) => {
+      calls.push({ name: func.name, args });
+      if (func.name === 'pageEvaluate') return { ok: false, error: 'EvalError: blocked by CSP' };
+      return { ok: true, value: null };
+    };
+    await expect(
+      driver.evaluate(tabId, { expression: '1', world: 'main', awaitPromise: true }),
+    ).rejects.toMatchObject({
+      code: 'E_SCRIPT_ERROR',
+      hint: expect.stringMatching(/Content-Security-Policy/),
+    });
+    await driver.press(tabId, 'Shift+Tab');
+    await driver.mouse(tabId, { action: 'click', x: 1, y: 2, button: 'right' });
+    await driver.insertText(tabId, 'hey');
+    expect(calls.map((c) => c.name)).toEqual(['pageEvaluate', 'pageKeyboard', 'pageMouse', 'pageKeyboard']);
+    expect(calls[1]?.args[0]).toMatchObject({ key: { key: 'Tab', modifiers: 8 } });
+    expect(calls[2]?.args[0]).toMatchObject({ action: 'click', button: 2, clickCount: 1 });
+    expect(calls[3]?.args[0]).toEqual({ text: 'hey' });
+  });
+
+  it('activates the tab before captureVisibleTab and refuses full-page captures', async () => {
+    const { browser, tabId } = await setup();
+    const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api));
+    expect(await driver.screenshot(tabId, { format: 'png' })).toEqual({ data: 'AAAA', format: 'png' });
+    expect(browser.tabs.get(tabId)?.active).toBe(true);
+    await expect(driver.screenshot(tabId, { format: 'png', fullPage: true })).rejects.toMatchObject({
+      code: 'E_UNSUPPORTED',
+    });
+  });
+
+  it('reports a missing scripting API and page errors', async () => {
+    const browser = new FakeBrowser();
+    browser.createWindow();
+    const tab = browser.createTab({});
+    const scripts = new ScriptingPageScripts({ ...browser.api, scripting: undefined } as never);
+    await expect(scripts.run(tab.id as number, () => 1, [])).rejects.toMatchObject({ code: 'E_UNSUPPORTED' });
+    const real = new ScriptingPageScripts(browser.api);
+    browser.scriptHandler = () => {
+      throw new Error('ReferenceError: x is not defined');
+    };
+    await expect(real.run(tab.id as number, () => 1, [])).rejects.toMatchObject({ code: 'E_SCRIPT_ERROR' });
+    browser.scriptHandler = () => {
+      throw new Error('Cannot access contents of url "chrome://settings/".');
+    };
+    await expect(real.run(tab.id as number, () => 1, [])).rejects.toThrow(/Cannot access/);
+  });
+});
+
+describe('OptionDriverSelector', () => {
+  const scripting = { kind: 'scripting' } as Driver;
+  const cdp = { kind: 'cdp' } as Driver;
+
+  it('honours auto / always / never', async () => {
+    const settings = await settingsFor(new FakeBrowser());
+    const s = new OptionDriverSelector(settings, chromeEnv(), scripting, cdp);
+    expect(s.select().kind).toBe('scripting');
+    expect(s.select('preferred').kind).toBe('cdp');
+    expect(s.select('required').kind).toBe('cdp');
+    await settings.update({ debugger: 'always' });
+    expect(s.select().kind).toBe('cdp');
+    await settings.update({ debugger: 'never' });
+    expect(s.cdpAvailable()).toBe(false);
+    expect(s.select('preferred').kind).toBe('scripting');
+    expect(() => s.select('required')).toThrow(
+      expect.objectContaining({ code: 'E_UNSUPPORTED', hint: expect.stringMatching(/options/) }),
+    );
+  });
+
+  it('falls back to scripting without the debugger capability', async () => {
+    const settings = await settingsFor(new FakeBrowser());
+    const s = new OptionDriverSelector(settings, chromeEnv(['scripting']), scripting, undefined);
+    expect(s.select('preferred').kind).toBe('scripting');
+    expect(() => s.select('required')).toThrow(
+      expect.objectContaining({ hint: expect.stringMatching(/Chromium/) }),
+    );
+  });
+});

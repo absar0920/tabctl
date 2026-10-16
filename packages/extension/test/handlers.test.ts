@@ -1,0 +1,207 @@
+import { COMMANDS, type RequestFrame, type ResponseFrame } from '@tabctl/protocol';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { SocketLike } from '../src/background/connection/connection.js';
+import { createBackgroundContainer, startBackground } from '../src/background/container.js';
+import { TOKENS } from '../src/background/tokens.js';
+import { FakeBrowser, settle } from './fakes/fake-browser.js';
+import { chromeEnv, silentLogger } from './fakes/helpers.js';
+
+const idleSocket = (): SocketLike => ({
+  readyState: 0,
+  send() {},
+  close() {},
+  onopen: null,
+  onmessage: null,
+  onclose: null,
+  onerror: null,
+});
+
+async function boot(options: { nativeGroups?: boolean } = {}) {
+  const browser = new FakeBrowser(options);
+  browser.createWindow();
+  const env = chromeEnv(options.nativeGroups === false ? ['scripting', 'webNavigation'] : undefined);
+  const container = createBackgroundContainer({
+    api: browser.api,
+    environment: env,
+    logger: silentLogger,
+    socketFactory: idleSocket,
+  });
+  await startBackground(container);
+  const dispatcher = container.resolve(TOKENS.dispatcher);
+  let n = 0;
+  const call = async (method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> => {
+    const req: RequestFrame = { t: 'req', id: `r${++n}`, method, params, timeoutMs: 2000 };
+    return dispatcher.handle(req);
+  };
+  const ok = async <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => {
+    const res = await call(method, params);
+    if (!res.ok) throw new Error(`${method}: ${res.error.code} ${res.error.message}`);
+    return res.result as T;
+  };
+  return { browser, container, call, ok };
+}
+
+type TabInfo = {
+  id: number;
+  groupId: number | null;
+  current: boolean;
+  url: string;
+  status: string;
+  pinned: boolean;
+  muted: boolean;
+  active: boolean;
+};
+
+describe('group and tab handlers (wired through the composition root)', () => {
+  let h: Awaited<ReturnType<typeof boot>>;
+  beforeEach(async () => {
+    h = await boot();
+  });
+
+  it('registers a handler for every group.* and tab.* command', () => {
+    const registry = h.container.resolve(TOKENS.handlerRegistry);
+    const wanted = COMMANDS.filter((c) => /^(group|tab)\./.test(c.method)).map((c) => c.method);
+    expect(registry.methods().sort()).toEqual(wanted.sort());
+  });
+
+  it('tab.open auto-creates the agent group, waits for load and becomes current', async () => {
+    const tab = await h.ok<TabInfo>('tab.open', { url: 'example.com' });
+    expect(tab).toMatchObject({ url: 'https://example.com', status: 'complete', current: true });
+    expect(tab.groupId).not.toBeNull();
+    const { groups } = await h.ok<{ groups: { title: string; tabs: TabInfo[]; native: boolean }[] }>(
+      'group.list',
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ title: '🤖 Agent', native: true });
+    const second = await h.ok<TabInfo>('tab.open', { url: 'localhost:3000', wait: 'none' });
+    expect(second).toMatchObject({ groupId: tab.groupId, url: 'http://localhost:3000' });
+    const info = await h.ok<TabInfo>('tab.info');
+    expect(info.id).toBe(second.id);
+  });
+
+  it('tab.open fails with E_NO_GROUP when auto-create is off', async () => {
+    await h.container.resolve(TOKENS.settings).update({ autoCreateGroup: false });
+    expect(await h.call('tab.open', { url: 'https://a.test' })).toMatchObject({
+      ok: false,
+      error: { code: 'E_NO_GROUP' },
+    });
+  });
+
+  it('only lists controlled tabs and filters by group', async () => {
+    const a = await h.ok<TabInfo>('tab.open', { url: 'https://a.test' });
+    h.browser.createTab({ url: 'https://outside.test' });
+    const g2 = await h.ok<{ groupId: number; tabId: number }>('group.create', {
+      title: 'Two',
+      url: 'https://b.test',
+    });
+    expect((await h.ok<{ tabs: TabInfo[] }>('tab.list')).tabs.map((t) => t.id).sort()).toEqual(
+      [a.id, g2.tabId].sort(),
+    );
+    expect(
+      (await h.ok<{ tabs: TabInfo[] }>('tab.list', { groupId: g2.groupId })).tabs.map((t) => t.id),
+    ).toEqual([g2.tabId]);
+    expect(await h.call('tab.list', { groupId: 31337 })).toMatchObject({
+      ok: false,
+      error: { code: 'E_NO_GROUP' },
+    });
+  });
+
+  it('navigates, reloads, selects, activates, mutes, zooms, duplicates and closes', async () => {
+    const a = await h.ok<TabInfo>('tab.open', { url: 'https://a.test' });
+    const b = await h.ok<TabInfo>('tab.open', { url: 'https://b.test' });
+    expect(await h.ok('tab.navigate', { url: 'https://c.test/x' })).toMatchObject({
+      url: 'https://c.test/x',
+      status: 'complete',
+    });
+    expect(await h.ok('tab.reload', { hard: true })).toMatchObject({ url: 'https://c.test/x' });
+    expect(await h.ok<TabInfo>('tab.select', { tab: a.id })).toMatchObject({ id: a.id, current: true });
+    expect(await h.ok<TabInfo>('tab.activate')).toMatchObject({ id: a.id, active: true });
+    expect(await h.ok<TabInfo>('tab.mute')).toMatchObject({ muted: true });
+    expect(await h.ok('tab.zoom', { factor: 2 })).toEqual({ factor: 2 });
+    const dup = await h.ok<TabInfo>('tab.duplicate');
+    expect(dup).toMatchObject({ groupId: a.groupId, current: true });
+    expect(await h.ok('tab.close', { tab: dup.id })).toEqual({ closed: dup.id });
+    expect(await h.ok('tab.close', { tab: b.id })).toEqual({ closed: b.id });
+    expect((await h.ok<{ tabs: TabInfo[] }>('tab.list')).tabs.map((t) => t.id)).toEqual([a.id]);
+  });
+
+  it('back/forward are no-ops without history (and do not hang)', async () => {
+    await h.ok('tab.open', { url: 'https://a.test' });
+    h.browser.scriptHandler = () => false; // page reports no history entry
+    expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test' });
+    expect(await h.ok('tab.forward', { wait: 'none' })).toMatchObject({ url: 'https://a.test' });
+  });
+
+  it('tab.wait checks url pattern and load state', async () => {
+    await h.ok('tab.open', { url: 'https://a.test/dashboard' });
+    const res = await h.ok<{ url: string; waitedMs: number }>('tab.wait', { url: '*/dashboard' });
+    expect(res.url).toBe('https://a.test/dashboard');
+    expect(await h.call('tab.wait', { url: 'nomatch', timeoutMs: 10 })).toMatchObject({
+      ok: false,
+      error: { code: 'E_TIMEOUT' },
+    });
+  });
+
+  it('refuses to pin tabs of native groups but unpins', async () => {
+    await h.ok('tab.open', { url: 'https://a.test' });
+    expect(await h.call('tab.pin')).toMatchObject({ ok: false, error: { code: 'E_UNSUPPORTED' } });
+    expect(await h.ok<TabInfo>('tab.pin', { pinned: false })).toMatchObject({ pinned: false });
+  });
+
+  it('group.update / release / adopt / close', async () => {
+    const created = await h.ok<{ groupId: number; tabId: number; native: boolean }>('group.create', {
+      title: 'Work',
+      color: 'green',
+    });
+    expect(created.native).toBe(true);
+    expect(await h.ok('group.update', { title: 'Work 2', collapsed: true })).toEqual({
+      groupId: created.groupId,
+      title: 'Work 2',
+      color: 'green',
+      collapsed: true,
+    });
+    expect(await h.ok('group.release')).toEqual({ released: created.groupId });
+    expect(await h.call('tab.info', { tab: created.tabId })).toMatchObject({
+      ok: false,
+      error: { code: 'E_TAB_NOT_CONTROLLED' },
+    });
+    const { uncontrolled } = await h.ok<{ uncontrolled: { groupId: number }[] }>('group.list', { all: true });
+    expect(uncontrolled.map((g) => g.groupId)).toEqual([created.groupId]);
+    expect(await h.ok('group.adoptByTitle', { title: 'WORK 2' })).toMatchObject({ groupId: created.groupId });
+    expect(await h.ok('group.close')).toEqual({ closed: created.groupId, tabs: 1 });
+    expect(await h.call('group.release')).toMatchObject({ ok: false, error: { code: 'E_NO_GROUP' } });
+  });
+
+  it('emits protocol events for controlled tabs through the connection', async () => {
+    const sent: { event: string; data: unknown }[] = [];
+    const conn = h.container.resolve(TOKENS.connection);
+    // The forwarder calls sink.emit on the connection; capture it (the fake socket never connects).
+    (conn as unknown as { emit: (event: string, data: unknown) => void }).emit = (event, data) =>
+      sent.push({ event, data });
+    const tab = await h.ok<TabInfo>('tab.open', { url: 'https://a.test' });
+    await h.ok('tab.navigate', { url: 'https://b.test' });
+    await settle();
+    expect(sent.map((s) => s.event)).toEqual(
+      expect.arrayContaining(['group.created', 'tab.created', 'tab.updated', 'tab.navigated']),
+    );
+    await h.ok('tab.close', { tab: tab.id });
+    expect(sent.map((s) => s.event)).toEqual(expect.arrayContaining(['tab.removed', 'group.released']));
+    h.browser.createTab({ url: 'https://uncontrolled.test' });
+    await settle();
+    expect(sent.some((s) => JSON.stringify(s.data).includes('uncontrolled.test'))).toBe(false);
+  });
+});
+
+describe('virtual groups end to end', () => {
+  it('opens tabs in a virtual group on browsers without tab groups', async () => {
+    const h = await boot({ nativeGroups: false });
+    const tab = await h.ok<TabInfo>('tab.open', { url: 'https://a.test' });
+    expect(tab.groupId).toBe(1);
+    expect(h.browser.badges.get(tab.id)).toBe('AI');
+    expect(await h.ok<TabInfo>('tab.pin')).toMatchObject({ pinned: true });
+    expect(await h.call('group.adopt', { groupId: 1 })).toMatchObject({
+      ok: false,
+      error: { code: 'E_UNSUPPORTED' },
+    });
+  });
+});
