@@ -14,7 +14,7 @@ export const eventMatches = (patterns: readonly string[], event: string): boolea
  */
 export class EventStream implements AsyncIterableIterator<EventFrame> {
   readonly patterns: readonly string[];
-  readonly instanceId: string | undefined;
+  #instanceId: string | undefined;
   /** Number of events dropped because the consumer fell behind. */
   dropped = 0;
   readonly #queue: EventFrame[] = [];
@@ -28,18 +28,35 @@ export class EventStream implements AsyncIterableIterator<EventFrame> {
     onClose: (stream: EventStream) => void,
   ) {
     this.patterns = patterns;
-    this.instanceId = instanceId;
+    this.#instanceId = instanceId;
     this.#onClose = onClose;
+  }
+
+  /** The browser instance this stream is limited to (the subscription's `target`), if any. */
+  get instanceId(): string | undefined {
+    return this.#instanceId;
   }
 
   get closed(): boolean {
     return this.#done;
   }
 
+  /**
+   * @internal Limits the stream to one instance once the subscription answered (events can arrive in
+   * the same read as that answer, so the stream exists, and buffers, before it). Drops buffered events
+   * of other instances.
+   */
+  bind(instanceId: string | undefined): void {
+    this.#instanceId = instanceId;
+    if (instanceId === undefined) return;
+    const kept = this.#queue.filter((frame) => frame.instanceId === instanceId);
+    this.#queue.splice(0, this.#queue.length, ...kept);
+  }
+
   /** @internal Called by the client for every event frame. */
   push(frame: EventFrame): void {
     if (this.#done) return;
-    if (this.instanceId !== undefined && frame.instanceId !== this.instanceId) return;
+    if (this.#instanceId !== undefined && frame.instanceId !== this.#instanceId) return;
     if (!eventMatches(this.patterns, frame.event)) return;
     if (this.#waiter) {
       const waiter = this.#waiter;

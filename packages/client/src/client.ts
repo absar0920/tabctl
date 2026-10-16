@@ -231,14 +231,23 @@ export class TabctlClient {
    */
   async subscribe(events: readonly string[] = [], options: SubscribeOptions = {}): Promise<EventStream> {
     const params = events.length > 0 ? { events: [...events] } : {};
-    const result = await this.call<{ instanceId?: string }>(
-      'events.subscribe',
-      params,
-      options.target === undefined ? {} : { target: options.target },
-    );
-    const stream = new EventStream([...events], result.instanceId, (s) => this.#streams.delete(s));
+    // Registered before the request: the daemon may send the first events right behind its answer, and
+    // frames of one socket read are dispatched synchronously, before the answer's continuation runs.
+    const stream = new EventStream([...events], undefined, (s) => this.#streams.delete(s));
+    if (!this.#isClosed) this.#streams.add(stream);
+    let result: { instanceId?: string };
+    try {
+      result = await this.call<{ instanceId?: string }>(
+        'events.subscribe',
+        params,
+        options.target === undefined ? {} : { target: options.target },
+      );
+    } catch (error) {
+      stream.close();
+      throw error;
+    }
+    stream.bind(result.instanceId);
     if (this.#isClosed) stream.end();
-    else this.#streams.add(stream);
     return stream;
   }
 

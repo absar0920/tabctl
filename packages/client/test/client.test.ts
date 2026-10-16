@@ -223,6 +223,46 @@ describe('TabctlClient.subscribe', () => {
     expect(fromI2.closed).toBe(true);
   });
 
+  it('keeps events that arrive in the same read as the subscription answer', async () => {
+    const { channel, client } = await connected((c) => {
+      // One socket chunk: the answer and the first events are dispatched in one synchronous loop.
+      c.reply = (req) => {
+        queueMicrotask(() => {
+          const answer = req.target ? { subscribed: ['*'], instanceId: 'i-2' } : { subscribed: ['*'] };
+          c.receive({ t: 'res', id: req.id, ok: true, result: answer });
+          c.receive({ t: 'evt', event: 'tab.updated', instanceId: 'i-1', data: 'first' });
+          c.receive({ t: 'evt', event: 'tab.updated', instanceId: 'i-2', data: 'second' });
+        });
+        return undefined;
+      };
+    });
+    const all = await client.subscribe(['tab.updated']);
+    expect((await all.next()).value).toMatchObject({ data: 'first' });
+    expect((await all.next()).value).toMatchObject({ data: 'second' });
+    const targeted = await client.subscribe(['tab.updated'], { target: 'b' });
+    expect(targeted.instanceId).toBe('i-2');
+    // Buffered before the answer named the instance: only that instance's events are kept.
+    expect((await targeted.next()).value).toMatchObject({ data: 'second' });
+    channel.close(1000, '');
+    expect(await targeted.next()).toEqual({ value: undefined, done: true });
+  });
+
+  it('a refused subscription leaves no stream behind', async () => {
+    const { channel, client } = await connected((c) => {
+      c.reply = (req) => ({
+        t: 'res',
+        id: req.id,
+        ok: false,
+        error: { code: 'E_NO_BROWSER', message: 'no browser' },
+      });
+    });
+    await expect(client.subscribe([], { target: 'nope' })).rejects.toMatchObject({ code: 'E_NO_BROWSER' });
+    channel.reply = (req) => ({ t: 'res', id: req.id, ok: true, result: { subscribed: ['*'] } });
+    const stream = await client.subscribe();
+    channel.receive({ t: 'evt', event: 'a', data: 1 });
+    expect((await stream.next()).value).toMatchObject({ data: 1 });
+  });
+
   it('for-await loops can break out', async () => {
     const { channel, client } = await connected((c) => {
       c.reply = (req) => ({ t: 'res', id: req.id, ok: true, result: { subscribed: ['*'] } });
