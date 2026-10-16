@@ -339,7 +339,7 @@ describe('ScriptingDriver', () => {
   it('runs page functions and unwraps their outcome', async () => {
     const { browser, tabId } = await setup();
     const scripts = new ScriptingPageScripts(browser.api, allowAllTabs);
-    const driver = new ScriptingDriver(browser.api, scripts, unusedAgent);
+    const driver = new ScriptingDriver(browser.api, scripts, unusedAgent, allowAllTabs);
     const calls: { name: string; args: unknown[] }[] = [];
     browser.scriptHandler = (func, args) => {
       calls.push({ name: func.name, args });
@@ -367,6 +367,7 @@ describe('ScriptingDriver', () => {
       browser.api,
       new ScriptingPageScripts(browser.api, allowAllTabs),
       unusedAgent,
+      allowAllTabs,
     );
     browser.scriptHandler = () => ({
       ok: false,
@@ -391,11 +392,63 @@ describe('ScriptingDriver', () => {
       browser.api,
       new ScriptingPageScripts(browser.api, allowAllTabs),
       unusedAgent,
+      allowAllTabs,
     );
     expect(await driver.screenshot(tabId, { format: 'png' })).toEqual({ data: 'AAAA', format: 'png' });
     expect(browser.tabs.get(tabId)?.active).toBe(true);
     await expect(driver.screenshot(tabId, { format: 'png', fullPage: true })).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
+    });
+  });
+
+  it('never returns a capture of another tab than the agent tab', async () => {
+    const { browser, groups, tabId, control, dialogs } = await setup();
+    const access = new AgentTabAccess(groups, control, dialogs);
+    const driver = new ScriptingDriver(
+      browser.api,
+      new ScriptingPageScripts(browser.api, access),
+      unusedAgent,
+      access,
+    );
+    const windowId = browser.tabs.get(tabId)?.windowId as number;
+    const userTab = browser.createTab({ windowId, url: 'https://mail.example/' });
+    // The user brings their own tab to the front while the capture runs.
+    browser.captureHook = () => browser.updateTab(userTab.id as number, { active: true });
+    await expect(driver.screenshot(tabId, { format: 'png' })).rejects.toMatchObject({
+      code: 'E_TIMEOUT',
+      message: expect.stringMatching(/lost focus/),
+    });
+    // ... or did so during the paint delay, before the capture.
+    browser.captureHook = undefined;
+    const activate = browser.api.tabs.update.bind(browser.api.tabs);
+    browser.api.tabs.update = async (id, p) => {
+      const tab = await activate(id, p);
+      browser.updateTab(userTab.id as number, { active: true });
+      return tab;
+    };
+    let captured = 0;
+    browser.captureHook = () => captured++;
+    await expect(driver.screenshot(tabId, { format: 'png' })).rejects.toMatchObject({ code: 'E_TIMEOUT' });
+    expect(captured).toBe(0);
+    browser.api.tabs.update = activate;
+    // The tab leaves agent control while the capture runs.
+    browser.captureHook = () => void groups.removeTab(tabId);
+    await expect(driver.screenshot(tabId, { format: 'png' })).rejects.toMatchObject({
+      code: 'E_TAB_NOT_CONTROLLED',
+    });
+  });
+
+  it('reports a tab closed during the capture', async () => {
+    const { browser, tabId } = await setup();
+    const driver = new ScriptingDriver(
+      browser.api,
+      new ScriptingPageScripts(browser.api, allowAllTabs),
+      unusedAgent,
+      allowAllTabs,
+    );
+    browser.captureHook = () => browser.removeTab(tabId);
+    await expect(driver.screenshot(tabId, { format: 'png' })).rejects.toMatchObject({
+      code: 'E_TAB_NOT_FOUND',
     });
   });
 

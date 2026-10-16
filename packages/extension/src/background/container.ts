@@ -146,7 +146,10 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   });
   c.register(T.pageAgent, { useClass: ScriptingPageAgent, deps: [T.browser, T.tabAccess] });
   c.register(T.actionability, { useClass: ProbeActionability, deps: [T.pageAgent] });
-  c.register(T.scriptingDriver, { useClass: ScriptingDriver, deps: [T.browser, T.pageScripts, T.pageAgent] });
+  c.register(T.scriptingDriver, {
+    useClass: ScriptingDriver,
+    deps: [T.browser, T.pageScripts, T.pageAgent, T.tabAccess],
+  });
   c.register(T.drivers, {
     useClass: OptionDriverSelector,
     deps: [T.settings, T.environment, T.scriptingDriver, T.cdpDriver],

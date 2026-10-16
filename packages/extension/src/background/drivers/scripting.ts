@@ -3,6 +3,7 @@ import { bytesToBase64 } from '../../shared/base64.js';
 import { MAX_RESULT_BYTES, toJsonSafe } from '../../shared/json-safe.js';
 import type { BrowserApi } from '../browser/api.js';
 import type { PageAgent } from '../page/agent.js';
+import type { TabAccess } from '../tabs/access.js';
 import type {
   Driver,
   EvalResult,
@@ -47,6 +48,7 @@ export class ScriptingDriver implements Driver {
     private readonly api: BrowserApi,
     private readonly scripts: PageScripts,
     private readonly agent: PageAgent,
+    private readonly access: TabAccess,
   ) {}
 
   async evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult> {
@@ -130,16 +132,43 @@ export class ScriptingDriver implements Driver {
       await this.api.tabs.update(tabId, { active: true });
       await new Promise((resolve) => setTimeout(resolve, ACTIVATE_PAINT_MS));
     }
+    // captureVisibleTab captures whatever tab its window shows *now*, not `tabId`: the user may have
+    // switched tabs, or the tab may have moved, closed or left agent control. Check before and after.
+    const windowId = await this.#showing(tabId);
     const captureFormat = options.format === 'jpeg' ? 'jpeg' : 'png';
-    const dataUrl = await this.api.tabs.captureVisibleTab(tab.windowId, {
+    const dataUrl = await this.api.tabs.captureVisibleTab(windowId, {
       format: captureFormat,
       ...(options.quality !== undefined ? { quality: options.quality } : {}),
     });
+    await this.#showing(tabId, windowId);
     const needsProcessing =
       options.clip !== undefined || (options.scale ?? 1) !== 1 || options.format === 'webp';
     if (!needsProcessing) return { data: dataUrl.slice(dataUrl.indexOf(',') + 1), format: options.format };
     const dpr = await this.scripts.run(tabId, () => window.devicePixelRatio, []);
     return { data: await transformImage(dataUrl, options, dpr || 1), format: options.format };
+  }
+
+  /**
+   * The window in which the agent tab is the visible (active) tab right now. Throws E_TAB_NOT_CONTROLLED
+   * when it left agent control, E_TAB_NOT_FOUND when it closed, and a retryable E_TIMEOUT when another
+   * tab is in front (or it moved to another window than `windowId`): the image would show that tab.
+   */
+  async #showing(tabId: number, windowId?: number): Promise<number> {
+    this.access.assertControlled(tabId);
+    const tab = await this.api.tabs.get(tabId).catch(() => undefined);
+    if (!tab) throw new TabctlError('E_TAB_NOT_FOUND', `Tab ${tabId} closed during the screenshot.`);
+    const [front] = await this.api.tabs.query({ active: true, windowId: tab.windowId });
+    this.access.assertControlled(tabId);
+    if (!tab.active || front?.id !== tabId || (windowId !== undefined && tab.windowId !== windowId)) {
+      throw new TabctlError(
+        'E_TIMEOUT',
+        `Tab ${tabId} lost focus during the screenshot; nothing was captured.`,
+        {
+          hint: 'Another tab was brought to the front of its window (without the debugger, screenshots capture the visible tab). Retry.',
+        },
+      );
+    }
+    return tab.windowId;
   }
 }
 

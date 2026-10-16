@@ -259,6 +259,9 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   after 30 s idle or when the tab leaves the group.
 * `ScriptingDriver` (via `chrome.scripting` / `browser.scripting`): works everywhere (Firefox).
   Synthetic events, `captureVisibleTab` screenshots (activates tab first), DOM-based everything else.
+  `captureVisibleTab` captures whatever its window shows, so the agent tab must be under agent control and
+  the window's active tab right before and right after the capture; otherwise the image is discarded
+  (`E_TIMEOUT` "lost focus", retryable; `E_TAB_NOT_CONTROLLED`/`E_TAB_NOT_FOUND` when it left or closed).
 * Selection: option `debugger: auto` → CDP when the capability exists and the command benefits, else
   Scripting. Each command result includes `driver: 'cdp' | 'scripting'` when relevant.
   `DriverSelector.select('required' | 'preferred' | 'none')`; `always` prefers CDP for everything,

@@ -87,6 +87,8 @@ export class FakeBrowser {
   attached = new Set<number>();
   /** Answers CDP commands in tests. */
   cdpHandler: (method: string, params: object | undefined, target: DebuggerSession) => unknown = () => ({});
+  /** Runs inside `tabs.captureVisibleTab` (e.g. the user switching tabs while the capture runs). */
+  captureHook: ((windowId: number | undefined) => void) | undefined;
   /** `scripting.executeScript({files})` calls. */
   readonly injectedFiles: { tabId: number; files: string[] }[] = [];
   /** Runs `scripting.executeScript` funcs; default calls the function with its args. */
@@ -161,7 +163,10 @@ export class FakeBrowser {
           (this.#tab(id) as Tab & { zoom?: number }).zoom = factor;
         },
         getZoom: async (id) => (this.#tab(id) as Tab & { zoom?: number }).zoom ?? 1,
-        captureVisibleTab: async () => 'data:image/png;base64,AAAA',
+        captureVisibleTab: async (windowId) => {
+          this.captureHook?.(windowId);
+          return 'data:image/png;base64,AAAA';
+        },
         onCreated: e.tabCreated,
         onUpdated: e.tabUpdated,
         onRemoved: e.tabRemoved,
