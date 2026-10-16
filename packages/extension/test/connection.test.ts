@@ -21,12 +21,18 @@ class FakeSocket implements SocketLike {
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: ((ev: { code: number; reason: string }) => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
+  /** Like a browser on a dead peer: close() starts the closing handshake, onclose does not follow. */
+  deadPeer = false;
   constructor(readonly url: string) {}
   send(data: string): void {
     this.sent.push(JSON.parse(data));
   }
   close(code?: number, reason?: string): void {
     this.closed = { code, reason };
+    if (this.deadPeer) {
+      this.readyState = 2;
+      return;
+    }
     this.readyState = 3;
     this.onclose?.({ code: code ?? 1000, reason: reason ?? '' });
   }
@@ -248,7 +254,35 @@ describe('DaemonConnection', () => {
     expect(first.closed).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1000); // t = 8 s: silent for > 2 intervals + 5 s
     expect(first.closed?.code).toBe(4001);
-    expect(conn.status()).toMatchObject({ state: 'waiting', lastError: 'closed (4001): ping timeout' });
+    expect(conn.status()).toMatchObject({ state: 'waiting', lastError: 'ping timeout' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sockets.length).toBe(2);
+  });
+
+  it('does not wait for onclose of a dead peer before reconnecting', async () => {
+    await connect();
+    const first = socket();
+    first.deadPeer = true;
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(first.closed?.code).toBe(4001);
+    expect(first.readyState).toBe(2); // still CLOSING: the browser has not fired onclose
+    expect(conn.status()).toMatchObject({ state: 'waiting', lastError: 'ping timeout' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sockets.length).toBe(2);
+    // The late close event of the abandoned socket changes nothing.
+    first.drop(1006);
+    expect(conn.status().state).toBe('connecting');
+    expect(sockets.length).toBe(2);
+  });
+
+  it('abandons a dead peer that never completes the handshake without waiting for onclose', async () => {
+    conn.start();
+    await flush();
+    socket().deadPeer = true;
+    socket().open();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sockets[0]?.closed?.code).toBe(4000);
+    expect(conn.status()).toMatchObject({ state: 'waiting', lastError: 'handshake timed out' });
     await vi.advanceTimersByTimeAsync(100);
     expect(sockets.length).toBe(2);
   });

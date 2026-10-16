@@ -217,7 +217,7 @@ export class DaemonConnection implements Connection {
       if (current() && this.#status.state !== 'connected') {
         this.logger.warn('handshake timed out');
         this.#status.lastError = 'handshake timed out';
-        socket.close(4000, 'handshake timeout');
+        this.#abandon(4000, 'handshake timeout');
       }
     }, this.#handshakeTimeoutMs);
   }
@@ -335,8 +335,7 @@ export class DaemonConnection implements Connection {
       if (!socket) return;
       if (Date.now() - this.#lastReceived > this.#pingIntervalMs * 2 + 5_000) {
         this.logger.warn('daemon stopped answering; reconnecting');
-        this.#status.lastError = 'ping timeout';
-        socket.close(4001, 'ping timeout');
+        this.#abandon(4001, 'ping timeout');
         return;
       }
       this.#send({ t: 'ping', ts: Date.now() });
@@ -358,6 +357,16 @@ export class DaemonConnection implements Connection {
       nextRetryAt: Date.now() + delay,
       daemonVersion: undefined,
     });
+  }
+
+  /**
+   * Gives up on the current socket and schedules the next dial now. A dead peer (half-open TCP, a
+   * suspended host) never completes the closing handshake, and browsers wait up to a minute before
+   * `onclose`; the status must not stay `connected` (and the watchdog idle) meanwhile.
+   */
+  #abandon(code: number, reason: string): void {
+    this.#teardown(code, reason);
+    this.#scheduleRetry(reason);
   }
 
   #teardown(code: number, reason: string): void {
