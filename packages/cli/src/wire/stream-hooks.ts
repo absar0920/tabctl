@@ -3,7 +3,7 @@ import { MAX_TIMEOUT_MS, TabctlError } from '@tabctl/protocol';
 import type { DaemonConnector } from '../connector.js';
 import type { Io } from '../io.js';
 import type { Outcome, Printer } from '../output/printer.js';
-import { isAlive, readPid, readPidInfo } from '../pid.js';
+import { isAlive, readPidInfo } from '../pid.js';
 import type { CommandHook, WireContext } from './types.js';
 
 /**
@@ -97,10 +97,12 @@ export class DaemonStopHook implements CommandHook {
       }
       throw error;
     }
-    const pid = readPid(this.#connector.paths().pid);
-    await client.call(method, {}, ctx.call);
+    // The pid comes from the daemon this connection reached (--daemon-url may name another one than
+    // this config dir's pid file); only a daemon on this machine has a process to wait for.
+    const answer = (await client.call(method, {}, ctx.call)) as { pid?: unknown };
+    const pid = typeof answer.pid === 'number' ? answer.pid : undefined;
     await Promise.race([client.closed, delay(3_000)]);
-    if (pid !== undefined) {
+    if (pid !== undefined && client.endpoint?.local === true) {
       const deadline = Date.now() + 3_000;
       while (isAlive(pid) && Date.now() < deadline) await delay(25);
     }

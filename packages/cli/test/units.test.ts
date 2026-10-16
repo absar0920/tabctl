@@ -5,6 +5,7 @@ import type { TabctlClient } from '@tabctl/client';
 import { CLI_COMMANDS, COMMANDS, MAX_TIMEOUT_MS, NAMESPACE_TITLES, TabctlError } from '@tabctl/protocol';
 import { describe, expect, it } from 'vitest';
 import { FIREFOX_ENV, firefoxCacheDir, SystemBrowserFinder, which } from '../src/browsers/finder.js';
+import { tailLines } from '../src/commands/daemon.js';
 import type { DaemonConnector } from '../src/connector.js';
 import { renderHelp, renderRootHelp } from '../src/help.js';
 import { FileLocations } from '../src/locations.js';
@@ -12,6 +13,8 @@ import { McpToolExecutor } from '../src/mcp/tools.js';
 import { resolveOutput, StdPrinter } from '../src/output/printer.js';
 import { createHookTable } from '../src/wire/hooks.js';
 import { parseTimeout } from '../src/wire/params.js';
+import { DaemonStopHook } from '../src/wire/stream-hooks.js';
+import type { WireContext } from '../src/wire/types.js';
 import { MemoryIo } from './helpers.js';
 
 const tmp = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
@@ -84,6 +87,57 @@ describe('hooks', () => {
           );
       }
     }
+  });
+});
+
+describe('DaemonStopHook', () => {
+  const stopWith = async (endpointLocal: boolean, answerPid: number) => {
+    const dir = tmp('tabctl-stop-');
+    const pidFile = join(dir, 'daemon.pid');
+    // This config dir's pid file names a live process that is not the daemon being stopped.
+    writeFileSync(pidFile, JSON.stringify({ pid: process.pid, host: '127.0.0.1', port: 1, version: '0' }));
+    const calls: string[] = [];
+    const connector = {
+      paths: () => ({ pid: pidFile }),
+      connect: async () => ({
+        endpoint: { local: endpointLocal },
+        closed: Promise.resolve(),
+        call: async (method: string) => {
+          calls.push(method);
+          return { stopping: true, pid: answerPid };
+        },
+      }),
+    } as unknown as DaemonConnector;
+    const ctx = { command: COMMANDS.find((c) => c.method === 'daemon.stop'), call: {} } as WireContext;
+    const started = Date.now();
+    const outcome = await new DaemonStopHook(connector).execute(ctx);
+    return { outcome, calls, elapsed: Date.now() - started };
+  };
+
+  it('reports the pid of the daemon it reached, not the local pid file', async () => {
+    const { outcome, calls, elapsed } = await stopWith(false, 424242);
+    expect(calls).toEqual(['daemon.stop']);
+    expect(outcome.result).toEqual({ stopping: true, pid: 424242 });
+    expect(outcome.human).toBe('Daemon stopped (pid 424242).');
+    // A remote daemon has no local process to wait for.
+    expect(elapsed).toBeLessThan(1_000);
+  });
+
+  it('waits for a local daemon process to exit, and not for an unrelated live pid', async () => {
+    const remote = await stopWith(false, process.pid);
+    expect(remote.elapsed).toBeLessThan(1_000);
+    const local = await stopWith(true, process.pid);
+    expect(local.elapsed).toBeGreaterThanOrEqual(2_900);
+  });
+});
+
+describe('tailLines', () => {
+  it('returns the last lines, and none for a count of 0', async () => {
+    const dir = tmp('tabctl-tail-');
+    const path = join(dir, 'daemon.log');
+    writeFileSync(path, 'a\nb\nc\n');
+    expect(await tailLines(path, 2)).toEqual({ lines: ['b', 'c'], size: 6 });
+    expect(await tailLines(path, 0)).toEqual({ lines: [], size: 6 });
   });
 });
 
@@ -210,6 +264,51 @@ describe('McpToolExecutor', () => {
     expect(bad.isError).toBe(true);
     const unknown = await exec.execute('nope', {});
     expect(unknown.content[0]).toEqual({ type: 'text', text: 'E_UNKNOWN_METHOD: Unknown tool "nope"' });
+  });
+
+  it('only runs the commands tools/list advertises', async () => {
+    let contacted = false;
+    const exec = new McpToolExecutor({
+      client: async () => {
+        contacted = true;
+        return fakeClient(() => ({}));
+      },
+      call: {},
+      outputDir: tmp('tabctl-mcp-'),
+    });
+    for (const name of ['daemon_stop', 'events_subscribe', 'daemon.stop', 'events.subscribe']) {
+      const res = await exec.execute(name, {});
+      expect(res.isError, name).toBe(true);
+      expect((res.content[0] as { text: string }).text).toMatch(/^E_UNKNOWN_METHOD: Unknown tool/);
+    }
+    expect(contacted).toBe(false);
+  });
+
+  it('passes the MCP request signal to the call, so a cancelled request stops waiting', async () => {
+    let seen: AbortSignal | undefined;
+    const exec = new McpToolExecutor({
+      client: async () =>
+        ({
+          call: (_m: string, _p: unknown, options: { signal?: AbortSignal }) => {
+            seen = options.signal;
+            return new Promise((_resolve, reject) => {
+              options.signal?.addEventListener('abort', () =>
+                reject(new TabctlError('E_INTERNAL', 'Request aborted')),
+              );
+            });
+          },
+        }) as unknown as TabctlClient,
+      call: { target: 'work' },
+      outputDir: tmp('tabctl-mcp-'),
+    });
+    const controller = new AbortController();
+    const pending = exec.execute('tab_info', {}, controller.signal);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toBeDefined();
+    controller.abort();
+    const res = await pending;
+    expect(res.isError).toBe(true);
+    expect((res.content[0] as { text: string }).text).toContain('Request aborted');
   });
 
   it('reads pages in chunks: default maxChars and a note telling how to continue', async () => {

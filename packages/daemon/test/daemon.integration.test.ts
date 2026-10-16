@@ -726,7 +726,7 @@ describe('tabctld (integration)', () => {
       const client = await t.client();
       const pending = rejection(client.call('tab.info'));
       await until(() => e.requests.length === 1);
-      expect(await client.call('daemon.stop')).toEqual({ stopping: true });
+      expect(await client.call('daemon.stop')).toEqual({ stopping: true, pid: process.pid });
       expect((await pending).code).toBe('E_BROWSER_DISCONNECTED');
       await t.daemon.closed;
       expect(existsSync(join(t.dir, 'daemon.pid'))).toBe(false);

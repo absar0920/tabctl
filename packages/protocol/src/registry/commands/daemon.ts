@@ -29,7 +29,7 @@ export const daemonCommands = [
       'Gracefully shuts down tabctld: pending requests fail with E_BROWSER_DISCONNECTED. The next tabctl command auto-starts it again unless --no-autostart is given.',
     executor: 'daemon',
     tool: false,
-    result: '{stopping: true}',
+    result: '{stopping: true, pid}',
     examples: ['tabctl daemon stop'],
   }),
   defineCommand({

@@ -575,7 +575,8 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   also be a wire method or tool name (`tabctl tab.open x`, `tabctl tab_open x`). `--flag=value` and
   `--flag value`; booleans also as `--no-<flag>`; clustered boolean shorts (`-qv`); `--` ends flags;
   negative numbers are values. Array params repeat (`--keys a --keys b`) or take a JSON array literal;
-  object params take JSON; untyped values (script `args`) are parsed as JSON when possible, else strings.
+  object params take JSON; untyped values (script `args`) are parsed as JSON when possible, else strings
+  (a bare number JSON cannot carry exactly — an integer beyond 2⁵³, `1e999` — stays a string).
   `--tab` given before the command words still targets the tab param. Positionals fill `cli.positionals`
   in order (`positionalSlots()` in `@tabctl/protocol`, also used by the registry tests): slots given as
   flags are skipped while the rest fit, and with fewer positionals than open slots an optional slot before
@@ -606,8 +607,10 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
 * **Events.** `tabctl events [names…]` prints NDJSON `{event, instanceId?, data}`; without `-f` it exits
   after the first match (`--timeout` bounds the wait, `E_TIMEOUT`), with `-f` it streams until Ctrl-C.
 * **Local commands.** `schema` and `tools` are answered by the CLI from its own registry (no daemon).
-  `daemon stop` never auto-starts a daemon and waits until the process is gone.
-* **MCP.** `tabctl mcp` lists every `tool: true` registry command (`toToolDefinitions('mcp')`), validates
+  `daemon stop` never auto-starts a daemon and waits until the process is gone (`daemon.stop` answers
+  `{stopping, pid}`: the pid of the daemon reached, which is only waited for when that daemon is local).
+* **MCP.** `tabctl mcp` lists every `tool: true` registry command (`toToolDefinitions('mcp')`) and runs only
+  those (any other name is `E_UNKNOWN_METHOD`; a cancelled MCP request stops waiting for its answer), validates
   arguments with coercion, returns page text/markdown/html/map/a11y text verbatim (`page.text/markdown/html`
   default to `maxChars` 40000 there, and a cut result ends with `[truncated: showing characters a-b of n;
   call again with offset=…]`), screenshots as image

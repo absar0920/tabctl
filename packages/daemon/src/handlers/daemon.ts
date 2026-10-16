@@ -49,7 +49,7 @@ export class DaemonHandlers implements HandlerModule {
       'daemon.stop': (_params, ctx) => {
         if (ctx.inBatch) throw new TabctlError('E_BAD_REQUEST', 'daemon.stop cannot run inside a batch');
         this.#shutdown.request('daemon.stop');
-        return { stopping: true };
+        return { stopping: true, pid: this.#runtime.pid };
       },
       'browser.list': () => {
         const current = this.#instances.defaultInstance();
