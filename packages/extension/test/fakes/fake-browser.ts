@@ -85,6 +85,8 @@ export class FakeBrowser {
   readonly alarmsCreated = new Map<string, { periodInMinutes?: number }>();
   readonly sentCommands: { target: DebuggerSession; method: string; params?: object }[] = [];
   attached = new Set<number>();
+  /** Tabs another debugger client (DevTools, another extension) is attached to. */
+  foreignAttached = new Set<number>();
   /** Answers CDP commands in tests. */
   cdpHandler: (method: string, params: object | undefined, target: DebuggerSession) => unknown = () => ({});
   /** Runs inside `tabs.captureVisibleTab` (e.g. the user switching tabs while the capture runs). */
@@ -317,8 +319,9 @@ export class FakeBrowser {
     if (options.debugger !== false) {
       api.debugger = {
         attach: async (t) => {
-          if (this.attached.has(t.tabId as number))
-            throw new Error('Another debugger is already attached to the tab.');
+          // Chromium uses this one message for every double attach, its own included.
+          if (this.attached.has(t.tabId as number) || this.foreignAttached.has(t.tabId as number))
+            throw new Error(`Another debugger is already attached to the tab with id: ${t.tabId}.`);
           this.#tab(t.tabId as number);
           this.attached.add(t.tabId as number);
         },

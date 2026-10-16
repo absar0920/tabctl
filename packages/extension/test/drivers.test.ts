@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoredControlState } from '../src/background/control.js';
+import { RefCountedDomains } from '../src/background/devtools/cdp-domains.js';
 import { PendingDialogs } from '../src/background/devtools/pending-dialogs.js';
 import { CdpDriver, remoteValue, withArgs } from '../src/background/drivers/cdp.js';
 import { DebuggerSessions } from '../src/background/drivers/cdp-sessions.js';
@@ -173,11 +174,66 @@ describe('DebuggerSessions', () => {
     expect(browser.attached.has(tabId)).toBe(true);
   });
 
+  it('a silent detach is reported like a real one, so dependants re-enable their domains', async () => {
+    const { browser, tabId, sessions } = await setup();
+    const detached = vi.fn();
+    sessions.onDetach(detached);
+    const domains = new RefCountedDomains(sessions);
+    await domains.enable(tabId, 'Runtime');
+    expect(browser.sentCommands.filter((c) => c.method === 'Runtime.enable')).toHaveLength(1);
+    browser.attached.delete(tabId); // detached behind our back, no event
+    await expect(sessions.send(tabId, 'A.c')).resolves.toBeDefined();
+    expect(detached).toHaveBeenCalledWith({ tabId, reason: 'not_attached' });
+    // The old lease's count is gone with the old session: a new user really enables the domain again.
+    await domains.enable(tabId, 'Runtime');
+    expect(browser.sentCommands.filter((c) => c.method === 'Runtime.enable')).toHaveLength(2);
+  });
+
+  it('the session re-attached after a silent detach still detaches when idle', async () => {
+    const { browser, tabId, sessions } = await setup();
+    await sessions.send(tabId, 'A.b');
+    browser.attached.delete(tabId);
+    await sessions.send(tabId, 'A.c');
+    expect(browser.attached.has(tabId)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(browser.attached.has(tabId)).toBe(false);
+  });
+
+  it('adopts its own attachment left by an earlier service worker', async () => {
+    const { browser, tabId, sessions } = await setup();
+    browser.attached.add(tabId); // attached by this extension before a service-worker restart
+    await expect(sessions.send(tabId, 'A.b')).resolves.toBeDefined();
+    expect(browser.sentCommands.map((c) => c.method)).toContain('A.b');
+    expect(sessions.isAttached(tabId)).toBe(true);
+  });
+
+  it('a new attach waits for the detach still in flight', async () => {
+    const { browser, tabId, sessions } = await setup();
+    await sessions.send(tabId, 'A.b');
+    const detach = browser.api.debugger?.detach;
+    if (!detach || !browser.api.debugger) throw new Error('no debugger');
+    let finish: () => void = () => undefined;
+    browser.api.debugger.detach = (target) =>
+      new Promise<void>((resolve) => {
+        finish = () => void detach(target).then(resolve);
+      });
+    const detaching = sessions.detach(tabId);
+    const next = sessions.send(tabId, 'A.c'); // would hit "already attached" before the detach lands
+    await vi.advanceTimersByTimeAsync(10);
+    finish();
+    await detaching;
+    await expect(next).resolves.toBeDefined();
+    expect(browser.attached.has(tabId)).toBe(true);
+  });
+
   it('maps attach and command failures to tabctl errors', async () => {
     const { browser, tabId, sessions } = await setup();
-    browser.attached.add(tabId); // someone else (DevTools) is attached
-    await expect(sessions.send(tabId, 'A.b')).rejects.toMatchObject({ code: 'E_PERMISSION' });
-    browser.attached.delete(tabId);
+    browser.foreignAttached.add(tabId); // someone else (DevTools) is attached
+    await expect(sessions.send(tabId, 'A.b')).rejects.toMatchObject({
+      code: 'E_PERMISSION',
+      hint: expect.stringMatching(/DevTools/),
+    });
+    browser.foreignAttached.delete(tabId);
     browser.cdpHandler = () => {
       throw new Error('Cannot access a chrome-extension:// URL of different extension');
     };

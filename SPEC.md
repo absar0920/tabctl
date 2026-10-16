@@ -256,7 +256,13 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   full-page/element screenshots (`Page.captureScreenshot` with clip/captureBeyondViewport), PDF
   (`Page.printToPDF`), `Runtime.evaluate` (works under strict page CSP), emulation, network & console
   capture, file upload (`DOM.setFileInputFiles`), dialog handling. Attaches lazily per tab, detaches
-  after 30 s idle or when the tab leaves the group.
+  after 30 s idle or when the tab leaves the group. A new attach waits for a detach of the tab still in
+  flight. Chromium reports every double attach as "Another debugger is already attached", also one by
+  this extension (attachments outlive a service-worker restart): the session probes the attachment and
+  adopts it when commands reach it (a foreign one, e.g. DevTools, fails them with "not attached" →
+  `E_PERMISSION`). A command that finds its session detached without an `onDetach` event reports the
+  detach (`reason: 'not_attached'`, so features drop their CDP state and re-enable domains) before it
+  re-attaches once and retries.
 * `ScriptingDriver` (via `chrome.scripting` / `browser.scripting`): works everywhere (Firefox).
   Synthetic events, `captureVisibleTab` screenshots (activates tab first), DOM-based everything else.
   `captureVisibleTab` captures whatever its window shows, so the agent tab must be under agent control and

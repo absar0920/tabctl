@@ -26,6 +26,9 @@ export const BASELINE_DOMAINS: ReadonlySet<string> = new Set(['Page']);
 
 export type CdpEventListener = (params: unknown, method: string, sessionId?: string) => void;
 
+/** How long the ownership probe of an existing attachment may take before it counts as ours. */
+const ADOPT_PROBE_MS = 1_000;
+
 interface TabSession {
   attached: Promise<void>;
   holds: number;
@@ -75,6 +78,8 @@ export class DebuggerSessions implements CdpSessions {
   readonly #attached = new Emitter<{ tabId: number }>();
   /** tabId → rejecters of commands in flight (failed at once when a dialog blocks the page). */
   readonly #inflight = new Map<number, Set<(error: unknown) => void>>();
+  /** tabId → detach in progress: a new attach waits for it (else Chrome reports "already attached"). */
+  readonly #detaching = new Map<number, Promise<void>>();
   readonly #unsubscribeGroups: () => void;
   readonly #unsubscribeDialogs: () => void;
 
@@ -103,23 +108,39 @@ export class DebuggerSessions implements CdpSessions {
 
   async send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
     const session = await this.#ready(tabId, method);
-    session.inflight++;
-    this.#clearIdle(session);
     const target: DebuggerSession = sessionId ? { tabId, sessionId } : { tabId };
     try {
-      return (await this.#command(tabId, target, method, params)) as T;
+      return (await this.#run(tabId, session, target, method, params)) as T;
     } catch (error) {
-      if (/not attached/i.test(errorMessage(error))) {
-        // Detached behind our back (e.g. renderer swap): re-attach once (if still allowed) and retry.
+      if (!/not attached/i.test(errorMessage(error))) throw cdpError(method, error);
+      // Detached behind our back without an onDetach event (e.g. renderer swap). Everything tied to the
+      // old attachment is gone (enabled domains, overrides, holds): tell dependants like a real detach,
+      // so they re-enable what they need on the new one. Then re-attach once (if still allowed) and retry.
+      if (this.#sessions.get(tabId) === session) {
         this.#forget(tabId);
-        await this.#ready(tabId, method);
-        try {
-          return (await this.#command(tabId, target, method, params)) as T;
-        } catch (retryError) {
-          throw cdpError(method, retryError);
-        }
+        this.#detached.emit({ tabId, reason: 'not_attached' });
       }
-      throw cdpError(method, error);
+      const next = await this.#ready(tabId, method);
+      try {
+        return (await this.#run(tabId, next, target, method, params)) as T;
+      } catch (retryError) {
+        throw cdpError(method, retryError);
+      }
+    }
+  }
+
+  /** One command over `session`, counted in flight (never idle-detached meanwhile). */
+  async #run(
+    tabId: number,
+    session: TabSession,
+    target: DebuggerSession,
+    method: string,
+    params: object | undefined,
+  ): Promise<unknown> {
+    session.inflight++;
+    this.#clearIdle(session);
+    try {
+      return await this.#command(tabId, target, method, params);
     } finally {
       session.inflight--;
       if (this.#sessions.get(tabId) === session) this.#touch(tabId, session);
@@ -234,11 +255,19 @@ export class DebuggerSessions implements CdpSessions {
     const session = this.#sessions.get(tabId);
     if (!session) return;
     this.#forget(tabId);
+    const done = (async () => {
+      try {
+        await session.attached;
+        await this.debuggerApi.detach({ tabId });
+      } catch {
+        // Already detached or the tab is gone.
+      }
+    })();
+    this.#detaching.set(tabId, done);
     try {
-      await session.attached;
-      await this.debuggerApi.detach({ tabId });
-    } catch {
-      // Already detached or the tab is gone.
+      await done;
+    } finally {
+      if (this.#detaching.get(tabId) === done) this.#detaching.delete(tabId);
     }
     this.#detached.emit({ tabId, reason: 'detached' });
   }
@@ -270,6 +299,9 @@ export class DebuggerSessions implements CdpSessions {
   }
 
   async #attach(tabId: number): Promise<void> {
+    // A detach of the previous session still in flight would make this attach fail: wait for it. Read
+    // synchronously: a detach of *this* session started later must not be awaited (it awaits us).
+    const previousDetach = this.#detaching.get(tabId);
     let tab: Tab | undefined;
     try {
       tab = await this.tabs.get(tabId);
@@ -277,13 +309,15 @@ export class DebuggerSessions implements CdpSessions {
       tab = undefined; // attach reports the missing tab
     }
     if (tab && (isExtensionUrl(tab.url) || isExtensionUrl(tab.pendingUrl))) throw extensionPageError(tabId);
+    await previousDetach;
     try {
       await this.debuggerApi.attach({ tabId }, CDP_VERSION);
     } catch (error) {
-      const message = errorMessage(error);
-      // Attached by an earlier service-worker instance: adopt the existing attachment.
-      if (!/already attached/i.test(message) || /another debugger/i.test(message))
+      // Chromium reports every double attach as "Another debugger is already attached", including one
+      // by this extension (e.g. made by an earlier service worker, attachments outlive it): adopt ours.
+      if (!/already attached/i.test(errorMessage(error)) || !(await this.#ownsAttachment(tabId)))
         throw cdpError('attach', error);
+      this.logger.debug(`adopted the existing debugger attachment of tab ${tabId}`);
     }
     this.#attached.emit({ tabId });
     // Not awaited: with a dialog already open Page.enable would hang (the dialog is not seen then).
@@ -293,6 +327,28 @@ export class DebuggerSessions implements CdpSessions {
         .catch((error: unknown) => this.logger.debug(`${domain}.enable failed for tab ${tabId}`, error));
     }
     await this.#emulateFocus(tabId);
+  }
+
+  /**
+   * Whether the attachment Chrome reports is this extension's: commands only reach a tab this extension
+   * is attached to, a foreign client (DevTools, another extension) makes them fail at once with "not
+   * attached". Any other outcome (an answer, a protocol error, or no answer in time because a dialog
+   * blocks the page) means the command reached our session.
+   */
+  async #ownsAttachment(tabId: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const probe = this.debuggerApi.sendCommand({ tabId }, 'Page.getFrameTree').then(
+      () => true,
+      (error: unknown) => !/not attached/i.test(errorMessage(error)),
+    );
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), ADOPT_PROBE_MS);
+    });
+    try {
+      return await Promise.race([probe, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
