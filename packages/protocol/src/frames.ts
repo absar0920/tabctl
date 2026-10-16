@@ -1,0 +1,165 @@
+import type { WireError } from './errors.js';
+
+/** Capabilities an extension instance may advertise (detected at runtime, browser dependent). */
+export const CAPABILITIES = [
+  'debugger',
+  'tabGroups',
+  'scripting',
+  'downloads',
+  'cookies',
+  'pageCapture',
+  'declarativeNetRequest',
+  'webNavigation',
+] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+export type BrowserEngine = 'chromium' | 'gecko';
+
+export interface InstanceInfo {
+  instanceId: string;
+  label: string;
+  browser: { name: string; version: string; engine: BrowserEngine };
+  profile?: string;
+  extensionVersion: string;
+  capabilities: string[];
+}
+
+/** client → daemon and daemon → extension. `target` (instance selector) is only used client → daemon. */
+export interface RequestFrame {
+  t: 'req';
+  id: string;
+  method: string;
+  params?: Record<string, unknown>;
+  target?: string;
+  timeoutMs?: number;
+}
+
+export interface SuccessResponseFrame {
+  t: 'res';
+  id: string;
+  ok: true;
+  result: unknown;
+}
+
+export interface ErrorResponseFrame {
+  t: 'res';
+  id: string;
+  ok: false;
+  error: WireError;
+}
+
+export type ResponseFrame = SuccessResponseFrame | ErrorResponseFrame;
+
+/** extension → daemon → subscribed clients. */
+export interface EventFrame {
+  t: 'evt';
+  event: string;
+  instanceId?: string;
+  data: unknown;
+}
+
+/** First frame on every connection. */
+export interface HelloFrame {
+  t: 'hello';
+  v: 1;
+  role: 'client' | 'extension';
+  token?: string;
+  instance?: InstanceInfo;
+  client?: { name: string; version: string };
+}
+
+export interface WelcomeFrame {
+  t: 'welcome';
+  v: 1;
+  daemonVersion: string;
+  instanceId?: string;
+}
+
+export interface PingFrame {
+  t: 'ping';
+  ts: number;
+}
+
+export interface PongFrame {
+  t: 'pong';
+  ts: number;
+}
+
+export type Frame =
+  | RequestFrame
+  | ResponseFrame
+  | EventFrame
+  | HelloFrame
+  | WelcomeFrame
+  | PingFrame
+  | PongFrame;
+
+export type FrameType = Frame['t'];
+
+const FRAME_TYPES = new Set<string>(['req', 'res', 'evt', 'hello', 'welcome', 'ping', 'pong']);
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Structural check of a decoded frame. Cheap: only verifies the discriminator and the fields every
+ * consumer relies on; method params are validated separately against the command registry.
+ */
+export function isFrame(value: unknown): value is Frame {
+  if (!isObject(value) || typeof value.t !== 'string' || !FRAME_TYPES.has(value.t)) return false;
+  switch (value.t) {
+    case 'req':
+      return (
+        typeof value.id === 'string' &&
+        typeof value.method === 'string' &&
+        (value.params === undefined || isObject(value.params)) &&
+        (value.target === undefined || typeof value.target === 'string') &&
+        (value.timeoutMs === undefined || (typeof value.timeoutMs === 'number' && value.timeoutMs > 0))
+      );
+    case 'res':
+      return (
+        typeof value.id === 'string' &&
+        (value.ok === true ||
+          (value.ok === false &&
+            isObject(value.error) &&
+            typeof value.error.code === 'string' &&
+            typeof value.error.message === 'string'))
+      );
+    case 'evt':
+      return typeof value.event === 'string';
+    case 'hello':
+      return value.v === 1 && (value.role === 'client' || value.role === 'extension');
+    case 'welcome':
+      return value.v === 1 && typeof value.daemonVersion === 'string';
+    default:
+      return typeof value.ts === 'number';
+  }
+}
+
+/** Parses a text frame; returns `undefined` for invalid JSON or malformed frames. */
+export function decodeFrame(text: string): Frame | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  return isFrame(value) ? value : undefined;
+}
+
+export function encodeFrame(frame: Frame): string {
+  return JSON.stringify(frame);
+}
+
+export const okResponse = (id: string, result: unknown): SuccessResponseFrame => ({
+  t: 'res',
+  id,
+  ok: true,
+  result,
+});
+export const errorResponse = (id: string, error: WireError): ErrorResponseFrame => ({
+  t: 'res',
+  id,
+  ok: false,
+  error,
+});

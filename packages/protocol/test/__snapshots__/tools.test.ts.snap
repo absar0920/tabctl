@@ -1,0 +1,824 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`toToolDefinitions > anthropic export matches snapshot 1`] = `
+[
+  {
+    "description": "Open a new tab in the agent group and make it current.
+
+Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
+
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "default": false,
+          "description": "Focus the tab in the browser UI (default false).",
+          "type": "boolean",
+        },
+        "groupId": {
+          "description": "Agent group to open the tab in (default: most recently used group).",
+          "type": "integer",
+        },
+        "url": {
+          "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "wait": {
+          "default": "load",
+          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+          "enum": [
+            "none",
+            "domcontentloaded",
+            "load",
+            "networkidle",
+          ],
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "tab_open",
+  },
+  {
+    "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
+
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+
+Returns: {ok: true, locator, driver}",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "button": {
+          "default": "left",
+          "description": "Mouse button (default left).",
+          "enum": [
+            "left",
+            "right",
+            "middle",
+          ],
+          "type": "string",
+        },
+        "clickCount": {
+          "default": 1,
+          "description": "Number of clicks (default 1).",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "force": {
+          "default": false,
+          "description": "Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.",
+          "type": "boolean",
+        },
+        "locator": {
+          "description": "Element locator: a ref like \`e12\` from the last \`map\`, \`css=<selector>\` (or any string starting with #, ., [), \`text=<visible text>\` (substring; quote for exact), \`role=button[name="Save"]\`, or \`xpath=<expr>\`.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "modifiers": {
+          "description": "Modifier keys held during the click.",
+          "items": {
+            "enum": [
+              "Alt",
+              "Control",
+              "Meta",
+              "Shift",
+            ],
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "tab": {
+          "description": "Tab id (from \`tab list\`). Defaults to the current tab of the agent group (the last tab acted on, or set with \`tab select\`).",
+          "minimum": 0,
+          "type": "integer",
+        },
+        "timeoutMs": {
+          "default": 5000,
+          "description": "Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000).",
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "locator",
+      ],
+      "type": "object",
+    },
+    "name": "el_click",
+  },
+  {
+    "description": "Run many commands in one round trip (sequentially, in the same browser).
+
+Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+
+Returns: {results: [{method, ok, result? | error?}], completed, failed}",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Commands to run in order.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "description": "Wire method, e.g. tab.navigate.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "params": {
+                "description": "Params for that method.",
+                "type": "object",
+              },
+            },
+            "required": [
+              "method",
+            ],
+            "type": "object",
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "type": "array",
+        },
+        "stopOnError": {
+          "default": true,
+          "description": "Stop at the first failing step (default true); otherwise run all and report each.",
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "steps",
+      ],
+      "type": "object",
+    },
+    "name": "batch",
+  },
+]
+`;
+
+exports[`toToolDefinitions > gemini export matches snapshot 1`] = `
+[
+  {
+    "functionDeclarations": [
+      {
+        "description": "Open a new tab in the agent group and make it current.
+
+Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
+
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+        "name": "tab_open",
+        "parameters": {
+          "properties": {
+            "active": {
+              "default": false,
+              "description": "Focus the tab in the browser UI (default false).",
+              "type": "BOOLEAN",
+            },
+            "groupId": {
+              "description": "Agent group to open the tab in (default: most recently used group).",
+              "type": "INTEGER",
+            },
+            "url": {
+              "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+              "minLength": 1,
+              "type": "STRING",
+            },
+            "wait": {
+              "default": "load",
+              "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+              "enum": [
+                "none",
+                "domcontentloaded",
+                "load",
+                "networkidle",
+              ],
+              "type": "STRING",
+            },
+          },
+          "type": "OBJECT",
+        },
+      },
+      {
+        "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
+
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+
+Returns: {ok: true, locator, driver}",
+        "name": "el_click",
+        "parameters": {
+          "properties": {
+            "button": {
+              "default": "left",
+              "description": "Mouse button (default left).",
+              "enum": [
+                "left",
+                "right",
+                "middle",
+              ],
+              "type": "STRING",
+            },
+            "clickCount": {
+              "default": 1,
+              "description": "Number of clicks (default 1).",
+              "maximum": 3,
+              "minimum": 1,
+              "type": "INTEGER",
+            },
+            "force": {
+              "default": false,
+              "description": "Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.",
+              "type": "BOOLEAN",
+            },
+            "locator": {
+              "description": "Element locator: a ref like \`e12\` from the last \`map\`, \`css=<selector>\` (or any string starting with #, ., [), \`text=<visible text>\` (substring; quote for exact), \`role=button[name="Save"]\`, or \`xpath=<expr>\`.",
+              "minLength": 1,
+              "type": "STRING",
+            },
+            "modifiers": {
+              "description": "Modifier keys held during the click.",
+              "items": {
+                "enum": [
+                  "Alt",
+                  "Control",
+                  "Meta",
+                  "Shift",
+                ],
+                "type": "STRING",
+              },
+              "type": "ARRAY",
+            },
+            "tab": {
+              "description": "Tab id (from \`tab list\`). Defaults to the current tab of the agent group (the last tab acted on, or set with \`tab select\`).",
+              "minimum": 0,
+              "type": "INTEGER",
+            },
+            "timeoutMs": {
+              "default": 5000,
+              "description": "Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000).",
+              "minimum": 0,
+              "type": "INTEGER",
+            },
+          },
+          "required": [
+            "locator",
+          ],
+          "type": "OBJECT",
+        },
+      },
+      {
+        "description": "Run many commands in one round trip (sequentially, in the same browser).
+
+Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+
+Returns: {results: [{method, ok, result? | error?}], completed, failed}",
+        "name": "batch",
+        "parameters": {
+          "properties": {
+            "steps": {
+              "description": "Commands to run in order.",
+              "items": {
+                "properties": {
+                  "method": {
+                    "description": "Wire method, e.g. tab.navigate.",
+                    "minLength": 1,
+                    "type": "STRING",
+                  },
+                  "params": {
+                    "description": "Params for that method.",
+                    "type": "OBJECT",
+                  },
+                },
+                "required": [
+                  "method",
+                ],
+                "type": "OBJECT",
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "type": "ARRAY",
+            },
+            "stopOnError": {
+              "default": true,
+              "description": "Stop at the first failing step (default true); otherwise run all and report each.",
+              "type": "BOOLEAN",
+            },
+          },
+          "required": [
+            "steps",
+          ],
+          "type": "OBJECT",
+        },
+      },
+    ],
+  },
+]
+`;
+
+exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
+[
+  {
+    "description": "Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "default": false,
+          "description": "Focus the tab in the browser UI (default false).",
+          "type": "boolean",
+        },
+        "groupId": {
+          "description": "Agent group to open the tab in (default: most recently used group).",
+          "type": "integer",
+        },
+        "url": {
+          "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "wait": {
+          "default": "load",
+          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+          "enum": [
+            "none",
+            "domcontentloaded",
+            "load",
+            "networkidle",
+          ],
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "method": "tab.open",
+    "name": "tab_open",
+    "result": "{id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+    "summary": "Open a new tab in the agent group and make it current.",
+  },
+  {
+    "description": "Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "button": {
+          "default": "left",
+          "description": "Mouse button (default left).",
+          "enum": [
+            "left",
+            "right",
+            "middle",
+          ],
+          "type": "string",
+        },
+        "clickCount": {
+          "default": 1,
+          "description": "Number of clicks (default 1).",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "force": {
+          "default": false,
+          "description": "Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.",
+          "type": "boolean",
+        },
+        "locator": {
+          "description": "Element locator: a ref like \`e12\` from the last \`map\`, \`css=<selector>\` (or any string starting with #, ., [), \`text=<visible text>\` (substring; quote for exact), \`role=button[name="Save"]\`, or \`xpath=<expr>\`.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "modifiers": {
+          "description": "Modifier keys held during the click.",
+          "items": {
+            "enum": [
+              "Alt",
+              "Control",
+              "Meta",
+              "Shift",
+            ],
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "tab": {
+          "description": "Tab id (from \`tab list\`). Defaults to the current tab of the agent group (the last tab acted on, or set with \`tab select\`).",
+          "minimum": 0,
+          "type": "integer",
+        },
+        "timeoutMs": {
+          "default": 5000,
+          "description": "Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000).",
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "locator",
+      ],
+      "type": "object",
+    },
+    "method": "el.click",
+    "name": "el_click",
+    "result": "{ok: true, locator, driver}",
+    "summary": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).",
+  },
+  {
+    "description": "Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Commands to run in order.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "description": "Wire method, e.g. tab.navigate.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "params": {
+                "description": "Params for that method.",
+                "type": "object",
+              },
+            },
+            "required": [
+              "method",
+            ],
+            "type": "object",
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "type": "array",
+        },
+        "stopOnError": {
+          "default": true,
+          "description": "Stop at the first failing step (default true); otherwise run all and report each.",
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "steps",
+      ],
+      "type": "object",
+    },
+    "method": "batch",
+    "name": "batch",
+    "result": "{results: [{method, ok, result? | error?}], completed, failed}",
+    "summary": "Run many commands in one round trip (sequentially, in the same browser).",
+  },
+]
+`;
+
+exports[`toToolDefinitions > mcp export matches snapshot 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Open a new tab in the agent group and make it current.",
+    },
+    "description": "Open a new tab in the agent group and make it current.
+
+Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
+
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "default": false,
+          "description": "Focus the tab in the browser UI (default false).",
+          "type": "boolean",
+        },
+        "groupId": {
+          "description": "Agent group to open the tab in (default: most recently used group).",
+          "type": "integer",
+        },
+        "url": {
+          "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "wait": {
+          "default": "load",
+          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+          "enum": [
+            "none",
+            "domcontentloaded",
+            "load",
+            "networkidle",
+          ],
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "tab_open",
+    "title": "Open a new tab in the agent group and make it current.",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).",
+    },
+    "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
+
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+
+Returns: {ok: true, locator, driver}",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "button": {
+          "default": "left",
+          "description": "Mouse button (default left).",
+          "enum": [
+            "left",
+            "right",
+            "middle",
+          ],
+          "type": "string",
+        },
+        "clickCount": {
+          "default": 1,
+          "description": "Number of clicks (default 1).",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "force": {
+          "default": false,
+          "description": "Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.",
+          "type": "boolean",
+        },
+        "locator": {
+          "description": "Element locator: a ref like \`e12\` from the last \`map\`, \`css=<selector>\` (or any string starting with #, ., [), \`text=<visible text>\` (substring; quote for exact), \`role=button[name="Save"]\`, or \`xpath=<expr>\`.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "modifiers": {
+          "description": "Modifier keys held during the click.",
+          "items": {
+            "enum": [
+              "Alt",
+              "Control",
+              "Meta",
+              "Shift",
+            ],
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "tab": {
+          "description": "Tab id (from \`tab list\`). Defaults to the current tab of the agent group (the last tab acted on, or set with \`tab select\`).",
+          "minimum": 0,
+          "type": "integer",
+        },
+        "timeoutMs": {
+          "default": 5000,
+          "description": "Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000).",
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "locator",
+      ],
+      "type": "object",
+    },
+    "name": "el_click",
+    "title": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Run many commands in one round trip (sequentially, in the same browser).",
+    },
+    "description": "Run many commands in one round trip (sequentially, in the same browser).
+
+Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+
+Returns: {results: [{method, ok, result? | error?}], completed, failed}",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Commands to run in order.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "description": "Wire method, e.g. tab.navigate.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "params": {
+                "description": "Params for that method.",
+                "type": "object",
+              },
+            },
+            "required": [
+              "method",
+            ],
+            "type": "object",
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "type": "array",
+        },
+        "stopOnError": {
+          "default": true,
+          "description": "Stop at the first failing step (default true); otherwise run all and report each.",
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "steps",
+      ],
+      "type": "object",
+    },
+    "name": "batch",
+    "title": "Run many commands in one round trip (sequentially, in the same browser).",
+  },
+]
+`;
+
+exports[`toToolDefinitions > openai export matches snapshot 1`] = `
+[
+  {
+    "function": {
+      "description": "Open a new tab in the agent group and make it current.
+
+Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
+
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+      "name": "tab_open",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": false,
+            "description": "Focus the tab in the browser UI (default false).",
+            "type": "boolean",
+          },
+          "groupId": {
+            "description": "Agent group to open the tab in (default: most recently used group).",
+            "type": "integer",
+          },
+          "url": {
+            "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+            "minLength": 1,
+            "type": "string",
+          },
+          "wait": {
+            "default": "load",
+            "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+            "enum": [
+              "none",
+              "domcontentloaded",
+              "load",
+              "networkidle",
+            ],
+            "type": "string",
+          },
+        },
+        "type": "object",
+      },
+    },
+    "type": "function",
+  },
+  {
+    "function": {
+      "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
+
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+
+Returns: {ok: true, locator, driver}",
+      "name": "el_click",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "button": {
+            "default": "left",
+            "description": "Mouse button (default left).",
+            "enum": [
+              "left",
+              "right",
+              "middle",
+            ],
+            "type": "string",
+          },
+          "clickCount": {
+            "default": 1,
+            "description": "Number of clicks (default 1).",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer",
+          },
+          "force": {
+            "default": false,
+            "description": "Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.",
+            "type": "boolean",
+          },
+          "locator": {
+            "description": "Element locator: a ref like \`e12\` from the last \`map\`, \`css=<selector>\` (or any string starting with #, ., [), \`text=<visible text>\` (substring; quote for exact), \`role=button[name="Save"]\`, or \`xpath=<expr>\`.",
+            "minLength": 1,
+            "type": "string",
+          },
+          "modifiers": {
+            "description": "Modifier keys held during the click.",
+            "items": {
+              "enum": [
+                "Alt",
+                "Control",
+                "Meta",
+                "Shift",
+              ],
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "tab": {
+            "description": "Tab id (from \`tab list\`). Defaults to the current tab of the agent group (the last tab acted on, or set with \`tab select\`).",
+            "minimum": 0,
+            "type": "integer",
+          },
+          "timeoutMs": {
+            "default": 5000,
+            "description": "Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000).",
+            "minimum": 0,
+            "type": "integer",
+          },
+        },
+        "required": [
+          "locator",
+        ],
+        "type": "object",
+      },
+    },
+    "type": "function",
+  },
+  {
+    "function": {
+      "description": "Run many commands in one round trip (sequentially, in the same browser).
+
+Each step is {method, params}. Steps run in order; with stopOnError (default) the batch stops at the first failure and reports it. Use it to cut latency for known sequences (goto, wait, map). The CLI accepts a JSON array on stdin or repeated -e "<command line>" steps.
+
+Returns: {results: [{method, ok, result? | error?}], completed, failed}",
+      "name": "batch",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "description": "Commands to run in order.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "method": {
+                  "description": "Wire method, e.g. tab.navigate.",
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "params": {
+                  "description": "Params for that method.",
+                  "type": "object",
+                },
+              },
+              "required": [
+                "method",
+              ],
+              "type": "object",
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array",
+          },
+          "stopOnError": {
+            "default": true,
+            "description": "Stop at the first failing step (default true); otherwise run all and report each.",
+            "type": "boolean",
+          },
+        },
+        "required": [
+          "steps",
+        ],
+        "type": "object",
+      },
+    },
+    "type": "function",
+  },
+]
+`;

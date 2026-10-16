@@ -45,6 +45,10 @@ update this file in the same commit.
 | `@tabctl/extension` | packages/extension | MV3 WebExtension. Builds `dist/chrome` and `dist/firefox` (manifest differences only). Popup + options page. |
 | e2e tests | tests/e2e | Launch Chrome-for-Testing headless (`--headless=new`) with the built extension, a real daemon, a fixture HTTP server, and drive everything through the real CLI binary. |
 
+Workspace packages export their TypeScript sources under the custom export condition
+`@tabctl/source` (used by vitest and esbuild: `conditions: ['@tabctl/source']`), and `dist/` for Node.
+`tsc -b` at the root typechecks every package and its `test/` project (TypeScript 7).
+
 Tooling: pnpm workspaces, TypeScript project references (`tsc -b`), esbuild for bundling (CLI, daemon,
 extension), vitest for tests, biome for lint+format. No decorators / reflect-metadata.
 
@@ -61,7 +65,12 @@ c.register(ROUTER, { useClass: Router, deps: [REGISTRY, LOGGER], lifetime: 'sing
 const scope = c.createScope();      // 'scoped' lifetimes live per scope (e.g. per connection/request)
 c.resolve(ROUTER); c.tryResolve(X); await c.dispose(); // calls dispose()/[Symbol.asyncDispose] in reverse creation order
 ```
-Circular dependencies are detected and reported with the resolution path. Every service in daemon,
+Circular dependencies are detected and reported with the resolution path. Defaults and extra rules
+(implemented in `packages/di`): lifetime defaults to `singleton`; registering a token twice in the same
+container throws (use `c.override(token, provider)` in tests); a singleton depending (even transitively
+via transients) on a `scoped` service throws a *captive dependency* error; `useValue` instances are owned
+by the caller and only disposed with `{ useValue, dispose: true | fn }`; factories/classes accept
+`dispose: false | (instance) => …`; scopes can `register` local providers; `await using` is supported. Every service in daemon,
 CLI and extension is composed in a single `composition root` file (`src/container.ts`) per package.
 Services depend on **interfaces + tokens**, never on concrete classes (testability: tests swap fakes).
 
@@ -82,7 +91,7 @@ type Event    = { t: 'evt',  event: string, instanceId?: string, data: unknown }
 type Hello    = { t: 'hello', v: 1, role: 'client' | 'extension', token?: string, instance?: InstanceInfo, client?: { name: string, version: string } };
 type Welcome  = { t: 'welcome', v: 1, daemonVersion: string, instanceId?: string };
 type Ping/Pong = { t: 'ping' | 'pong', ts: number };
-type WireError = { code: ErrorCode, message: string, data?: unknown };
+type WireError = { code: ErrorCode, message: string, hint?: string /* short actionable fix */, data?: unknown };
 type InstanceInfo = { instanceId: string, label: string, browser: { name: string, version: string, engine: 'chromium'|'gecko' }, profile?: string, extensionVersion: string, capabilities: string[] /* e.g. 'debugger','tabGroups','scripting','downloads','cookies' */ };
 ```
 
@@ -160,11 +169,25 @@ Options: `--all` (include non-interactive text blocks), `--within <ref|selector>
 
 Every element-targeting command accepts a **locator**: `e12` (ref from last map), `css=<selector>` or
 any string starting with `#`, `.`, `[` (treated as CSS), `text=<visible text>`, `role=button[name="Save"]`,
-`xpath=<expr>`. Refs invalidate on navigation (`E_REF_NOT_FOUND` with hint "run tabctl map again").
+`xpath=<expr>` (or any string starting with `//` / `(//`); `ref=e12` is accepted too; anything else is
+treated as CSS. `text=foo` is a case-insensitive substring, `text="foo"` exact; in `role=…[name="x"]`
+the name is a case-insensitive substring unless suffixed `s` (`[name="x"s]`); other attributes
+(`[level=2]`, `[checked=false]`, `[disabled]`) are typed. Parser: `parseLocator()` in `@tabctl/protocol`
+(throws `E_INVALID_PARAMS`). Refs invalidate on navigation (`E_REF_NOT_FOUND` with hint "run tabctl map again").
 Interactions auto-wait (default 5 s) for the element to be attached, visible, enabled and stable, and
 scroll it into view.
 
 ## 7. Command catalog (registry)
+
+**The registry in `packages/protocol/src/registry` is authoritative for exact param names, types and
+defaults** (generated reference: `docs/cli-reference.md`). Additions beyond the list below:
+`group.list {all?}` (also list uncontrolled groups for adoption), `tab.list {groupId?}`,
+`page.find {text, regex?=false, limit?}`, `el.type {clear?}`, `input.press {keys: string[], locator?, delayMs?}`,
+`js.uninject {id?}`, `console.stop`, `network.stop`, `network.read {type?, failed?}`,
+`emulate.timezone {timezoneId}`, `download.url {wait?}`, `tools {methods?}` (filter), `wait.function {pollMs?}`.
+URL params are normalized with `normalizeUrl()` (bare host → `https://`, localhost → `http://`).
+Event names and payloads: `EVENTS` in `packages/protocol/src/events.ts`. Device presets for
+`emulate.device`: `DEVICES` in `packages/protocol/src/devices.ts`.
 
 Notation: `ns.name` = wire method; CLI = `tabctl <ns> <name>` with aliases listed. All tab-scoped
 commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browser/-b`.
@@ -245,12 +268,22 @@ extension dir for "Load unpacked").
 
 ## 8. CLI behaviour
 
+* Wire commands come from the registry (`resolveCli(words)` does longest-match over paths/aliases);
+  CLI-only commands and global flags are declared in `CLI_COMMANDS` / `GLOBAL_FLAGS`
+  (`packages/protocol/src/registry/cli.ts`). Registry entries may declare CLI-only flags
+  (`cli.flags`, e.g. `--file`, `--path`, `--base64`, `--follow`, `-e/--exec`); a positional may name such a
+  flag (e.g. `tabctl screenshot out.png`). An array param as last positional is variadic. Param
+  validation: `validate(schema, params, { coerce: true })` (strings → numbers/booleans, scalar → array).
 * Output: `--json` (default when stdout is not a TTY) prints exactly one JSON document
   (`{"ok":true,"result":…}` / `{"ok":false,"error":{code,message,hint?}}`); TTY default is human text.
   `--quiet`, `--raw` (print bare result value, e.g. text content). NDJSON for streams.
 * Positional args map to registry params via `cli.positionals` in the registry entry; every param is
   also available as `--kebab-case` flag; `--params '<json>'` accepts raw JSON.
-* Global flags: `--browser/-b`, `--tab/-t`, `--timeout`, `--url`(daemon), `--token`, `--json`, `--no-autostart`, `--verbose`.
+* Global flags: `--browser/-b`, `--tab/-t`, `--timeout`, `--daemon-url` (env `TABCTL_URL`), `--token`, `--json`,
+  `--raw`, `--quiet/-q`, `--params`, `--no-autostart`, `--verbose/-v` (full list: `GLOBAL_FLAGS` in
+  `@tabctl/protocol`). The daemon URL flag is `--daemon-url`, not `--url`, because `--url` is a command
+  param (`tab.open`, `cookies.get`, …). Boolean flags accept an optional explicit `true`/`false` value
+  (`--pinned false`).
 * Cold start budget: `tabctl --version` < 80 ms; `tabctl tab list` round-trip with warm daemon < 150 ms
   wall clock. Bundle with esbuild; lazy-import heavy modules (MCP server).
 
@@ -276,7 +309,8 @@ extension dir for "Load unpacked").
 ## 11. Docs (`docs/`)
 
 `README.md` (pitch, 60-second quick start), `docs/getting-started.md`, `docs/architecture.md`,
-`docs/cli-reference.md` (**generated from the registry** by `pnpm gen:docs`; a test fails if stale),
+`docs/cli-reference.md` (**generated from the registry** by `pnpm gen:docs` via `renderCliReference()`
+in `@tabctl/protocol`; `packages/protocol/test/reference.test.ts` fails if stale),
 `docs/protocol.md`, `docs/extension.md` (install in Chrome/Edge/Brave/Vivaldi/Opera/Firefox, multiple
 profiles), `docs/agents.md` (how to use from Claude/GPT/Gemini/local models, tool export, MCP, prompt
 snippet), `docs/headless-servers.md` (VPS/no GUI, `tabctl launch`, Xvfb), `docs/security.md`,

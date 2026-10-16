@@ -1,0 +1,217 @@
+import { COMMANDS } from './registry/index.js';
+import type { CommandSpec } from './registry/types.js';
+import { cloneJson, type JsonSchema, type ObjectSchema } from './schema.js';
+
+/**
+ * Tool-definition export: turns the command registry into tool declarations for any LLM stack, so
+ * tabctl stays model and provider agnostic. Tool names are methods with `.` replaced by `_`.
+ */
+export const TOOL_FORMATS = ['openai', 'anthropic', 'gemini', 'mcp', 'json-schema'] as const;
+export type ToolFormat = (typeof TOOL_FORMATS)[number];
+
+export interface OpenAITool {
+  type: 'function';
+  function: { name: string; description: string; parameters: JsonSchema };
+}
+
+export interface AnthropicTool {
+  name: string;
+  description: string;
+  input_schema: JsonSchema;
+}
+
+/** Gemini `Schema` (OpenAPI subset: upper-case types, `nullable`, no `additionalProperties`). */
+export interface GeminiSchema {
+  type?: 'STRING' | 'NUMBER' | 'INTEGER' | 'BOOLEAN' | 'OBJECT' | 'ARRAY';
+  description?: string;
+  nullable?: boolean;
+  enum?: string[];
+  properties?: Record<string, GeminiSchema>;
+  required?: string[];
+  items?: GeminiSchema;
+  anyOf?: GeminiSchema[];
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  pattern?: string;
+}
+
+export interface GeminiFunctionDeclaration {
+  name: string;
+  description: string;
+  parameters: GeminiSchema;
+}
+
+/** One Gemini `Tool` holding every function declaration. */
+export interface GeminiTool {
+  functionDeclarations: GeminiFunctionDeclaration[];
+}
+
+export interface McpTool {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: JsonSchema;
+  annotations: {
+    title: string;
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+    openWorldHint: boolean;
+  };
+}
+
+export interface JsonSchemaTool {
+  name: string;
+  method: string;
+  summary: string;
+  description: string;
+  inputSchema: JsonSchema & { $schema: string };
+  result: string;
+}
+
+export interface ToolDefinitionsByFormat {
+  openai: OpenAITool[];
+  anthropic: AnthropicTool[];
+  gemini: GeminiTool[];
+  mcp: McpTool[];
+  'json-schema': JsonSchemaTool[];
+}
+
+export interface ToolExportOptions {
+  /** Only these methods; an entry ending in `.` is a namespace prefix (e.g. `tab.`). */
+  methods?: readonly string[];
+  /** Also export commands not meant for agents (daemon.stop, events.subscribe, tools). */
+  includeAll?: boolean;
+}
+
+export const toolName = (method: string): string => method.replaceAll('.', '_');
+
+const BY_TOOL_NAME = new Map(COMMANDS.map((c) => [toolName(c.method), c.method]));
+
+/** Maps a tool name from an LLM tool call back to the wire method. */
+export function methodFromToolName(name: string): string | undefined {
+  return BY_TOOL_NAME.get(name);
+}
+
+/** Commands selected by the export options, in registry order. */
+export function selectToolCommands(options: ToolExportOptions = {}): CommandSpec[] {
+  const { methods, includeAll = false } = options;
+  return COMMANDS.filter((c) => {
+    if (!includeAll && !c.tool) return false;
+    if (!methods || methods.length === 0) return true;
+    return methods.some((m) => (m.endsWith('.') ? c.method.startsWith(m) : c.method === m));
+  });
+}
+
+/** Tool description: summary, guidance, and capability caveats in one paragraph block. */
+export function toolDescription(c: CommandSpec): string {
+  let text = `${c.summary}\n\n${c.description}`;
+  if (c.requires && c.requires.length > 0) {
+    text += `\n\nRequires browser capability: ${c.requires.join(', ')} (otherwise fails with E_UNSUPPORTED).`;
+  }
+  text += `\n\nReturns: ${c.result}`;
+  return text;
+}
+
+const plain = (schema: ObjectSchema): JsonSchema => cloneJson<JsonSchema>(schema);
+
+const GEMINI_TYPES = {
+  string: 'STRING',
+  number: 'NUMBER',
+  integer: 'INTEGER',
+  boolean: 'BOOLEAN',
+  object: 'OBJECT',
+  array: 'ARRAY',
+} as const;
+
+/** Converts a JSON schema to Gemini's OpenAPI-subset `Schema`. */
+export function toGeminiSchema(schema: JsonSchema): GeminiSchema {
+  const out: GeminiSchema = {};
+  const types =
+    schema.type === undefined ? [] : typeof schema.type === 'string' ? [schema.type] : [...schema.type];
+  const nonNull = types.filter((t) => t !== 'null');
+  if (types.includes('null')) out.nullable = true;
+  if (nonNull.length === 0) {
+    // Untyped (any JSON value): Gemini needs explicit alternatives.
+    out.anyOf = [{ type: 'STRING' }, { type: 'NUMBER' }, { type: 'BOOLEAN' }, { type: 'OBJECT' }];
+  } else if (nonNull.length === 1) {
+    out.type = GEMINI_TYPES[nonNull[0] as keyof typeof GEMINI_TYPES];
+  } else {
+    out.anyOf = nonNull.map((t) => ({ type: GEMINI_TYPES[t as keyof typeof GEMINI_TYPES] }));
+  }
+  if (schema.description !== undefined) out.description = schema.description;
+  if (schema.enum?.every((v) => typeof v === 'string')) out.enum = [...(schema.enum as string[])];
+  if (schema.default !== undefined) out.default = schema.default;
+  for (const key of ['minimum', 'maximum', 'minLength', 'maxLength', 'minItems', 'maxItems'] as const) {
+    if (schema[key] !== undefined) out[key] = schema[key];
+  }
+  if (schema.pattern !== undefined) out.pattern = schema.pattern;
+  if (schema.properties) {
+    out.properties = {};
+    for (const [k, v] of Object.entries(schema.properties)) out.properties[k] = toGeminiSchema(v);
+  }
+  if (schema.required && schema.required.length > 0) out.required = [...schema.required];
+  if (schema.items) out.items = toGeminiSchema(schema.items);
+  return out;
+}
+
+const JSON_SCHEMA_DIALECT = 'https://json-schema.org/draft/2020-12/schema';
+
+/** Exports the registry as tool definitions for the given LLM framework / protocol. */
+export function toToolDefinitions<F extends ToolFormat>(
+  format: F,
+  options: ToolExportOptions = {},
+): ToolDefinitionsByFormat[F] {
+  const commands = selectToolCommands(options);
+  const build: { [K in ToolFormat]: () => ToolDefinitionsByFormat[K] } = {
+    openai: () =>
+      commands.map((c) => ({
+        type: 'function',
+        function: { name: toolName(c.method), description: toolDescription(c), parameters: plain(c.params) },
+      })),
+    anthropic: () =>
+      commands.map((c) => ({
+        name: toolName(c.method),
+        description: toolDescription(c),
+        input_schema: plain(c.params),
+      })),
+    gemini: () => [
+      {
+        functionDeclarations: commands.map((c) => ({
+          name: toolName(c.method),
+          description: toolDescription(c),
+          parameters: toGeminiSchema(c.params),
+        })),
+      },
+    ],
+    mcp: () =>
+      commands.map((c) => ({
+        name: toolName(c.method),
+        title: c.summary,
+        description: toolDescription(c),
+        inputSchema: plain(c.params),
+        annotations: {
+          title: c.summary,
+          readOnlyHint: c.readOnly,
+          destructiveHint: c.destructive,
+          idempotentHint: c.readOnly,
+          openWorldHint: true,
+        },
+      })),
+    'json-schema': () =>
+      commands.map((c) => ({
+        name: toolName(c.method),
+        method: c.method,
+        summary: c.summary,
+        description: c.description,
+        inputSchema: { $schema: JSON_SCHEMA_DIALECT, ...plain(c.params) },
+        result: c.result,
+      })),
+  };
+  return build[format]();
+}

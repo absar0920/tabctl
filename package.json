@@ -20,7 +20,7 @@
     "test:watch": "vitest",
     "test:e2e": "vitest run --config tests/e2e/vitest.config.ts",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e",
-    "gen:docs": "node scripts/gen-docs.mjs",
+    "gen:docs": "pnpm --filter @tabctl/protocol build && node scripts/gen-docs.mjs",
     "bench": "node scripts/bench.mjs",
     "clean": "pnpm -r exec rm -rf dist build && rm -rf node_modules/.cache"
   },

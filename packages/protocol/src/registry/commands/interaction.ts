@@ -1,0 +1,396 @@
+import type { JsonSchema } from '../../schema.js';
+import { defineCommand } from '../define.js';
+import { ACTION_TIMEOUT, LOCATOR, optionalLocator, WAIT_TIMEOUT } from '../params.js';
+
+const MODIFIERS: JsonSchema = {
+  type: 'array',
+  items: { type: 'string', enum: ['Alt', 'Control', 'Meta', 'Shift'] },
+  description: 'Modifier keys held during the click.',
+};
+
+const FORCE: JsonSchema = {
+  type: 'boolean',
+  default: false,
+  description:
+    'Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.',
+};
+
+const ACTION_RESULT = '{ok: true, locator, driver}';
+
+const elementAction = (
+  method: string,
+  summary: string,
+  description: string,
+  alias: string | undefined,
+  example: string,
+) =>
+  defineCommand({
+    method,
+    summary,
+    description,
+    params: { locator: LOCATOR, timeoutMs: ACTION_TIMEOUT },
+    required: ['locator'],
+    result: ACTION_RESULT,
+    cli: { aliases: alias ? [[alias]] : [], positionals: ['locator'] },
+    examples: [example],
+  });
+
+export const elementCommands = [
+  defineCommand({
+    method: 'el.click',
+    summary: 'Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).',
+    description:
+      'Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.',
+    params: {
+      locator: LOCATOR,
+      button: {
+        type: 'string',
+        enum: ['left', 'right', 'middle'],
+        default: 'left',
+        description: 'Mouse button (default left).',
+      },
+      clickCount: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 3,
+        default: 1,
+        description: 'Number of clicks (default 1).',
+      },
+      modifiers: MODIFIERS,
+      force: FORCE,
+      timeoutMs: ACTION_TIMEOUT,
+    },
+    required: ['locator'],
+    result: ACTION_RESULT,
+    cli: { aliases: [['click']], positionals: ['locator'] },
+    examples: [
+      'tabctl click e12',
+      'tabctl click "text=Sign in"',
+      'tabctl click "role=link[name=\\"Docs\\"]" --modifiers Control',
+    ],
+  }),
+  elementAction(
+    'el.dblclick',
+    'Double-click an element.',
+    'Same actionability checks as el.click.',
+    'dblclick',
+    'tabctl dblclick e7',
+  ),
+  elementAction(
+    'el.hover',
+    'Move the mouse over an element (reveals hover menus and tooltips).',
+    'Trusted hover requires the debugger; otherwise dispatches mouseover/mouseenter/mousemove.',
+    'hover',
+    'tabctl hover "css=nav .menu"',
+  ),
+  defineCommand({
+    method: 'el.type',
+    summary: 'Type text key by key into an element (or the focused element).',
+    description:
+      'Appends to the current value and fires real key events, which some apps require. To replace a value quickly use el.fill. Use input.press for special keys like Enter.',
+    params: {
+      locator: optionalLocator('Element to focus first (default: the focused element).'),
+      text: { type: 'string', description: 'Text to type.' },
+      delayMs: {
+        type: 'integer',
+        minimum: 0,
+        default: 0,
+        description: 'Delay between keystrokes in ms (default 0).',
+      },
+      clear: { type: 'boolean', default: false, description: 'Clear the field before typing.' },
+      timeoutMs: ACTION_TIMEOUT,
+    },
+    required: ['text'],
+    result: ACTION_RESULT,
+    cli: { aliases: [['type']], positionals: ['locator', 'text'] },
+    examples: ['tabctl type e3 "hello world"', 'tabctl el type --text "search terms" --delay-ms 30'],
+  }),
+  defineCommand({
+    method: 'el.fill',
+    summary: 'Set the value of an input, textarea, select or contenteditable (fires input and change).',
+    description:
+      'Fast and reliable for forms: replaces the whole value in one step. Works with React/Vue controlled inputs. Use el.type when per-key events matter.',
+    params: {
+      locator: LOCATOR,
+      value: { type: 'string', description: 'New value.' },
+      timeoutMs: ACTION_TIMEOUT,
+    },
+    required: ['locator', 'value'],
+    result: ACTION_RESULT,
+    cli: { aliases: [['fill']], positionals: ['locator', 'value'] },
+    examples: ['tabctl fill e3 alice@example.com', 'tabctl fill "css=#password" "s3cret"'],
+  }),
+  elementAction(
+    'el.clear',
+    'Clear the value of an input, textarea or contenteditable.',
+    'Fires input and change events.',
+    undefined,
+    'tabctl el clear e3',
+  ),
+  defineCommand({
+    method: 'el.select',
+    summary: 'Select option(s) in a <select> by value or visible label.',
+    description:
+      'Each entry matches an option value first, then its label. Multiple values need a multi-select.',
+    params: {
+      locator: LOCATOR,
+      values: {
+        type: 'array',
+        minItems: 1,
+        items: { type: 'string' },
+        description: 'Option values or labels to select.',
+      },
+      timeoutMs: ACTION_TIMEOUT,
+    },
+    required: ['locator', 'values'],
+    result: '{ok: true, selected: string[], driver}',
+    cli: { aliases: [['select']], positionals: ['locator', 'values'] },
+    examples: ['tabctl select e9 "United States"', 'tabctl select "css=#sizes" S M'],
+  }),
+  elementAction(
+    'el.check',
+    'Check a checkbox or radio button (no-op if already checked).',
+    'Clicks the element (or its label) only when needed, then verifies the state.',
+    'check',
+    'tabctl check e14',
+  ),
+  elementAction(
+    'el.uncheck',
+    'Uncheck a checkbox (no-op if already unchecked).',
+    'Clicks only when needed, then verifies the state.',
+    'uncheck',
+    'tabctl uncheck e14',
+  ),
+  elementAction(
+    'el.focus',
+    'Focus an element.',
+    'Useful before input.press or el.type without a locator.',
+    'focus',
+    'tabctl focus e3',
+  ),
+  defineCommand({
+    method: 'el.scrollIntoView',
+    summary: 'Scroll an element into view (centered).',
+    description:
+      'Interactions already scroll automatically; use this for screenshots or lazy-loaded content.',
+    params: { locator: LOCATOR, timeoutMs: ACTION_TIMEOUT },
+    required: ['locator'],
+    result: ACTION_RESULT,
+    cli: { positionals: ['locator'] },
+    examples: ['tabctl el scroll-into-view e40'],
+  }),
+  defineCommand({
+    method: 'el.upload',
+    summary: 'Set files on an <input type=file>.',
+    description:
+      'Paths must exist on the machine where the browser runs (same machine as the daemon in typical setups). Requires the debugger (Chromium).',
+    params: {
+      locator: LOCATOR,
+      files: {
+        type: 'array',
+        minItems: 1,
+        items: { type: 'string', minLength: 1 },
+        description: 'Absolute file paths readable by the browser.',
+      },
+      timeoutMs: ACTION_TIMEOUT,
+    },
+    required: ['locator', 'files'],
+    result: '{ok: true, files: number, driver}',
+    cli: { aliases: [['upload']], positionals: ['locator', 'files'] },
+    examples: ['tabctl upload "css=input[type=file]" /home/me/report.pdf'],
+    requires: ['debugger'],
+  }),
+  defineCommand({
+    method: 'el.drag',
+    summary: 'Drag one element onto another.',
+    description:
+      'Uses trusted mouse events via the debugger when available, otherwise synthesizes HTML5 drag-and-drop events.',
+    params: {
+      from: { ...LOCATOR, description: `Element to drag. ${LOCATOR.description}` },
+      to: { ...LOCATOR, description: `Drop target. ${LOCATOR.description}` },
+      timeoutMs: ACTION_TIMEOUT,
+    },
+    required: ['from', 'to'],
+    result: '{ok: true, driver}',
+    cli: { aliases: [['drag']], positionals: ['from', 'to'] },
+    examples: ['tabctl drag e5 e9'],
+  }),
+  defineCommand({
+    method: 'el.info',
+    summary: 'Inspect an element: rect, visibility, enabled, attributes, computed role and name.',
+    description: 'Does not wait for actionability. Fails with E_ELEMENT_NOT_FOUND when nothing matches.',
+    readOnly: true,
+    params: { locator: LOCATOR },
+    required: ['locator'],
+    result:
+      '{ref, tag, role, name, text, value?, rect:{x,y,width,height}, visible, enabled, checked?, attrs, count}',
+    cli: { aliases: [['inspect']], positionals: ['locator'] },
+    examples: ['tabctl el info e12', 'tabctl inspect "css=button.primary"'],
+  }),
+];
+
+export const inputCommands = [
+  defineCommand({
+    method: 'input.press',
+    summary: 'Press keys or shortcuts (e.g. Enter, Tab, Escape, Control+A, Shift+Tab).',
+    description:
+      'Keys follow KeyboardEvent.key names; combine modifiers with +. Several keys are pressed in sequence. Goes to the focused element unless a locator is given.',
+    params: {
+      keys: {
+        type: 'array',
+        minItems: 1,
+        items: { type: 'string', minLength: 1 },
+        description: 'Keys to press in order, e.g. ["Control+A", "Backspace"].',
+      },
+      locator: optionalLocator('Focus this element first.'),
+      delayMs: { type: 'integer', minimum: 0, default: 0, description: 'Delay between key presses in ms.' },
+    },
+    required: ['keys'],
+    result: '{ok: true, driver}',
+    cli: { aliases: [['press']], positionals: ['keys'] },
+    examples: ['tabctl press Enter', 'tabctl press Control+A Backspace', 'tabctl press Tab --locator e3'],
+  }),
+  defineCommand({
+    method: 'input.scroll',
+    summary: 'Scroll the page or an element by pixels, or to the top/bottom.',
+    description:
+      'x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or bottom. With a locator, scrolls that scrollable element instead of the page. Useful to trigger lazy loading.',
+    params: {
+      x: { type: 'number', default: 0, description: 'Horizontal delta in px.' },
+      y: { type: 'number', default: 0, description: 'Vertical delta in px.' },
+      to: {
+        type: 'string',
+        enum: ['top', 'bottom'],
+        description: 'Scroll to the top or bottom (overrides x/y).',
+      },
+      locator: optionalLocator('Scroll inside this element (default: the page).'),
+    },
+    result: '{scroll:{x,y}, atBottom}',
+    cli: { aliases: [['scroll']] },
+    examples: ['tabctl scroll --y 800', 'tabctl scroll --to bottom'],
+  }),
+  defineCommand({
+    method: 'input.mouse',
+    summary: 'Low-level mouse action at viewport coordinates (move, down, up, click).',
+    description:
+      'For canvases, maps and custom widgets where elements have no useful locator. Coordinates are CSS pixels relative to the viewport (see map --format json rects). Trusted events need the debugger.',
+    params: {
+      action: { type: 'string', enum: ['move', 'down', 'up', 'click'], description: 'Mouse action.' },
+      x: { type: 'number', description: 'X coordinate in viewport CSS pixels.' },
+      y: { type: 'number', description: 'Y coordinate in viewport CSS pixels.' },
+      button: {
+        type: 'string',
+        enum: ['left', 'right', 'middle'],
+        default: 'left',
+        description: 'Mouse button (default left).',
+      },
+    },
+    required: ['action', 'x', 'y'],
+    result: '{ok: true, driver}',
+    cli: { aliases: [['mouse']], positionals: ['action', 'x', 'y'] },
+    examples: ['tabctl mouse click 200 340', 'tabctl input mouse move 10 10'],
+  }),
+];
+
+export const waitCommands = [
+  defineCommand({
+    method: 'wait.selector',
+    summary: 'Wait for an element to be attached, visible, hidden or detached.',
+    description:
+      'Default state is visible. Use after actions that render content asynchronously. Fails with E_TIMEOUT.',
+    readOnly: true,
+    params: {
+      locator: LOCATOR,
+      state: {
+        type: 'string',
+        enum: ['attached', 'visible', 'hidden', 'detached'],
+        default: 'visible',
+        description: 'State to wait for (default visible).',
+      },
+      timeoutMs: WAIT_TIMEOUT,
+    },
+    required: ['locator'],
+    result: '{ok: true, waitedMs}',
+    cli: { aliases: [['wait-for']], positionals: ['locator'] },
+    examples: ['tabctl wait selector "css=.results"', 'tabctl wait-for e5 --state hidden'],
+  }),
+  defineCommand({
+    method: 'wait.text',
+    summary: 'Wait until text appears on the page (or disappears with gone=true).',
+    description: 'Case-insensitive substring match on visible text.',
+    readOnly: true,
+    params: {
+      text: { type: 'string', minLength: 1, description: 'Text to wait for.' },
+      gone: { type: 'boolean', default: false, description: 'Wait for the text to disappear instead.' },
+      timeoutMs: WAIT_TIMEOUT,
+    },
+    required: ['text'],
+    result: '{ok: true, waitedMs}',
+    cli: { positionals: ['text'] },
+    examples: ['tabctl wait text "Order confirmed"', 'tabctl wait text Loading --gone'],
+  }),
+  defineCommand({
+    method: 'wait.url',
+    summary: 'Wait until the tab URL matches a pattern.',
+    description: 'Pattern: substring, glob with * (e.g. "*/checkout/*"), or /regex/flags.',
+    readOnly: true,
+    params: {
+      pattern: { type: 'string', minLength: 1, description: 'Substring, glob, or /regex/.' },
+      timeoutMs: WAIT_TIMEOUT,
+    },
+    required: ['pattern'],
+    result: '{url, waitedMs}',
+    cli: { positionals: ['pattern'] },
+    examples: ['tabctl wait url "/dashboard"', 'tabctl wait url "/\\/orders\\/\\d+/"'],
+  }),
+  defineCommand({
+    method: 'wait.idle',
+    summary: 'Wait for network idle (no requests for idleMs).',
+    description:
+      'Good after client-side navigation or infinite scroll. Long-polling pages may never go idle.',
+    readOnly: true,
+    params: {
+      idleMs: { type: 'integer', minimum: 0, default: 500, description: 'Quiet period in ms (default 500).' },
+      timeoutMs: WAIT_TIMEOUT,
+    },
+    result: '{ok: true, waitedMs}',
+    examples: ['tabctl wait idle', 'tabctl wait idle --idle-ms 1000'],
+  }),
+  defineCommand({
+    method: 'wait.function',
+    summary: 'Wait until a JavaScript expression evaluates truthy in the page.',
+    description: 'The expression runs in the main world (page globals visible), polled every pollMs.',
+    readOnly: true,
+    params: {
+      expression: {
+        type: 'string',
+        minLength: 1,
+        description: 'JS expression, e.g. `window.appReady === true`.',
+      },
+      pollMs: {
+        type: 'integer',
+        minimum: 10,
+        default: 100,
+        description: 'Polling interval in ms (default 100).',
+      },
+      timeoutMs: WAIT_TIMEOUT,
+    },
+    required: ['expression'],
+    result: '{value, waitedMs}',
+    cli: { positionals: ['expression'] },
+    examples: ['tabctl wait function "document.querySelectorAll(\'.row\').length > 10"'],
+  }),
+  defineCommand({
+    method: 'wait.time',
+    summary: 'Sleep for a fixed number of milliseconds.',
+    description:
+      'Last resort: prefer wait.selector, wait.text, wait.url or wait.idle, which return as soon as the page is ready. Useful inside batch steps.',
+    executor: 'daemon',
+    readOnly: true,
+    params: { ms: { type: 'integer', minimum: 0, maximum: 600_000, description: 'Milliseconds to sleep.' } },
+    required: ['ms'],
+    result: '{waitedMs}',
+    cli: { aliases: [['sleep']], positionals: ['ms'] },
+    examples: ['tabctl wait time 1500', 'tabctl sleep 500'],
+  }),
+];
