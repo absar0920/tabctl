@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
-import { BrowserNavigationWaiter } from '../src/background/tabs/navigation.js';
+import { BrowserNavigationWaiter, isAbortedNavigation } from '../src/background/tabs/navigation.js';
 import { FakeBrowser, settle } from './fakes/fake-browser.js';
 
 function setup(options: { webNavigation?: boolean } = {}) {
@@ -81,6 +81,36 @@ describe('BrowserNavigationWaiter', () => {
       error: 'net::ERR_ABORTED',
     });
     await pending.done;
+  });
+
+  it("ignores Gecko's NS_BINDING_ABORTED of a load restarted in another process", async () => {
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'load', 1000);
+    let done = false;
+    pending.done.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
+    browser.navigate(tabId, 'https://b.test/');
+    browser.events.navError.emit({
+      tabId,
+      frameId: 0,
+      url: 'https://b.test/',
+      timeStamp: 0,
+      error: 'Error code 2152398850',
+    });
+    await settle();
+    expect(done).toBe(false);
+    browser.finishLoad(tabId);
+    await pending.done;
+    expect(isAbortedNavigation('net::ERR_ABORTED')).toBe(true);
+    expect(isAbortedNavigation('Error code 2152398850')).toBe(true);
+    expect(isAbortedNavigation('Error code 2152398861')).toBe(false);
+    expect(isAbortedNavigation(undefined)).toBe(false);
   });
 
   it('times out with E_TIMEOUT and rejects when the tab closes', async () => {

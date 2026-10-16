@@ -2,6 +2,7 @@ import { COMMANDS, type RequestFrame, type ResponseFrame } from '@tabctl/protoco
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SocketLike } from '../src/background/connection/connection.js';
 import { createBackgroundContainer, startBackground } from '../src/background/container.js';
+import { HISTORY_START_GRACE_MS } from '../src/background/handlers/tabs.js';
 import { TOKENS } from '../src/background/tokens.js';
 import { FakeBrowser, settle } from './fakes/fake-browser.js';
 import { chromeEnv, silentLogger } from './fakes/helpers.js';
@@ -130,6 +131,20 @@ describe('group and tab handlers (wired through the composition root)', () => {
     h.browser.scriptHandler = () => false; // page reports no history entry
     expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test' });
     expect(await h.ok('tab.forward', { wait: 'none' })).toMatchObject({ url: 'https://a.test' });
+  });
+
+  it("back/forward return when the browser's goBack is a silent no-op (Firefox without an entry)", async () => {
+    await h.ok('tab.open', { url: 'https://a.test' });
+    h.browser.api.tabs.goBack = async () => {};
+    h.browser.api.tabs.goForward = async () => {};
+    const started = Date.now();
+    expect(await h.ok('tab.back')).toMatchObject({ url: 'https://a.test' });
+    expect(Date.now() - started).toBeLessThan(HISTORY_START_GRACE_MS + 1_000);
+    // A traversal that does start is awaited to its load as usual.
+    h.browser.api.tabs.goForward = async (id) => {
+      h.browser.navigate(id, 'https://a.test/next');
+    };
+    expect(await h.ok('tab.forward')).toMatchObject({ url: 'https://a.test/next' });
   });
 
   it('tab.wait checks url pattern and load state', async () => {

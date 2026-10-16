@@ -221,6 +221,11 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
   the tab rendering. A debugger session is never detached for idleness while a command is in flight.
 * Load states: `domcontentloaded`/`load` come from `webNavigation` (fallback `tabs.onUpdated`);
   `networkidle` = load, then no resource-timing entry for 500 ms (in-page `PerformanceObserver` probe).
+  An aborted top-frame load (`net::ERR_ABORTED`, Gecko's NS_BINDING_ABORTED "Error code 2152398850", which
+  Firefox also reports when it restarts a navigation in another process) is not an error: the wait goes on
+  until a document loads. `tab.back`/`tab.forward` are no-ops without an entry; Firefox's
+  `goBack`/`goForward` then resolve silently, so a traversal that has not started 1.5 s after the call
+  counts as none.
 * Extension handler modules: see `packages/extension/src/background/dispatch/handler.ts` (one class per
   command family, registered in the composition root; the dispatcher validates params, checks
   `requires`, the pause switch and resolves the guarded tab before a handler runs).

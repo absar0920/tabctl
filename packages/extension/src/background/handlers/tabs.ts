@@ -9,6 +9,9 @@ import type { TabGuard } from '../tabs/guard.js';
 import { toTabInfo } from '../tabs/info.js';
 import type { LoadState, NavigationWaiter, WaitUntil } from '../tabs/navigation.js';
 
+/** How long a history traversal may take to start before it counts as a no-op (no such entry). */
+export const HISTORY_START_GRACE_MS = 1_500;
+
 interface TabOpenParams {
   url?: string;
   active: boolean;
@@ -161,12 +164,29 @@ export class TabHandlers implements HandlerModule {
 
   /**
    * Runs `trigger` with a navigation waiter armed first. `trigger` resolves false when no navigation
-   * happens (e.g. no history entry), which cancels the wait.
+   * happens (e.g. no history entry), which cancels the wait. With `startGraceMs`, a navigation that
+   * has not even started that long after `trigger` resolved counts as none.
    */
-  async #navigate(ctx: HandlerContext, wait: WaitUntil, trigger: () => Promise<boolean>): Promise<Tab> {
+  async #navigate(
+    ctx: HandlerContext,
+    wait: WaitUntil,
+    trigger: () => Promise<boolean>,
+    startGraceMs?: number,
+  ): Promise<Tab> {
     const pending = wait === 'none' ? undefined : this.navigation.expect(ctx.tabId, wait, ctx.remainingMs());
     try {
-      if (!(await trigger())) pending?.cancel();
+      let navigates = await trigger();
+      if (navigates && pending && startGraceMs !== undefined) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        navigates = await Promise.race([
+          pending.started.then(() => true),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), startGraceMs);
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+      if (!navigates) pending?.cancel();
       else await pending?.done;
     } catch (error) {
       pending?.cancel();
@@ -179,19 +199,25 @@ export class TabHandlers implements HandlerModule {
    * History navigation. `tabs.goBack/goForward` refuse to traverse entries that Chromium's history
    * intervention marks skippable (navigations made without a user gesture, i.e. by an agent), so when
    * they report "no page in history" the page's own history is used (Navigation API tells whether an
-   * entry exists). Without any entry this is a no-op, as documented.
+   * entry exists). Without any entry this is a no-op, as documented. Firefox resolves goBack/goForward
+   * without an entry as a silent no-op, hence the start grace period.
    */
   async #history(ctx: HandlerContext, wait: WaitUntil, delta: -1 | 1) {
     const tabs = this.api.tabs;
-    const tab = await this.#navigate(ctx, wait, async () => {
-      try {
-        await (delta < 0 ? tabs.goBack(ctx.tabId) : tabs.goForward(ctx.tabId));
-        return true;
-      } catch (error) {
-        if (!/history/i.test(errorMessage(error))) throw error;
-      }
-      return this.scripts.run(ctx.tabId, pageHistoryGo, [delta], { world: 'ISOLATED' });
-    });
+    const tab = await this.#navigate(
+      ctx,
+      wait,
+      async () => {
+        try {
+          await (delta < 0 ? tabs.goBack(ctx.tabId) : tabs.goForward(ctx.tabId));
+          return true;
+        } catch (error) {
+          if (!/history/i.test(errorMessage(error))) throw error;
+        }
+        return this.scripts.run(ctx.tabId, pageHistoryGo, [delta], { world: 'ISOLATED' });
+      },
+      HISTORY_START_GRACE_MS,
+    );
     return { url: tab.url ?? '', title: tab.title ?? '' };
   }
 }

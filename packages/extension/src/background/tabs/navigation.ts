@@ -13,6 +13,8 @@ export const NETWORK_IDLE_MS = 500;
 export interface PendingNavigation {
   /** Resolves when the new document reached the state; rejects with E_NAVIGATION / E_TIMEOUT. */
   readonly done: Promise<void>;
+  /** Resolves once a navigation of the tab's top frame was seen starting (never rejects). */
+  readonly started: Promise<void>;
   cancel(): void;
 }
 
@@ -68,6 +70,15 @@ function pageNetworkIdle(idleMs: number, timeoutMs: number): Promise<boolean> {
   });
 }
 
+/**
+ * `webNavigation.onErrorOccurred` errors of a cancelled load: Chromium's `net::ERR_ABORTED`, Gecko's
+ * NS_BINDING_ABORTED (reported as "Error code 2152398850"). Firefox also emits the latter when it restarts
+ * a navigation in another content process, right before the same URL commits.
+ */
+export function isAbortedNavigation(error: string | undefined): boolean {
+  return error === 'net::ERR_ABORTED' || /^Error code 2152398850\b/.test(error ?? '');
+}
+
 const settledLoad = (tab: Tab): boolean => tab.status === 'complete' && !tab.pendingUrl;
 
 export class BrowserNavigationWaiter implements NavigationWaiter {
@@ -80,6 +91,11 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     const { tabs, webNavigation: nav } = this.api;
     const started = Date.now();
     let navigating = alreadyStarted;
+    let markStarted: () => void = () => {};
+    const startSeen = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    if (alreadyStarted) markStarted();
     let cleanup = (): void => {};
     let finish: (error?: Error) => void = () => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,10 +132,14 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
       const loaded = () => confirm(true);
       const top = (d: WebNavigationDetails) => d.tabId === tabId && d.frameId === 0;
       const onStart = (d: WebNavigationDetails) => {
-        if (top(d)) navigating = true;
+        if (!top(d)) return;
+        navigating = true;
+        markStarted();
       };
       const onSameDocument = (d: WebNavigationDetails) => {
-        if (top(d)) reached();
+        if (!top(d)) return;
+        markStarted();
+        reached();
       };
       const onDcl = (d: WebNavigationDetails) => {
         if (top(d) && navigating && state === 'domcontentloaded') confirm(false);
@@ -129,7 +149,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
       };
       const onError = (d: WebNavigationDetails) => {
         if (!top(d)) return;
-        if (d.error === 'net::ERR_ABORTED') {
+        if (isAbortedNavigation(d.error)) {
           // Superseded by another navigation or turned into a download: done if nothing else loads.
           loaded();
           return;
@@ -140,7 +160,10 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
       };
       const onUpdated = (id: number, change: TabChangeInfo) => {
         if (id !== tabId) return;
-        if (change.status === 'loading') navigating = true;
+        if (change.status === 'loading') {
+          navigating = true;
+          markStarted();
+        }
         // Either source may report first (bfcache restores can skip webNavigation.onCompleted).
         else if (change.status === 'complete' && navigating) confirm(state !== 'domcontentloaded');
       };
@@ -175,6 +198,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     });
     return {
       done,
+      started: startSeen,
       cancel: () => {
         cleanup();
         clearTimeout(timer);
