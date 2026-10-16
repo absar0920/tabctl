@@ -1,5 +1,5 @@
 import { MAX_FRAME_BYTES, TabctlError } from '@tabctl/protocol';
-import { WebSocket } from 'ws';
+import type { WebSocket } from 'ws';
 
 export interface ChannelHandlers {
   message(text: string): void;
@@ -15,6 +15,11 @@ export interface Channel {
 }
 
 export type ChannelFactory = (url: string, options: { connectTimeoutMs: number }) => Promise<Channel>;
+
+/** WebSocket readyState values (the `ws` class is loaded lazily, so its constants are not at hand). */
+const OPEN = 1;
+const CLOSING = 2;
+const CLOSED = 3;
 
 const unavailable = (url: string, cause: unknown, detail?: string) =>
   new TabctlError(
@@ -47,12 +52,12 @@ class WsChannel implements Channel {
   }
 
   send(text: string): void {
-    if (this.#socket.readyState === WebSocket.OPEN) this.#socket.send(text);
+    if (this.#socket.readyState === OPEN) this.#socket.send(text);
   }
 
   close(code = 1000, reason = ''): void {
-    if (this.#socket.readyState === WebSocket.CLOSED) return;
-    if (this.#socket.readyState === WebSocket.CLOSING) {
+    if (this.#socket.readyState === CLOSED) return;
+    if (this.#socket.readyState === CLOSING) {
       this.#socket.terminate();
       return;
     }
@@ -66,9 +71,13 @@ class WsChannel implements Channel {
   }
 }
 
-/** Opens a WebSocket to the daemon (no Origin header, permessage-deflate off). */
-export const openWebSocketChannel: ChannelFactory = (url, { connectTimeoutMs }) =>
-  new Promise((resolve, reject) => {
+/**
+ * Opens a WebSocket to the daemon (no Origin header, permessage-deflate off). `ws` (and with it
+ * http, https, tls and zlib, ~25 ms) is loaded on first use, so importing the SDK stays cheap.
+ */
+export const openWebSocketChannel: ChannelFactory = async (url, { connectTimeoutMs }) => {
+  const { WebSocket } = await import('ws');
+  return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, {
       perMessageDeflate: false,
       maxPayload: MAX_FRAME_BYTES,
@@ -114,3 +123,4 @@ export const openWebSocketChannel: ChannelFactory = (url, { connectTimeoutMs }) 
       fail(unavailable(url, cause, cause.code ?? cause.message)),
     );
   });
+};
