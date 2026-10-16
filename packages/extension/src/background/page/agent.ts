@@ -31,6 +31,9 @@ function callAgent(key: string, version: string, missing: string, op: string, ar
   return agent.run(op, args);
 }
 
+/** Inject+call rounds before a missing agent is reported as a navigation. */
+const INJECT_ATTEMPTS = 3;
+
 export class ScriptingPageAgent implements PageAgent {
   constructor(
     private readonly api: BrowserApi,
@@ -38,12 +41,22 @@ export class ScriptingPageAgent implements PageAgent {
   ) {}
 
   async call<K extends AgentOp>(tabId: number, op: K, args: AgentArgs<K>): Promise<AgentResult<K>> {
-    let response = await this.#exec(tabId, op, args);
-    if (response === AGENT_MISSING) {
-      await this.#inject(tabId);
-      response = await this.#exec(tabId, op, args);
-      if (response === AGENT_MISSING)
+    let { result: response } = await this.#exec(tabId, op, args);
+    // The agent installs itself synchronously, so a call right behind a successful inject only misses it
+    // when the document was replaced in between (redirect chain, meta refresh, a navigation the previous
+    // action started). That is a navigation, which wait loops retry; try a few times before saying so.
+    for (let attempt = 0; response === AGENT_MISSING; attempt++) {
+      if (attempt === INJECT_ATTEMPTS) {
+        throw new TabctlError('E_NAVIGATION', 'The page changed while the tabctl page agent was starting.', {
+          hint: 'Wait for the page to settle (`tabctl wait url …` or `tabctl tab wait`), then retry.',
+        });
+      }
+      const injected = await this.#inject(tabId);
+      const called = await this.#exec(tabId, op, args);
+      response = called.result;
+      if (response === AGENT_MISSING && injected !== undefined && injected === called.documentId) {
         throw new TabctlError('E_INTERNAL', 'The tabctl page agent did not start in this page.');
+      }
     }
     const outcome = response as AgentResponse<AgentResult<K>> | undefined;
     if (!outcome) throw new TabctlError('E_NAVIGATION', 'The page went away while tabctl was working on it.');
@@ -64,7 +77,8 @@ export class ScriptingPageAgent implements PageAgent {
     return scripting;
   }
 
-  async #exec(tabId: number, op: string, args: unknown): Promise<unknown> {
+  /** Runs the shim; `documentId` is the document it ran in, where the browser reports it (Chromium). */
+  async #exec(tabId: number, op: string, args: unknown): Promise<{ result: unknown; documentId?: string }> {
     // Every agent call is a step of its own: stop when the tab left agent control or the user paused.
     this.access.assert(tabId);
     try {
@@ -76,21 +90,25 @@ export class ScriptingPageAgent implements PageAgent {
         injectImmediately: true,
       });
       if (first?.error !== undefined) throw first.error;
-      return first?.result;
+      return first?.documentId === undefined
+        ? { result: first?.result }
+        : { result: first.result, documentId: first.documentId };
     } catch (error) {
       throw scriptFailure(error);
     }
   }
 
-  async #inject(tabId: number): Promise<void> {
+  /** Injects the agent; resolves to the document it went into, where the browser reports it. */
+  async #inject(tabId: number): Promise<string | undefined> {
     this.access.assert(tabId);
     try {
-      await this.#scripting().executeScript({
+      const [first] = await this.#scripting().executeScript({
         target: { tabId, frameIds: [0] },
         files: [AGENT_FILE],
         world: 'ISOLATED',
         injectImmediately: true,
       });
+      return first?.documentId;
     } catch (error) {
       throw scriptFailure(error);
     }
