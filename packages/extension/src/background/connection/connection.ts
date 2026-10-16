@@ -1,12 +1,16 @@
 import {
+  daemonProofInput,
   decodeFrame,
   type EventFrame,
   encodeFrame,
+  extensionProofInput,
   type Frame,
   type HelloFrame,
+  isPairingNonce,
   PING_INTERVAL_MS,
   type RequestFrame,
   type ResponseFrame,
+  type WelcomeFrame,
 } from '@tabctl/protocol';
 import { Emitter } from '../../shared/emitter.js';
 import type { Logger } from '../../shared/logger.js';
@@ -14,6 +18,7 @@ import type { Settings } from '../../shared/settings.js';
 import type { SettingsStore } from '../../shared/settings-store.js';
 import type { InstanceInfoProvider } from '../env/instance.js';
 import { Backoff } from './backoff.js';
+import { hmacHex, pairingNonce, sameProof } from './pairing.js';
 
 /** The subset of the WHATWG WebSocket the connection uses (the global WebSocket satisfies it). */
 export interface SocketLike {
@@ -44,6 +49,11 @@ export interface ConnectionStatus {
   lastError?: string;
   daemonVersion?: string;
   instanceId?: string;
+  /**
+   * The daemon proved it knows the pairing token. False when the extension has no token to check it
+   * with (the daemon then does not require pairing).
+   */
+  daemonVerified?: boolean;
   /** ms epoch of the next reconnect attempt while `waiting`. */
   nextRetryAt?: number;
 }
@@ -73,10 +83,24 @@ const OPEN = 1;
 /** Settings whose change requires a fresh handshake. */
 const RECONNECT_ON: readonly (keyof Settings)[] = ['daemonUrl', 'token', 'label'];
 
+/** The handshake of the current socket (SPEC §3 mutual authentication). */
+interface Handshake {
+  readonly socket: SocketLike;
+  readonly settings: Settings;
+  readonly generation: number;
+  /** Our nonce, once `hello` was sent (in answer to the daemon's challenge). */
+  nonce?: string;
+  daemonNonce?: string;
+  /** Settles once `welcome` was checked: true = the daemon proved it knows the token (or none is set). */
+  verified?: Promise<boolean>;
+}
+
 /**
- * WebSocket client to the daemon's `/ext` endpoint. Lifecycle: dial → `hello` (InstanceInfo) →
- * `welcome` → serve requests. Reconnects with back-off and jitter; an app-level ping every 20 s detects
- * dead peers and keeps the MV3 service worker alive.
+ * WebSocket client to the daemon's `/ext` endpoint. Lifecycle: dial → daemon `challenge` → `hello`
+ * (InstanceInfo, nonce, HMAC proof of the pairing token) → `welcome` (the daemon's proof, checked before
+ * anything else) → serve requests. The token itself is never sent, and no request is served by a peer
+ * that could not prove it knows the token. Reconnects with back-off and jitter; an app-level ping every
+ * 20 s detects dead peers and keeps the MV3 service worker alive.
  */
 export class DaemonConnection implements Connection {
   #socket: SocketLike | undefined;
@@ -86,6 +110,7 @@ export class DaemonConnection implements Connection {
   #handshakeTimer: ReturnType<typeof setTimeout> | undefined;
   #lastReceived = 0;
   #generation = 0;
+  #handshake: Handshake | undefined;
   readonly #statusEvents = new Emitter<ConnectionStatus>();
   readonly #pingIntervalMs: number;
   readonly #handshakeTimeoutMs: number;
@@ -170,9 +195,11 @@ export class DaemonConnection implements Connection {
       return;
     }
     this.#socket = socket;
+    this.#handshake = { socket, settings, generation };
     const current = () => this.#socket === socket;
     socket.onopen = () => {
-      if (current()) void this.#hello(socket, settings, generation);
+      // The daemon speaks first (challenge).
+      if (current()) this.#lastReceived = Date.now();
     };
     socket.onmessage = (ev) => {
       if (current()) this.#onMessage(ev.data);
@@ -195,13 +222,57 @@ export class DaemonConnection implements Connection {
     }, this.#handshakeTimeoutMs);
   }
 
-  async #hello(socket: SocketLike, settings: Settings, generation: number): Promise<void> {
+  async #hello(handshake: Handshake, daemonNonce: string): Promise<void> {
+    const { socket, settings, generation } = handshake;
+    if (handshake.nonce !== undefined) return; // one hello per connection
+    const nonce = pairingNonce();
+    handshake.nonce = nonce;
+    handshake.daemonNonce = daemonNonce;
     const instance = await this.instance.get();
-    if (generation !== this.#generation || socket.readyState !== OPEN) return;
-    const hello: HelloFrame = { t: 'hello', v: 1, role: 'extension', instance };
-    if (settings.token) hello.token = settings.token;
+    const hello: HelloFrame = { t: 'hello', v: 1, role: 'extension', instance, nonce };
+    if (settings.token) hello.proof = await hmacHex(settings.token, extensionProofInput(daemonNonce, nonce));
+    if (generation !== this.#generation || socket.readyState !== OPEN || this.#socket !== socket) return;
     this.#lastReceived = Date.now();
     this.#send(hello);
+  }
+
+  /** Checks the daemon's proof; refuses (closes) a peer that cannot prove it knows the token. */
+  async #verifyWelcome(handshake: Handshake, frame: WelcomeFrame): Promise<boolean> {
+    const token = handshake.settings.token;
+    if (handshake.nonce === undefined || handshake.daemonNonce === undefined) {
+      this.#refuseDaemon(handshake, 'the daemon skipped the authentication challenge');
+      return false;
+    }
+    if (!token) {
+      this.logger.warn('no pairing token set: cannot verify the daemon');
+      return true;
+    }
+    const expected = await hmacHex(token, daemonProofInput(handshake.nonce, handshake.daemonNonce));
+    if (typeof frame.proof === 'string' && sameProof(frame.proof, expected)) return true;
+    this.#refuseDaemon(handshake, 'the daemon could not prove it knows the pairing token');
+    return false;
+  }
+
+  #refuseDaemon(handshake: Handshake, reason: string): void {
+    this.logger.warn(`refusing daemon at ${this.#status.url}: ${reason}`);
+    this.#status.lastError = reason;
+    if (this.#socket === handshake.socket) handshake.socket.close(4401, 'daemon not authenticated');
+  }
+
+  #connected(handshake: Handshake, frame: WelcomeFrame): void {
+    if (this.#socket !== handshake.socket) return;
+    clearTimeout(this.#handshakeTimer);
+    this.backoff.reset();
+    this.#startPing();
+    this.#setStatus({
+      state: 'connected',
+      daemonVersion: frame.daemonVersion,
+      ...(frame.instanceId ? { instanceId: frame.instanceId } : {}),
+      daemonVerified: Boolean(handshake.settings.token),
+      lastError: undefined,
+      attempt: 0,
+    });
+    this.logger.info(`connected to ${this.#status.url} (daemon ${frame.daemonVersion})`);
   }
 
   #onMessage(data: unknown): void {
@@ -211,22 +282,23 @@ export class DaemonConnection implements Connection {
       this.logger.warn('dropping malformed frame');
       return;
     }
+    const handshake = this.#handshake;
     switch (frame.t) {
-      case 'welcome':
-        clearTimeout(this.#handshakeTimer);
-        this.backoff.reset();
-        this.#startPing();
-        this.#setStatus({
-          state: 'connected',
-          daemonVersion: frame.daemonVersion,
-          ...(frame.instanceId ? { instanceId: frame.instanceId } : {}),
-          lastError: undefined,
-          attempt: 0,
-        });
-        this.logger.info(`connected to ${this.#status.url} (daemon ${frame.daemonVersion})`);
+      case 'challenge':
+        if (handshake && isPairingNonce(frame.nonce)) void this.#hello(handshake, frame.nonce);
         return;
+      case 'welcome': {
+        if (!handshake || handshake.verified) return;
+        handshake.verified = this.#verifyWelcome(handshake, frame).then((ok) => {
+          if (ok) this.#connected(handshake, frame);
+          return ok;
+        });
+        return;
+      }
       case 'req':
-        void this.#serve(frame);
+        // Only an authenticated daemon gets answers; requests right behind the welcome wait for the check.
+        if (this.#status.state === 'connected') void this.#serve(frame);
+        else void handshake?.verified?.then((ok) => (ok ? this.#serve(frame) : undefined));
         return;
       case 'ping':
         this.#send({ t: 'pong', ts: frame.ts });
@@ -290,6 +362,7 @@ export class DaemonConnection implements Connection {
 
   #teardown(code: number, reason: string): void {
     this.#generation++;
+    this.#handshake = undefined;
     this.#clearRetry();
     this.#stopTimers();
     const socket = this.#socket;

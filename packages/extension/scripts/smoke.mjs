@@ -13,7 +13,7 @@
  *    against the fixtures of smoke-fixtures.mjs (see smoke-pages.mjs).
  */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -172,6 +172,9 @@ function startFakeDaemon() {
         pending.get('pong')?.(frame);
       }
     });
+    // The daemon speaks first (pairing challenge; the smoke extension has no token, so it pairs
+    // unverified and sends no proof).
+    ws.send({ t: 'challenge', v: 1, nonce: randomBytes(32).toString('hex') });
   });
   const call = (method, params = {}, timeoutMs = 15_000) =>
     new Promise((resolve, reject) => {

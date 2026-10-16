@@ -1,11 +1,14 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TabctlClient } from '@tabctl/client';
 import {
+  daemonProofInput,
   decodeFrame,
   type EventFrame,
   encodeFrame,
+  extensionProofInput,
   type Frame,
   type HelloFrame,
   type InstanceInfo,
@@ -78,26 +81,39 @@ export class FakeExtension {
     socket.on('message', (data) => this.#onMessage((data as Buffer).toString('utf8')));
   }
 
+  /**
+   * Dials /ext and runs the pairing handshake like the real extension: answers the daemon's challenge
+   * with an HMAC proof of `token` (none without a token) and checks the daemon's proof in `welcome`.
+   */
   static async connect(
     url: string,
     info: InstanceInfo = instanceInfo(),
-    options: { origin?: string; token?: string } = {},
+    options: { origin?: string; token?: string; proof?: string } = {},
   ): Promise<FakeExtension> {
     const socket = new WebSocket(`${url}/ext`, {
       headers: { Origin: options.origin ?? 'chrome-extension://test' },
       perMessageDeflate: false,
     });
     const ext = new FakeExtension(socket);
+    const challenge = ext.next((f) => f.t === 'challenge');
     await new Promise<void>((resolve, reject) => {
       socket.once('open', () => resolve());
       socket.once('error', reject);
     });
+    const daemonNonce = ((await challenge) as { nonce: string }).nonce;
+    const nonce = randomBytes(32).toString('hex');
     const welcome = ext.next((f) => f.t === 'welcome' || f.t === 'res');
-    const hello: HelloFrame = { t: 'hello', v: 1, role: 'extension', instance: info };
-    if (options.token !== undefined) hello.token = options.token;
+    const hello: HelloFrame = { t: 'hello', v: 1, role: 'extension', instance: info, nonce };
+    if (options.proof !== undefined) hello.proof = options.proof;
+    else if (options.token !== undefined)
+      hello.proof = hmacHex(options.token, extensionProofInput(daemonNonce, nonce));
     socket.send(encodeFrame(hello));
     const first = await welcome;
     if (first.t === 'res' && !first.ok) throw TabctlError.fromWire(first.error);
+    if (first.t === 'welcome' && options.token !== undefined) {
+      const expected = hmacHex(options.token, daemonProofInput(nonce, daemonNonce));
+      if (first.proof !== expected) throw new Error('the daemon did not prove it knows the token');
+    }
     return ext;
   }
 
@@ -188,3 +204,7 @@ export const until = async (test: () => boolean, timeoutMs = 2_000): Promise<voi
     await new Promise((r) => setTimeout(r, 5));
   }
 };
+
+/** HMAC-SHA256 hex, as the extension computes its pairing proofs. */
+export const hmacHex = (key: string, input: string): string =>
+  createHmac('sha256', key).update(input).digest('hex');

@@ -4,6 +4,7 @@ import {
   formatIssues,
   type HelloFrame,
   type InstanceInfo,
+  isPairingNonce,
   type ObjectSchema,
   PROTOCOL_VERSION,
   TABCTL_VERSION,
@@ -40,6 +41,8 @@ export interface HubOptions {
 interface Handshake {
   readonly role: Role;
   readonly timer: NodeJS.Timeout;
+  /** Extension connections: the nonce of the challenge sent on open. */
+  readonly challenge?: string;
 }
 
 type State = Handshake | Session;
@@ -116,7 +119,15 @@ export class DefaultConnectionHub implements ConnectionHub {
     const timer = setTimeout(() => {
       this.#reject(conn, new TabctlError('E_BAD_REQUEST', 'No hello received'), CloseCode.HandshakeTimeout);
     }, this.#options.handshakeTimeoutMs);
-    this.#states.set(conn, { role, timer });
+    if (role === 'extension') {
+      // Mutual authentication (SPEC §3): the extension proves it knows the pairing token for this
+      // nonce, the welcome proves the daemon knows it too. The token itself never crosses the wire.
+      const challenge = this.#auth.challenge();
+      this.#states.set(conn, { role, timer, challenge });
+      conn.send(encodeFrame({ t: 'challenge', v: PROTOCOL_VERSION, nonce: challenge }));
+    } else {
+      this.#states.set(conn, { role, timer });
+    }
   }
 
   message(conn: Connection, text: string): void {
@@ -179,7 +190,10 @@ export class DefaultConnectionHub implements ConnectionHub {
       );
       return;
     }
-    const denied = this.#auth.checkToken(frame.role, frame.token);
+    const denied =
+      frame.role === 'extension'
+        ? this.#auth.checkExtension(handshake.challenge ?? '', frame)
+        : this.#auth.checkToken(frame.role, frame.token);
     if (denied) {
       this.#log.warn('handshake rejected', {
         conn: conn.id,
@@ -192,7 +206,7 @@ export class DefaultConnectionHub implements ConnectionHub {
     }
     clearTimeout(handshake.timer);
     if (frame.role === 'client') this.#acceptClient(conn, frame);
-    else this.#acceptExtension(conn, frame);
+    else this.#acceptExtension(conn, frame, handshake.challenge ?? '');
   }
 
   #acceptClient(conn: Connection, hello: HelloFrame): void {
@@ -208,7 +222,7 @@ export class DefaultConnectionHub implements ConnectionHub {
     this.#log.debug('client connected', { conn: conn.id, client: hello.client });
   }
 
-  #acceptExtension(conn: Connection, hello: HelloFrame): void {
+  #acceptExtension(conn: Connection, hello: HelloFrame, challenge: string): void {
     let info: InstanceInfo;
     try {
       info = parseInstanceInfo(hello.instance);
@@ -237,6 +251,7 @@ export class DefaultConnectionHub implements ConnectionHub {
         v: PROTOCOL_VERSION,
         daemonVersion: TABCTL_VERSION,
         instanceId: info.instanceId,
+        ...(isPairingNonce(hello.nonce) ? { proof: this.#auth.daemonProof(hello.nonce, challenge) } : {}),
       }),
     );
     this.#log.info('browser instance connected', {

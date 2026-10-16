@@ -89,9 +89,10 @@ type Request  = { t: 'req',  id: string, method: string, params?: object, target
 type Response = { t: 'res',  id: string, ok: true, result: unknown } | { t: 'res', id: string, ok: false, error: WireError };
 // extension → daemon → subscribed clients
 type Event    = { t: 'evt',  event: string, instanceId?: string, data: unknown };
-// handshake, first frame on every connection
-type Hello    = { t: 'hello', v: 1, role: 'client' | 'extension', token?: string, instance?: InstanceInfo, client?: { name: string, version: string } };
-type Welcome  = { t: 'welcome', v: 1, daemonVersion: string, instanceId?: string };
+// handshake: first frame of a client; an extension answers the daemon's challenge with it
+type Hello    = { t: 'hello', v: 1, role: 'client' | 'extension', token?: string /* clients only */, nonce?: string, proof?: string /* extensions */, instance?: InstanceInfo, client?: { name: string, version: string } };
+type Welcome  = { t: 'welcome', v: 1, daemonVersion: string, instanceId?: string, proof?: string /* extensions */ };
+type Challenge = { t: 'challenge', v: 1, nonce: string }; // daemon → extension, first frame on /ext
 type Ping/Pong = { t: 'ping' | 'pong', ts: number };
 type WireError = { code: ErrorCode, message: string, hint?: string /* short actionable fix */, data?: unknown };
 type InstanceInfo = { instanceId: string, label: string, browser: { name: string, version: string, engine: 'chromium'|'gecko' }, profile?: string, extensionVersion: string, capabilities: string[] /* e.g. 'debugger','tabGroups','scripting','downloads','cookies' */ };
@@ -111,7 +112,8 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 
 ### Connection lifecycle and routing (implemented in `packages/daemon`)
 
-* **Handshake.** The first frame must be `hello` within 5 s, with a `role` matching the path. On
+* **Handshake.** On `/ext` the daemon first sends a `challenge` (§3). The first frame from the peer must be
+  `hello` within 5 s, with a `role` matching the path. On
   failure the daemon sends `{t:'res', id:'hello', ok:false, error}` and closes with code `4400`
   (bad request / protocol version), `4401` (unauthorized) or `4408` (no hello in time). An extension
   whose `instanceId` is already connected replaces the old connection, which is closed with `4409`
@@ -167,9 +169,19 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 * Daemon binds loopback by default. Token file `~/.config/tabctl/token` (0600, 32 random bytes hex,
   generated on first start). **Clients must present the token** in `hello`. Clients whose HTTP `Origin`
   header is a web origin (http/https) are rejected outright (prevents drive-by websites).
-* Extensions: accepted when `Origin` is `chrome-extension://…` or `moz-extension://…`. If the daemon is
-  configured with `requireExtensionToken: true` (always the case when binding non-loopback) the
-  extension must send the pairing token (set in the extension options page).
+* Extensions: accepted when `Origin` is `chrome-extension://…` or `moz-extension://…` (any local process can
+  send that header, so it proves nothing) **and** they pass a mutual challenge-response on the pairing
+  token (the daemon's token; options page "Pairing token", written into `bootstrap.json` by `tabctl launch`).
+  The token never crosses the wire: on connect the daemon sends `challenge {nonce: sn}`; the extension
+  answers `hello {nonce: cn, proof: HMAC-SHA256(token, "tabctl-extension|sn|cn")}` (hex; 32-byte hex
+  nonces, `extensionProofInput`); the daemon checks it in constant time (wrong proof → `4401`) and its
+  `welcome` carries `proof: HMAC-SHA256(token, "tabctl-daemon|cn|sn")` (`daemonProofInput`). The extension
+  serves no request before that proof checked out (requests right behind the welcome wait for the check)
+  and closes (`4401`) on a daemon that skipped the challenge or cannot prove it knows the token, so a
+  process squatting the daemon port while tabctld is down gets neither the token nor a browser. Pairing is
+  required by default (`requireExtensionToken`, forced on for non-loopback binds); a loopback daemon may set
+  it to `false`, then extensions without a token connect unverified (`daemonVerified: false` in their
+  status) — a wrong proof is refused regardless. An extension `hello` carrying the raw `token` is refused.
 * Extension only operates on tabs inside **controlled groups** (see §4). Commands targeting other
   tabs fail with `E_TAB_NOT_CONTROLLED`. `tab.open` always opens inside a controlled group.
 * Extension pages are privileged (CDP can attach to the extension's own pages, whose code has the full
@@ -216,9 +228,9 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
 * **Bootstrap file.** If the extension package contains `bootstrap.json` (`{daemonUrl?, token?, label?}`,
   all strings), the background reads it at startup (`fetch(runtime.getURL('bootstrap.json'))`, missing file =
   no-op) and applies the present keys over the stored settings (persisting them). `tabctl launch` writes it
-  into a per-profile copy of the extension (`<profile>/tabctl-extension-<target>/`) when the daemon is not
-  at `ws://127.0.0.1:47321`, when `--label` is given, or when the daemon requires the pairing token; the
-  build in `packages/extension/dist` is never modified.
+  into a per-profile copy of the extension (`<profile>/tabctl-extension-<target>/`) with the pairing token
+  (whenever the token file exists), plus `daemonUrl` when the daemon is not at `ws://127.0.0.1:47321` and
+  `label` when `--label` is given; the build in `packages/extension/dist` is never modified.
 
 ## 5. Execution drivers (inside the extension)
 

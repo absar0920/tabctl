@@ -29,7 +29,7 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
 
   beforeAll(async () => {
     env = await startEnv();
-    ext = await FakeExtension.connect(env.daemon.url);
+    ext = await FakeExtension.connect(env.daemon.url, env.daemon.token);
     work = await mkdtemp(join(tmpdir(), 'tabctl-cli-work-'));
   });
 

@@ -90,8 +90,9 @@ export function resolveOptions(options: DaemonOptions, config: DaemonConfig): Re
     port: options.port ?? toPort(env[ENV.port]) ?? toPort(config.port) ?? DEFAULT_PORT,
     paths: configPathsFor(options),
     token: options.token ?? undefined,
+    // Pairing is required by default (SPEC §3); loopback daemons may opt out with `false`.
     requireExtensionToken:
-      !isLoopback(host) || (options.requireExtensionToken ?? config.requireExtensionToken ?? false),
+      !isLoopback(host) || (options.requireExtensionToken ?? config.requireExtensionToken ?? true),
     logLevel,
     logFile: options.logFile ?? true,
     logToStderr: options.logToStderr ?? false,

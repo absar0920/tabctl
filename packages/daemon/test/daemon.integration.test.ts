@@ -3,8 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openWebSocketChannel, TabctlClient } from '@tabctl/client';
-import { type EventFrame, TabctlError } from '@tabctl/protocol';
+import { type EventFrame, type InstanceInfo, TabctlError } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
 import { createDaemon, readPidFile } from '../src/index.js';
 import { ROUTER } from '../src/tokens.js';
 import {
@@ -30,10 +31,8 @@ const rejection = async (promise: Promise<unknown>): Promise<TabctlError> => {
 describe('tabctld (integration)', () => {
   let t: TestDaemon;
   const exts: FakeExtension[] = [];
-  const ext = async (
-    ...args: Parameters<typeof FakeExtension.connect> extends [string, ...infer R] ? R : never
-  ) => {
-    const e = await FakeExtension.connect(t.daemon.url, ...args);
+  const ext = async (info?: InstanceInfo, options: Parameters<typeof FakeExtension.connect>[2] = {}) => {
+    const e = await FakeExtension.connect(t.daemon.url, info, { token: t.daemon.token, ...options });
     exts.push(e);
     return e;
   };
@@ -126,17 +125,50 @@ describe('tabctld (integration)', () => {
       expect(firefox.closeInfo).toBeUndefined();
     });
 
-    it('requires the pairing token from extensions when configured', async () => {
-      const strict = await startTestDaemon({ requireExtensionToken: true });
+    it('pairs extensions by default with a mutual HMAC proof; the token never travels', async () => {
+      // Default: a proof is required. The fake checks the daemon's proof in welcome as well.
+      expect((await rejection(FakeExtension.connect(t.daemon.url))).code).toBe('E_UNAUTHORIZED');
+      const wrong = await rejection(
+        FakeExtension.connect(t.daemon.url, instanceInfo(), { token: 'not-the-token' }),
+      );
+      expect(wrong).toMatchObject({ code: 'E_UNAUTHORIZED', message: 'Wrong pairing token' });
+      expect(
+        (await rejection(FakeExtension.connect(t.daemon.url, instanceInfo(), { proof: 'x'.repeat(64) })))
+          .code,
+      ).toBe('E_UNAUTHORIZED');
+      const ok = await ext(instanceInfo({ instanceId: 'paired' }));
+      expect(ok.frames[0]).toMatchObject({
+        t: 'challenge',
+        v: 1,
+        nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+      expect(ok.frames[1]).toMatchObject({ t: 'welcome', proof: expect.stringMatching(/^[0-9a-f]{64}$/) });
+
+      // An old-style hello carrying the raw token is not accepted as authentication.
+      const raw = new WebSocket(`${t.daemon.url}/ext`, { headers: { Origin: 'chrome-extension://test' } });
+      const frames: Record<string, unknown>[] = [];
+      raw.on('message', (data) => frames.push(JSON.parse(String(data))));
+      await new Promise((r) => raw.once('open', r));
+      raw.send(
+        JSON.stringify({
+          t: 'hello',
+          v: 1,
+          role: 'extension',
+          instance: instanceInfo(),
+          token: t.daemon.token,
+        }),
+      );
+      expect(await new Promise((r) => raw.once('close', r))).toBe(4401);
+      expect(frames.at(-1)).toMatchObject({ t: 'res', ok: false, error: { code: 'E_UNAUTHORIZED' } });
+
+      // Loopback daemons may opt out: then extensions without a token are accepted.
+      const relaxed = await startTestDaemon({ requireExtensionToken: false });
       try {
-        const error = await rejection(FakeExtension.connect(strict.daemon.url));
-        expect(error.code).toBe('E_UNAUTHORIZED');
-        const ok = await FakeExtension.connect(strict.daemon.url, instanceInfo(), {
-          token: strict.daemon.token,
-        });
-        ok.socket.terminate();
+        const e = await FakeExtension.connect(relaxed.daemon.url);
+        expect(e.closeInfo).toBeUndefined();
+        e.socket.terminate();
       } finally {
-        await strict.cleanup();
+        await relaxed.cleanup();
       }
     });
 
@@ -285,7 +317,7 @@ describe('tabctld (integration)', () => {
     it('stretches the default timeout for commands with their own timeoutMs', async () => {
       const short = await startTestDaemon({ defaultTimeoutMs: 50 });
       try {
-        const e = await FakeExtension.connect(short.daemon.url);
+        const e = await FakeExtension.connect(short.daemon.url, undefined, { token: short.daemon.token });
         e.handler = async () => {
           await new Promise((r) => setTimeout(r, 150));
           return 'waited';
@@ -351,7 +383,7 @@ describe('tabctld (integration)', () => {
     it('reaps connections that stop answering pings', async () => {
       const fast = await startTestDaemon({ pingIntervalMs: 40 });
       try {
-        const e = await FakeExtension.connect(fast.daemon.url);
+        const e = await FakeExtension.connect(fast.daemon.url, undefined, { token: fast.daemon.token });
         const client = await fast.client();
         // Stop reading from the socket: pongs are never sent.
         (e.socket as unknown as { _socket: { pause(): void } })._socket.pause();
@@ -435,7 +467,9 @@ describe('tabctld (integration)', () => {
     });
 
     it('rejects extensions with invalid instance info', async () => {
-      const error = await rejection(FakeExtension.connect(t.daemon.url, { instanceId: '' } as never));
+      const error = await rejection(
+        FakeExtension.connect(t.daemon.url, { instanceId: '' } as never, { token: t.daemon.token }),
+      );
       expect(error.code).toBe('E_BAD_REQUEST');
     });
   });

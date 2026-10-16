@@ -44,7 +44,7 @@ export interface Printer {
 /** CLI-specific additions to error hints (the protocol defaults stay generic). */
 const CLI_HINTS: Partial<Record<string, string>> = {
   E_NO_BROWSER:
-    'No browser is connected. On a server: `tabctl launch --headless`. On a desktop: load the unpacked extension from `tabctl extension path` (chrome://extensions, Developer mode). Diagnose with `tabctl doctor`.',
+    'No browser is connected. On a server: `tabctl launch --headless`. On a desktop: load the unpacked extension from `tabctl extension path` (chrome://extensions, Developer mode) and paste ~/.config/tabctl/token into its options ("Pairing token"). Diagnose with `tabctl doctor`.',
   E_DAEMON_UNAVAILABLE:
     'Start it with `tabctl daemon start` (commands auto-start it unless --no-autostart), then check `tabctl doctor`.',
 };

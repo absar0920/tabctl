@@ -58,12 +58,20 @@ export interface EventFrame {
   data: unknown;
 }
 
-/** First frame on every connection. */
+/**
+ * First frame of a client, and the extension's answer to the daemon's {@link ChallengeFrame}. Clients
+ * present the `token`; extensions never send it: they prove they know it with
+ * `proof = HMAC-SHA256(token, extensionProofInput(challenge.nonce, nonce))` (hex).
+ */
 export interface HelloFrame {
   t: 'hello';
   v: 1;
   role: 'client' | 'extension';
   token?: string;
+  /** Extension: fresh random nonce (hex) the daemon's welcome proof must cover. */
+  nonce?: string;
+  /** Extension: HMAC proof of the pairing token (absent when the extension has no token). */
+  proof?: string;
   instance?: InstanceInfo;
   client?: { name: string; version: string };
 }
@@ -73,7 +81,32 @@ export interface WelcomeFrame {
   v: 1;
   daemonVersion: string;
   instanceId?: string;
+  /**
+   * Extension connections: the daemon's proof that it knows the pairing token,
+   * `HMAC-SHA256(token, daemonProofInput(hello.nonce, challenge.nonce))` (hex). The extension serves no
+   * request before it checked this.
+   */
+  proof?: string;
 }
+
+/** Daemon → extension, first frame on `/ext`: a fresh random nonce (hex) for mutual authentication. */
+export interface ChallengeFrame {
+  t: 'challenge';
+  v: 1;
+  nonce: string;
+}
+
+/** What the extension signs: binds the daemon's challenge and the extension's own nonce. */
+export const extensionProofInput = (daemonNonce: string, extensionNonce: string): string =>
+  `tabctl-extension|${daemonNonce}|${extensionNonce}`;
+
+/** What the daemon signs (different prefix and order: a proof can never be reflected back). */
+export const daemonProofInput = (extensionNonce: string, daemonNonce: string): string =>
+  `tabctl-daemon|${extensionNonce}|${daemonNonce}`;
+
+/** Nonces are 32 random bytes in hex; anything else is refused. */
+export const isPairingNonce = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 export interface PingFrame {
   t: 'ping';
@@ -91,12 +124,13 @@ export type Frame =
   | EventFrame
   | HelloFrame
   | WelcomeFrame
+  | ChallengeFrame
   | PingFrame
   | PongFrame;
 
 export type FrameType = Frame['t'];
 
-const FRAME_TYPES = new Set<string>(['req', 'res', 'evt', 'hello', 'welcome', 'ping', 'pong']);
+const FRAME_TYPES = new Set<string>(['req', 'res', 'evt', 'hello', 'welcome', 'challenge', 'ping', 'pong']);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -131,6 +165,8 @@ export function isFrame(value: unknown): value is Frame {
       return value.v === 1 && (value.role === 'client' || value.role === 'extension');
     case 'welcome':
       return value.v === 1 && typeof value.daemonVersion === 'string';
+    case 'challenge':
+      return value.v === 1 && typeof value.nonce === 'string';
     default:
       return typeof value.ts === 'number';
   }

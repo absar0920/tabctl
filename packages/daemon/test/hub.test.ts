@@ -1,4 +1,4 @@
-import { encodeFrame } from '@tabctl/protocol';
+import { daemonProofInput, encodeFrame, extensionProofInput } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TokenAuthenticator } from '../src/auth.js';
 import { CloseCode } from '../src/connection.js';
@@ -9,6 +9,7 @@ import { DefaultInstanceRegistry } from '../src/instances.js';
 import { DefaultRouter } from '../src/router.js';
 import { DeferredShutdown } from '../src/runtime.js';
 import { FakeConnection, info, memoryConfig, memoryLogger } from './fakes.js';
+import { hmacHex } from './helpers.js';
 
 const TOKEN = 'a'.repeat(64);
 
@@ -33,12 +34,17 @@ const setup = (requireExtensionToken = false) => {
     log,
     { handshakeTimeoutMs: 100 },
   );
+  /** Answers the daemon's challenge; with `token`, proves it knows it (HMAC) like the extension. */
   const connectExt = (id: string, token?: string) => {
     const conn = new FakeConnection();
     hub.open(conn, 'extension');
+    const challenge = conn.frames()[0] as { t: string; nonce: string };
+    expect(challenge.t).toBe('challenge');
+    const nonce = 'e'.repeat(64);
+    const proof = token ? { proof: hmacHex(token, extensionProofInput(challenge.nonce, nonce)) } : {};
     hub.message(
       conn,
-      encodeFrame({ t: 'hello', v: 1, role: 'extension', instance: info(id), ...(token ? { token } : {}) }),
+      encodeFrame({ t: 'hello', v: 1, role: 'extension', instance: info(id), nonce, ...proof }),
     );
     return conn;
   };
@@ -62,11 +68,14 @@ describe('DefaultConnectionHub', () => {
   it('welcomes clients and extensions', () => {
     const { connectClient, connectExt, instances } = setup();
     expect(connectClient().last()).toEqual({ t: 'welcome', v: 1, daemonVersion: '0.1.0' });
-    expect(connectExt('i-1').last()).toEqual({
+    const ext = connectExt('i-1');
+    const challenge = ext.frames()[0] as { nonce: string };
+    expect(ext.last()).toEqual({
       t: 'welcome',
       v: 1,
       daemonVersion: '0.1.0',
       instanceId: 'i-1',
+      proof: hmacHex(TOKEN, daemonProofInput('e'.repeat(64), challenge.nonce)),
     });
     expect(instances.size).toBe(1);
   });
@@ -89,13 +98,15 @@ describe('DefaultConnectionHub', () => {
     expect(conn.closed?.code).toBe(CloseCode.BadRequest);
   });
 
-  it('requires the token from extensions only when configured', () => {
+  it('requires a pairing proof from extensions when configured, and never accepts a wrong one', () => {
     expect(setup(false).connectExt('i-1').closed).toBeUndefined();
+    expect(setup(false).connectExt('i-1', 'wrong').closed?.code).toBe(CloseCode.Unauthorized);
     const strict = setup(true);
     const denied = strict.connectExt('i-1');
     expect(denied.closed?.code).toBe(CloseCode.Unauthorized);
     expect(strict.instances.size).toBe(0);
-    expect(strict.connectExt('i-2', TOKEN).closed).toBeUndefined();
+    expect(strict.connectExt('i-2', 'wrong').closed?.code).toBe(CloseCode.Unauthorized);
+    expect(strict.connectExt('i-3', TOKEN).closed).toBeUndefined();
   });
 
   it('replaces a stale connection of the same instance and keeps the new one on close of the old', () => {

@@ -8,6 +8,8 @@ export interface E2eContext {
   configDir: string;
   daemonPort: number;
   daemonPid: number;
+  /** The daemon's token (also the extensions' pairing token). */
+  token: string;
   daemonLog: string;
   fixtureOrigin: string;
   /** Label and instance of the primary browser. */

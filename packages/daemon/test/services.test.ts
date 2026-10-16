@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { COMMANDS } from '@tabctl/protocol';
+import { COMMANDS, daemonProofInput, extensionProofInput } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isExtensionOrigin, TokenAuthenticator } from '../src/auth.js';
 import { FileConfigStore } from '../src/config-store.js';
@@ -19,6 +19,7 @@ import { closest } from '../src/suggest.js';
 import { ensureTokenFile } from '../src/token-store.js';
 import { HANDLER_TABLE } from '../src/tokens.js';
 import { clientSession, extSession, fake, memoryConfig, memoryLogger } from './fakes.js';
+import { hmacHex } from './helpers.js';
 
 let dir: string;
 beforeEach(async () => {
@@ -56,9 +57,12 @@ describe('options', () => {
     expect(resolveOptions({ env: { XDG_CONFIG_HOME: '/xdg' } }, {}).paths.dir).toBe('/xdg/tabctl');
   });
 
-  it('forces the extension token when binding beyond loopback', () => {
-    expect(resolveOptions({ env: {} }, {}).requireExtensionToken).toBe(false);
-    expect(resolveOptions({ host: '0.0.0.0', env: {} }, {}).requireExtensionToken).toBe(true);
+  it('requires extension pairing by default; only loopback daemons may opt out', () => {
+    expect(resolveOptions({ env: {} }, {}).requireExtensionToken).toBe(true);
+    expect(resolveOptions({ env: {} }, { requireExtensionToken: false }).requireExtensionToken).toBe(false);
+    expect(
+      resolveOptions({ host: '0.0.0.0', env: {} }, { requireExtensionToken: false }).requireExtensionToken,
+    ).toBe(true);
     expect(resolveOptions({ env: {} }, { requireExtensionToken: true }).requireExtensionToken).toBe(true);
     expect(['127.0.0.1', '127.1.2.3', 'localhost', '::1'].every(isLoopback)).toBe(true);
     expect(isLoopback('10.0.0.1')).toBe(false);
@@ -97,10 +101,28 @@ describe('auth', () => {
     expect(auth.checkToken('client', 'secret-token-123456')).toBeUndefined();
     expect(auth.checkToken('client', 'secret-token-12345')?.code).toBe('E_UNAUTHORIZED');
     expect(auth.checkToken('client', undefined)?.message).toBe('Missing token');
-    expect(auth.checkToken('extension', undefined)).toBeUndefined();
-    expect(new TokenAuthenticator('secret-token-123456', true).checkToken('extension', 'x')?.hint).toMatch(
-      /Pairing token/,
-    );
+    // Extensions never authenticate with the raw token.
+    expect(auth.checkToken('extension', 'secret-token-123456')?.code).toBe('E_UNAUTHORIZED');
+  });
+
+  it('verifies extension proofs and signs its own (mutual HMAC pairing)', () => {
+    const token = 'secret-token-123456';
+    const strict = new TokenAuthenticator(token, true);
+    const challenge = strict.challenge();
+    expect(challenge).toMatch(/^[0-9a-f]{64}$/);
+    expect(strict.challenge()).not.toBe(challenge);
+    const nonce = 'b'.repeat(64);
+    const proof = hmacHex(token, extensionProofInput(challenge, nonce));
+    expect(strict.checkExtension(challenge, { nonce, proof })).toBeUndefined();
+    expect(strict.checkExtension(strict.challenge(), { nonce, proof })?.code).toBe('E_UNAUTHORIZED'); // replay
+    expect(strict.checkExtension(challenge, { nonce: 'c'.repeat(64), proof })?.code).toBe('E_UNAUTHORIZED');
+    expect(strict.checkExtension(challenge, { nonce: 'short', proof })?.code).toBe('E_UNAUTHORIZED');
+    expect(strict.checkExtension(challenge, {})?.hint).toMatch(/Pairing token/);
+    // Optional pairing accepts no proof, never a wrong one.
+    expect(auth.checkExtension(challenge, { nonce })).toBeUndefined();
+    expect(auth.checkExtension(challenge, { nonce, proof: 'x' })?.code).toBe('E_UNAUTHORIZED');
+    expect(strict.daemonProof(nonce, challenge)).toBe(hmacHex(token, daemonProofInput(nonce, challenge)));
+    expect(strict.daemonProof(nonce, challenge)).not.toBe(proof);
   });
 });
 

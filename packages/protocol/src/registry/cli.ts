@@ -168,7 +168,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     path: ['extension', 'path'],
     summary: 'Print the directory of the built extension (for "Load unpacked").',
     description:
-      'Chromium browsers: chrome://extensions, Developer mode, Load unpacked. Firefox: about:debugging, Load Temporary Add-on (or `web-ext run`).',
+      'Chromium browsers: chrome://extensions, Developer mode, Load unpacked. Firefox: about:debugging, Load Temporary Add-on (or `web-ext run`). Then paste ~/.config/tabctl/token into the extension options ("Pairing token"); `tabctl launch` does all of this by itself.',
     usage: 'tabctl extension path [--target chrome|firefox]',
     flags: [
       { name: 'target', type: 'string', description: 'chrome (default, all Chromium browsers) or firefox.' },

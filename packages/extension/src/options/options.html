@@ -24,8 +24,8 @@
         <small class="muted">The daemon's extension endpoint (<code>tabctl status</code> shows host and port).</small>
       </label>
       <label>Pairing token
-        <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="(not required on loopback)">
-        <small class="muted">Needed when the daemon requires extension tokens (always when it listens on a non-loopback address). Find it in <code>~/.config/tabctl/token</code>.</small>
+        <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="contents of ~/.config/tabctl/token">
+        <small class="muted">Required by the daemon (unless its config sets <code>requireExtensionToken: false</code>); <code>tabctl launch</code> sets it by itself. Copy it from <code>~/.config/tabctl/token</code>. It never leaves the browser: the extension and the daemon prove to each other that they know it, and the extension serves no daemon that cannot.</small>
       </label>
       <label>Instance label
         <input id="label" type="text" spellcheck="false" placeholder="e.g. work-chrome">

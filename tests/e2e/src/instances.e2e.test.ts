@@ -28,6 +28,7 @@ beforeAll(async () => {
   alpha = await launchChrome(processes, cli, {
     dir: join(ctx.root, 'browser-alpha'),
     daemonPort: ctx.daemonPort,
+    token: ctx.token,
     label: 'alpha',
   });
   const launched = await cli.ok<{

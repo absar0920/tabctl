@@ -20,6 +20,8 @@ export interface LaunchOptions {
   dir: string;
   /** Daemon port the extension should dial. */
   daemonPort: number;
+  /** Pairing token (the daemon's token file): the extension proves it knows it (SPEC §3). */
+  token: string;
   label: string;
   /** How long to wait for the extension to connect. */
   timeoutMs?: number;
@@ -51,7 +53,11 @@ export async function launchChrome(
   await cp(EXTENSION_DIR, extension, { recursive: true });
   await writeFile(
     join(extension, 'bootstrap.json'),
-    JSON.stringify({ daemonUrl: `ws://127.0.0.1:${options.daemonPort}/ext`, label: options.label }),
+    JSON.stringify({
+      daemonUrl: `ws://127.0.0.1:${options.daemonPort}/ext`,
+      label: options.label,
+      token: options.token,
+    }),
   );
   const proc = processes.spawn(
     `chrome:${options.label}`,

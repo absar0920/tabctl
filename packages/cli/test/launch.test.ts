@@ -108,7 +108,11 @@ describe('tabctl launch', () => {
 
   const connectOnSpawn = (id: string) => async () => {
     runner.extensions.push(
-      await FakeExtension.connect(env.daemon.url, instanceInfo({ instanceId: id, label: id })),
+      await FakeExtension.connect(
+        env.daemon.url,
+        env.daemon.token,
+        instanceInfo({ instanceId: id, label: id }),
+      ),
     );
   };
 
@@ -138,12 +142,14 @@ describe('tabctl launch', () => {
       detached: true,
       stdio: { logFile: join(env.dir, 'logs', 'browser-chrome.log') },
     });
-    // The test daemon runs on a random port, so the extension gets a bootstrap copy with its URL.
+    // The test daemon runs on a random port, so the extension gets a bootstrap copy with its URL, and
+    // always the pairing token (SPEC §3: it proves it knows it, and checks the daemon does).
     const extension = join(profile, 'tabctl-extension-chrome');
     expect(result.extension).toBe(extension);
     expect(JSON.parse(readFileSync(join(extension, 'bootstrap.json'), 'utf8'))).toEqual({
       daemonUrl: `${env.daemon.url}/ext`,
       label: 'agent',
+      token: env.daemon.token,
     });
     expect(spawned?.args).toEqual(
       expect.arrayContaining([
@@ -161,7 +167,11 @@ describe('tabctl launch', () => {
     runner = new FakeRunner();
     finder = new FakeFinder([chrome]);
     runner.behaviour = async () => {
-      const ext = await FakeExtension.connect(env.daemon.url, instanceInfo({ instanceId: 'launched-2' }));
+      const ext = await FakeExtension.connect(
+        env.daemon.url,
+        env.daemon.token,
+        instanceInfo({ instanceId: 'launched-2' }),
+      );
       ext.handler = (req) => ({ id: 5, url: (req.params as { url: string }).url, method: req.method });
       runner.extensions.push(ext);
     };

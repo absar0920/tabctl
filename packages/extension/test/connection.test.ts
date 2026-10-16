@@ -1,4 +1,10 @@
-import type { InstanceInfo, RequestFrame } from '@tabctl/protocol';
+import { createHmac } from 'node:crypto';
+import {
+  daemonProofInput,
+  extensionProofInput,
+  type InstanceInfo,
+  type RequestFrame,
+} from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Backoff } from '../src/background/connection/backoff.js';
 import { DaemonConnection, type SocketLike } from '../src/background/connection/connection.js';
@@ -48,6 +54,9 @@ const INSTANCE: InstanceInfo = {
   capabilities: ['tabGroups'],
 };
 
+const DAEMON_NONCE = 'd'.repeat(64);
+const hmac = (key: string, input: string) => createHmac('sha256', key).update(input).digest('hex');
+
 describe('DaemonConnection', () => {
   let sockets: FakeSocket[];
   let settings: SettingsStore;
@@ -55,9 +64,39 @@ describe('DaemonConnection', () => {
   let conn: DaemonConnection;
   const flush = () => vi.advanceTimersByTimeAsync(0);
   const socket = () => sockets[sockets.length - 1] as FakeSocket;
+  /** WebCrypto settles outside the faked timers: let real event-loop turns pass until `check` holds. */
+  const until = async (check: () => boolean) => {
+    const deadline = performance.now() + 5_000; // real time (Date is faked)
+    while (!check() && performance.now() < deadline) {
+      await flush();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    expect(check()).toBe(true);
+  };
+  /** Plays the daemon's side of the pairing handshake on `s`. */
+  const handshake = async (
+    s: FakeSocket,
+    options: { token?: string; proof?: string; target?: DaemonConnection } = {},
+  ) => {
+    const target = options.target ?? conn;
+    s.receive({ t: 'challenge', v: 1, nonce: DAEMON_NONCE });
+    await until(() => s.last('hello') !== undefined);
+    const hello = s.last('hello') as { nonce: string };
+    const proof =
+      options.proof ??
+      (options.token ? hmac(options.token, daemonProofInput(hello.nonce, DAEMON_NONCE)) : undefined);
+    s.receive({
+      t: 'welcome',
+      v: 1,
+      daemonVersion: '9.9.9',
+      instanceId: 'iid-1',
+      ...(proof ? { proof } : {}),
+    });
+    await until(() => target.status().state === 'connected' || s.closed !== undefined);
+  };
 
   beforeEach(async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     sockets = [];
     handled = [];
     settings = await settingsFor(new FakeBrowser());
@@ -90,21 +129,95 @@ describe('DaemonConnection', () => {
     await flush();
     socket().open();
     await flush();
-    socket().receive({ t: 'welcome', v: 1, daemonVersion: '9.9.9', instanceId: 'iid-1' });
+    const token = settings.get().token;
+    await handshake(socket(), token ? { token } : {});
   }
 
-  it('sends hello with InstanceInfo (and token when set) and becomes connected on welcome', async () => {
+  it('answers the challenge with a proof (never the token) and connects once the daemon proved itself', async () => {
     await settings.update({ token: 'secret' });
-    await connect();
+    conn.start();
+    await flush();
+    socket().open();
+    await flush();
+    expect(socket().sent).toEqual([]); // the daemon speaks first
+    await handshake(socket(), { token: 'secret' });
     expect(socket().url).toBe('ws://127.0.0.1:47321/ext');
-    expect(socket().sent[0]).toEqual({
+    const hello = socket().sent[0] as { nonce: string };
+    expect(hello).toEqual({
       t: 'hello',
       v: 1,
       role: 'extension',
       instance: INSTANCE,
-      token: 'secret',
+      nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
+      proof: hmac('secret', extensionProofInput(DAEMON_NONCE, hello.nonce)),
     });
-    expect(conn.status()).toMatchObject({ state: 'connected', daemonVersion: '9.9.9', instanceId: 'iid-1' });
+    expect(JSON.stringify(socket().sent)).not.toContain('secret');
+    expect(conn.status()).toMatchObject({
+      state: 'connected',
+      daemonVersion: '9.9.9',
+      instanceId: 'iid-1',
+      daemonVerified: true,
+    });
+  });
+
+  it('refuses a daemon that cannot prove it knows the token, and serves it nothing', async () => {
+    await settings.update({ token: 'secret' });
+    conn.start();
+    await flush();
+    socket().open();
+    await flush();
+    const s = socket();
+    s.receive({ t: 'challenge', v: 1, nonce: DAEMON_NONCE });
+    await until(() => s.last('hello') !== undefined);
+    s.receive({ t: 'welcome', v: 1, daemonVersion: '6.6.6', proof: 'f'.repeat(64) });
+    s.receive({ t: 'req', id: 'steal', method: 'cookies.get', params: {} });
+    await until(() => s.closed !== undefined);
+    expect(s.closed?.code).toBe(4401);
+    expect(handled).toEqual([]);
+    expect(s.sent.filter((f) => f.t === 'res')).toEqual([]);
+    expect(conn.status()).toMatchObject({
+      state: 'waiting',
+      lastError: expect.stringMatching(/could not prove/),
+    });
+  });
+
+  it('refuses a daemon that skips the challenge', async () => {
+    await settings.update({ token: 'secret' });
+    conn.start();
+    await flush();
+    socket().open();
+    const s = socket();
+    s.receive({ t: 'welcome', v: 1, daemonVersion: '6.6.6' });
+    s.receive({ t: 'req', id: 'x', method: 'tab.list', params: {} });
+    await until(() => s.closed !== undefined);
+    expect(handled).toEqual([]);
+    expect(s.sent.some((f) => f.t === 'hello')).toBe(false);
+  });
+
+  it('serves a request that arrives right behind the welcome once the proof checked out', async () => {
+    await settings.update({ token: 'secret' });
+    conn.start();
+    await flush();
+    socket().open();
+    const s = socket();
+    s.receive({ t: 'challenge', v: 1, nonce: DAEMON_NONCE });
+    await until(() => s.last('hello') !== undefined);
+    const hello = s.last('hello') as { nonce: string };
+    s.receive({
+      t: 'welcome',
+      v: 1,
+      daemonVersion: '9.9.9',
+      proof: hmac('secret', daemonProofInput(hello.nonce, DAEMON_NONCE)),
+    });
+    s.receive({ t: 'req', id: 'early', method: 'tab.list', params: {} });
+    await until(() => s.last('res') !== undefined);
+    expect(handled.map((r) => r.id)).toEqual(['early']);
+  });
+
+  it('without a token it pairs unverified (the daemon must not require pairing)', async () => {
+    await connect();
+    expect(socket().sent[0]).not.toHaveProperty('proof');
+    expect(conn.status()).toMatchObject({ state: 'connected', daemonVerified: false });
   });
 
   it('serves requests and answers daemon pings', async () => {
@@ -154,7 +267,7 @@ describe('DaemonConnection', () => {
     expect(delays).toEqual([100, 200, 400, 800, 1000, 1000]);
     socket().open();
     await flush();
-    socket().receive({ t: 'welcome', v: 1, daemonVersion: '1' });
+    await handshake(socket());
     socket().drop(1001, 'going away');
     expect(conn.status()).toMatchObject({ state: 'waiting', lastError: 'closed (1001): going away' });
     expect((conn.status().nextRetryAt ?? 0) - Date.now()).toBe(100);
@@ -239,7 +352,7 @@ describe('DaemonConnection', () => {
     await flush();
     socket().open();
     await flush();
-    socket().receive({ t: 'welcome', v: 1, daemonVersion: '1' });
+    await handshake(socket(), { target: slow });
     const first = socket();
     first.receive({ t: 'req', id: 'q', method: 'tab.list' });
     slow.reconnect();

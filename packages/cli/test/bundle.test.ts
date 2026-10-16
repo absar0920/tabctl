@@ -61,7 +61,7 @@ describe('bundled tabctl binary', () => {
     await mkdir(join(extDir, 'chrome'), { recursive: true });
     await writeFile(join(extDir, 'chrome', 'manifest.json'), '{"manifest_version":3,"version":"0.1.0"}');
     env = await startEnv();
-    ext = await FakeExtension.connect(env.daemon.url);
+    ext = await FakeExtension.connect(env.daemon.url, env.daemon.token);
   }, 60_000);
 
   afterAll(async () => {

@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,6 +6,8 @@ import { createDaemon, type Daemon } from '@tabctl/daemon';
 import {
   decodeFrame,
   encodeFrame,
+  extensionProofInput,
+  type Frame,
   type HelloFrame,
   type InstanceInfo,
   type RequestFrame,
@@ -100,26 +103,35 @@ export class FakeExtension {
     socket.on('message', (data) => void this.#onMessage((data as Buffer).toString('utf8')));
   }
 
-  static async connect(url: string, info: InstanceInfo = instanceInfo()): Promise<FakeExtension> {
+  /** Dials /ext and pairs like the real extension (HMAC proof of the daemon's `token`). */
+  static async connect(
+    url: string,
+    token: string,
+    info: InstanceInfo = instanceInfo(),
+  ): Promise<FakeExtension> {
     const socket = new WebSocket(`${url}/ext`, {
       headers: { Origin: 'chrome-extension://test' },
       perMessageDeflate: false,
     });
     const ext = new FakeExtension(socket);
+    const nextFrame = () =>
+      new Promise<Frame | undefined>((resolve) => {
+        socket.once('message', (data) => resolve(decodeFrame((data as Buffer).toString('utf8'))));
+      });
+    const challenge = nextFrame();
     await new Promise<void>((resolve, reject) => {
       socket.once('open', () => resolve());
       socket.once('error', reject);
     });
-    const welcome = new Promise<void>((resolve, reject) => {
-      socket.once('message', (data) => {
-        const frame = decodeFrame((data as Buffer).toString('utf8'));
-        if (frame?.t === 'welcome') resolve();
-        else reject(new Error(`unexpected handshake frame ${String(data)}`));
-      });
-    });
-    const hello: HelloFrame = { t: 'hello', v: 1, role: 'extension', instance: info };
+    const first = await challenge;
+    if (first?.t !== 'challenge') throw new Error(`unexpected handshake frame ${JSON.stringify(first)}`);
+    const nonce = randomBytes(32).toString('hex');
+    const proof = createHmac('sha256', token).update(extensionProofInput(first.nonce, nonce)).digest('hex');
+    const welcome = nextFrame();
+    const hello: HelloFrame = { t: 'hello', v: 1, role: 'extension', instance: info, nonce, proof };
     socket.send(encodeFrame(hello));
-    await welcome;
+    const second = await welcome;
+    if (second?.t !== 'welcome') throw new Error(`unexpected handshake frame ${JSON.stringify(second)}`);
     return ext;
   }
 

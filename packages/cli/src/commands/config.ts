@@ -89,8 +89,9 @@ export const CONFIG_KEYS: Readonly<Record<string, KeySpec>> = {
     },
   },
   requireExtensionToken: {
-    description: 'Extensions must send the pairing token.',
-    default: false,
+    description:
+      'Extensions must prove they know the pairing token (default true; false only takes effect on loopback).',
+    default: true,
     parse: (v) => {
       if (typeof v !== 'boolean') throw bad('requireExtensionToken', 'expected true or false');
       return v;

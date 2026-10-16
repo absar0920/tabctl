@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestProject } from 'vitest/node';
@@ -31,9 +31,11 @@ export default async function setup(project: TestProject): Promise<() => Promise
     const daemon = await startDaemon(processes, configDir);
     const cli = cliFor({ configDir });
     const label = 'e2e-main';
+    const token = (await readFile(join(configDir, 'token'), 'utf8')).trim();
     const browser = await launchChrome(processes, cli, {
       dir: join(root, 'browser-main'),
       daemonPort: daemon.port,
+      token,
       label,
     });
     const context: E2eContext = {
@@ -41,6 +43,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
       configDir,
       daemonPort: daemon.port,
       daemonPid: daemon.process.pid,
+      token,
       daemonLog: join(configDir, 'daemon.log'),
       fixtureOrigin: fixtures.origin,
       label,

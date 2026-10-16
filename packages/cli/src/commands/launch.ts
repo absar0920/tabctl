@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { TabctlClient } from '@tabctl/client';
@@ -297,8 +296,9 @@ export class LaunchCommand implements CliCommandHandler {
   }
 
   /**
-   * Settings the extension cannot know by itself: a non-default daemon address, a label, or the
-   * pairing token when the daemon requires it. Undefined when the defaults work.
+   * Settings the extension cannot know by itself: a non-default daemon address, a label, and the
+   * pairing token (the extension proves it knows it and checks that the daemon does: SPEC §3).
+   * Undefined when the defaults work.
    */
   #bootstrap(
     invocation: CliInvocation,
@@ -312,17 +312,8 @@ export class LaunchCommand implements CliCommandHandler {
     }
     const label = stringFlag(invocation, 'label');
     if (label !== undefined) out.label = label;
-    const config = this.#readConfig();
-    if (token && (config.requireExtensionToken === true || status.host !== DEFAULT_HOST)) out.token = token;
+    if (token) out.token = token;
     return Object.keys(out).length > 0 ? out : undefined;
-  }
-
-  #readConfig(): Record<string, unknown> {
-    try {
-      return JSON.parse(readFileSync(this.#connector.paths().config, 'utf8')) as Record<string, unknown>;
-    } catch {
-      return {};
-    }
   }
 
   /** Copies the extension into the profile and adds bootstrap.json (the build itself stays pristine). */

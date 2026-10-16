@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PORT,
+  daemonProofInput,
   decodeFrame,
   ENV,
   ErrorCode,
@@ -9,8 +10,10 @@ import {
   encodeFrame,
   errorResponse,
   exitCodeFor,
+  extensionProofInput,
   type Frame,
   isErrorCode,
+  isPairingNonce,
   isPidFileOwnerRunning,
   isTabctlError,
   normalizeUrl,
@@ -120,6 +123,8 @@ describe('frames', () => {
       },
     },
     { t: 'welcome', v: 1, daemonVersion: '0.1.0', instanceId: 'i' },
+    { t: 'welcome', v: 1, daemonVersion: '0.1.0', instanceId: 'i', proof: 'ab' },
+    { t: 'challenge', v: 1, nonce: 'a'.repeat(64) },
     { t: 'ping', ts: 1 },
     { t: 'pong', ts: 2 },
   ];
@@ -142,6 +147,8 @@ describe('frames', () => {
     '{"t":"hello","v":2,"role":"client"}',
     '{"t":"hello","v":1,"role":"admin"}',
     '{"t":"welcome","v":1}',
+    '{"t":"challenge","v":1}',
+    '{"t":"challenge","v":2,"nonce":"x"}',
     '{"t":"evt"}',
     '{"t":"ping"}',
   ])('rejects %s', (text) => {
@@ -223,5 +230,16 @@ describe('pid file owner identity', () => {
       true,
     );
     expect(isPidFileOwnerRunning({}, { alive: true })).toBe(true);
+  });
+});
+
+describe('pairing proofs', () => {
+  it('sign different, ordered inputs for the two directions', () => {
+    expect(extensionProofInput('s', 'c')).toBe('tabctl-extension|s|c');
+    expect(daemonProofInput('c', 's')).toBe('tabctl-daemon|c|s');
+    expect(isPairingNonce('a'.repeat(64))).toBe(true);
+    expect(isPairingNonce('A'.repeat(64))).toBe(false);
+    expect(isPairingNonce('a'.repeat(63))).toBe(false);
+    expect(isPairingNonce(undefined)).toBe(false);
   });
 });

@@ -14,7 +14,10 @@ export const DEBUGGER_MODES: readonly DebuggerMode[] = ['auto', 'always', 'never
 export interface Settings {
   /** WebSocket URL of the tabctl daemon's extension endpoint. */
   daemonUrl: string;
-  /** Pairing token; required when the daemon runs with `requireExtensionToken`. */
+  /**
+   * Pairing token (the daemon's token file). Never sent: the extension proves it knows it and checks the
+   * daemon's proof before serving requests. Required unless the daemon opted out (`requireExtensionToken: false`).
+   */
   token: string;
   /** Human-friendly instance label (`--browser <label>`); empty = derived from browser name. */
   label: string;

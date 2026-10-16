@@ -2869,7 +2869,7 @@ Print the directory of the built extension (for "Load unpacked").
 tabctl extension path [--target chrome|firefox]
 ```
 
-Chromium browsers: chrome://extensions, Developer mode, Load unpacked. Firefox: about:debugging, Load Temporary Add-on (or `web-ext run`).
+Chromium browsers: chrome://extensions, Developer mode, Load unpacked. Firefox: about:debugging, Load Temporary Add-on (or `web-ext run`). Then paste ~/.config/tabctl/token into the extension options ("Pairing token"); `tabctl launch` does all of this by itself.
 
 | Flag | Type | Description |
 |---|---|---|
