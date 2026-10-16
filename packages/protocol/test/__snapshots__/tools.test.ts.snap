@@ -21,7 +21,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
           "type": "integer",
         },
         "url": {
-          "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+          "description": "Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
           "minLength": 1,
           "type": "string",
         },
@@ -181,7 +181,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
               "type": "INTEGER",
             },
             "url": {
-              "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+              "description": "Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
               "minLength": 1,
               "type": "STRING",
             },
@@ -334,7 +334,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
           "type": "integer",
         },
         "url": {
-          "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+          "description": "Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
           "minLength": 1,
           "type": "string",
         },
@@ -502,7 +502,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
           "type": "integer",
         },
         "url": {
-          "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+          "description": "Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
           "minLength": 1,
           "type": "string",
         },
@@ -679,7 +679,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
             "type": "integer",
           },
           "url": {
-            "description": "Absolute URL (http, https, file, data, about). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
+            "description": "Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like \`example.com\` gets https:// prepended. Default about:blank.",
             "minLength": 1,
             "type": "string",
           },
