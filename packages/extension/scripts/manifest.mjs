@@ -60,6 +60,9 @@ export function createManifest(target, pkg) {
   return {
     ...manifest,
     background: { scripts: ['background.js'] },
+    // Firefox's MV3 default CSP for extension pages adds `upgrade-insecure-requests`, which turns the
+    // daemon's ws://127.0.0.1 URL into wss:// (a TLS handshake the daemon cannot answer).
+    content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
     browser_specific_settings: {
       gecko: {
         id: GECKO_ID,

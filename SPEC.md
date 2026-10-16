@@ -303,7 +303,10 @@ scroll it into view.
   `condition.tabIds = [tab]`, rebuilt from `getSessionRules()` (stateless). Downloads count as the
   agent's when started by `download.url`, or when their referrer is a controlled tab's URL or their URL
   was a recent navigation of a controlled tab.
-* **Firefox manifest** declares `gecko_android.strict_min_version: 142.0` (data-collection key).
+* **Firefox manifest** declares `gecko_android.strict_min_version: 142.0` (data-collection key) and its own
+  `content_security_policy.extension_pages` (`script-src 'self'; object-src 'self'`): Firefox's MV3 default
+  adds `upgrade-insecure-requests`, which would turn the daemon's `ws://127.0.0.1` into `wss://`.
+  Every Firefox the manifest accepts (≥ 140) has `tabGroups`, so it uses `NativeGroupProvider`.
 
 ## 7. Command catalog (registry)
 
