@@ -347,7 +347,8 @@ scroll it into view.
   is visible is listed through its `label`.
 * **Locator semantics.** `text=` matches the *smallest* elements whose text matches (no matching
   descendant). When several elements match, actions use the first visible one; `count` reports how many
-  matched. `role=…[include-hidden]` also matches hidden elements.
+  matched (in `el.info` and in every element action's result, which then also carries a `warning` naming
+  the count and suggesting a ref from `map`). `role=…[include-hidden]` also matches hidden elements.
 * **Auto-wait.** The service worker polls an in-page probe (page timers are throttled in background
   tabs): visible → enabled (→ editable for fill/clear) → stable (same rect in two consecutive probes)
   → receives the click (hit test at the center of the visible part; the covering element is named in
@@ -365,7 +366,9 @@ scroll it into view.
   (`E_ELEMENT_NOT_INTERACTABLE`) when it does not take focus; without a locator it fails when nothing but
   the document body has focus, and when the focused element does not accept text the keys are still sent
   (keyboard-driven widgets) and the result carries `warning`.
-* **Results.** Element actions return `{ok, locator, ref, driver}`; `el.check/uncheck` add `changed`;
+* **Results.** Element actions return `{ok, locator, ref, count, driver, warning?}` (`el.select` adds
+  `selected`, `el.upload` `files`; `el.type` without a locator has `locator: null` and no `ref`/`count`;
+  `el.drag` reports `from`, `to`, `fromRef`, `toRef`, `fromCount`, `toCount`); `el.check/uncheck` add `changed`;
   `page.find` matches and `page.links` entries add `visible`; `js.eval`/`js.run` return
   `{value, type, driver}` where values are JSON-safe (`toJsonSafe`: DOM nodes as `<tag#id.class>`,
   cycles `"[Circular]"`, NaN/Infinity/BigInt as strings, 16 MiB cap) and script errors carry the stack

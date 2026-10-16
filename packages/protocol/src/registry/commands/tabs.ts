@@ -255,7 +255,8 @@ export const tabCommands = [
   defineCommand({
     method: 'tab.pin',
     summary: 'Pin or unpin a controlled tab.',
-    description: 'Pinned tabs stay in the group when supported by the browser.',
+    description:
+      'Pinning (pinned=true) fails with E_UNSUPPORTED wherever agent groups are native tab groups (Chromium browsers, Firefox): browsers cannot keep a pinned tab inside a tab group, so the tab would leave agent control. It only works with virtual groups. Unpinning always works.',
     params: {
       pinned: { type: 'boolean', default: true, description: 'true to pin (default), false to unpin.' },
     },

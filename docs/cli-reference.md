@@ -634,7 +634,7 @@ tabctl tab pin [flags]
 
 method `tab.pin` · runs in extension · tab-scoped
 
-Pinned tabs stay in the group when supported by the browser.
+Pinning (pinned=true) fails with E_UNSUPPORTED wherever agent groups are native tab groups (Chromium browsers, Firefox): browsers cannot keep a pinned tab inside a tab group, so the tab would leave agent control. It only works with virtual groups. Unpinning always works.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -982,7 +982,7 @@ Uses trusted input via the debugger when available, otherwise synthetic events. 
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl click e12k3f
@@ -1009,7 +1009,7 @@ Same actionability checks as el.click.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl dblclick e7k3f
@@ -1034,7 +1034,7 @@ Trusted hover requires the debugger; otherwise dispatches mouseover/mouseenter/m
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl hover "css=nav .menu"
@@ -1061,7 +1061,7 @@ Appends to the current value and fires real key events, which some apps require.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, ref?, driver, warning?}`
+**Result:** `{ok: true, locator: string | null, ref?, count?, driver, warning?} (ref and count only with a locator; warning: ambiguous locator, or the focused element does not accept text)`
 
 ```sh
 tabctl type e3k3f "hello world"
@@ -1087,7 +1087,7 @@ Fast and reliable for forms: replaces the whole value in one step. Works with Re
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl fill e3k3f alice@example.com
@@ -1112,7 +1112,7 @@ Fires input and change events.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl el clear e3k3f
@@ -1137,7 +1137,7 @@ Each entry matches an option value first, then its label. Multiple values need a
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, selected: string[], driver}`
+**Result:** `{ok: true, locator, ref, count, selected: string[], driver, warning?}`
 
 ```sh
 tabctl select e9k3f "United States"
@@ -1163,7 +1163,7 @@ Clicks the element (or its label) only when needed, then verifies the state.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, changed, driver, warning?}`
 
 ```sh
 tabctl check e14k3f
@@ -1188,7 +1188,7 @@ Clicks only when needed, then verifies the state.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, changed, driver, warning?}`
 
 ```sh
 tabctl uncheck e14k3f
@@ -1212,7 +1212,7 @@ Useful before input.press or el.type without a locator.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl focus e3k3f
@@ -1236,7 +1236,7 @@ Interactions already scroll automatically; use this for screenshots or lazy-load
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref, count, driver, warning?}`
 
 ```sh
 tabctl el scroll-into-view e40k3f
@@ -1261,7 +1261,7 @@ Paths must exist on the machine where the browser runs (same machine as the daem
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, files: number, driver}`
+**Result:** `{ok: true, locator, ref, count, files: number, driver, warning?}`
 
 ```sh
 tabctl upload "css=input[type=file]" /home/me/report.pdf
@@ -1287,7 +1287,7 @@ Uses trusted mouse events via the debugger when available, otherwise synthesizes
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, driver}`
+**Result:** `{ok: true, from, to, fromRef, toRef, fromCount, toCount, driver, warning?}`
 
 ```sh
 tabctl drag e5k3f e9k3f

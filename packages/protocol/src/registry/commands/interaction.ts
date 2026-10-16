@@ -15,7 +15,12 @@ const FORCE: JsonSchema = {
     'Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire.',
 };
 
-const ACTION_RESULT = '{ok: true, locator, driver}';
+/**
+ * Element actions: `ref` is the element acted on, `count` how many elements the locator matched (the
+ * first visible one is used; above 1 `warning` says so).
+ */
+const ACTION_RESULT = '{ok: true, locator, ref, count, driver, warning?}';
+const CHECK_RESULT = '{ok: true, locator, ref, count, changed, driver, warning?}';
 
 /**
  * An element action with `{locator, timeoutMs}`; `force` adds the FORCE param, for every action whose
@@ -27,7 +32,7 @@ const elementAction = (
   description: string,
   alias: string | undefined,
   example: string,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; result?: string } = {},
 ) =>
   defineCommand({
     method,
@@ -37,7 +42,7 @@ const elementAction = (
       ? { locator: LOCATOR, force: FORCE, timeoutMs: ACTION_TIMEOUT }
       : { locator: LOCATOR, timeoutMs: ACTION_TIMEOUT },
     required: ['locator'],
-    result: ACTION_RESULT,
+    result: options.result ?? ACTION_RESULT,
     cli: { aliases: alias ? [[alias]] : [], positionals: ['locator'] },
     examples: [example],
   });
@@ -110,7 +115,8 @@ export const elementCommands = [
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['text'],
-    result: '{ok: true, locator, ref?, driver, warning?}',
+    result:
+      '{ok: true, locator: string | null, ref?, count?, driver, warning?} (ref and count only with a locator; warning: ambiguous locator, or the focused element does not accept text)',
     cli: { aliases: [['type']], positionals: ['locator', 'text'] },
     examples: ['tabctl type e3k3f "hello world"', 'tabctl type "search terms" --delay-ms 30'],
   }),
@@ -152,7 +158,7 @@ export const elementCommands = [
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['locator', 'values'],
-    result: '{ok: true, selected: string[], driver}',
+    result: '{ok: true, locator, ref, count, selected: string[], driver, warning?}',
     cli: { aliases: [['select']], positionals: ['locator', 'values'] },
     examples: ['tabctl select e9k3f "United States"', 'tabctl select "css=#sizes" S M'],
   }),
@@ -162,7 +168,7 @@ export const elementCommands = [
     'Clicks the element (or its label) only when needed, then verifies the state.',
     'check',
     'tabctl check e14k3f',
-    { force: true },
+    { force: true, result: CHECK_RESULT },
   ),
   elementAction(
     'el.uncheck',
@@ -170,7 +176,7 @@ export const elementCommands = [
     'Clicks only when needed, then verifies the state.',
     'uncheck',
     'tabctl uncheck e14k3f',
-    { force: true },
+    { force: true, result: CHECK_RESULT },
   ),
   elementAction(
     'el.focus',
@@ -206,7 +212,7 @@ export const elementCommands = [
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['locator', 'files'],
-    result: '{ok: true, files: number, driver}',
+    result: '{ok: true, locator, ref, count, files: number, driver, warning?}',
     cli: { aliases: [['upload']], positionals: ['locator', 'files'] },
     examples: ['tabctl upload "css=input[type=file]" /home/me/report.pdf'],
     requires: ['debugger'],
@@ -227,7 +233,7 @@ export const elementCommands = [
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['from', 'to'],
-    result: '{ok: true, driver}',
+    result: '{ok: true, from, to, fromRef, toRef, fromCount, toCount, driver, warning?}',
     cli: { aliases: [['drag']], positionals: ['from', 'to'] },
     examples: ['tabctl drag e5k3f e9k3f'],
   }),
