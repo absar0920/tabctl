@@ -298,6 +298,14 @@ const FORMATTERS: Record<string, Formatter> = {
           ],
           width,
         ),
+  'download.wait': (r) =>
+    [
+      `download ${str(r.id)}  ${str(r.state)}  ${bytes(r.bytesReceived)}`.trimEnd(),
+      str(r.filename),
+      ...(r.error ? [`error: ${str(r.error)}`] : []),
+    ]
+      .filter(Boolean)
+      .join('\n'),
   'dialog.list': (r, width) =>
     arr(r.dialogs).length === 0
       ? 'No dialogs seen.'

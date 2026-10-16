@@ -18,5 +18,10 @@ export class DownloadHandlers implements HandlerModule {
       );
     },
     'download.list': (p: { limit: number }) => this.downloads.list(p.limit),
+    'download.wait': (p: { id?: number; since?: string; timeoutMs: number }, ctx: HandlerContext) =>
+      this.downloads.waitFor(
+        { ...(p.id !== undefined ? { id: p.id } : {}), ...(p.since !== undefined ? { since: p.since } : {}) },
+        Math.min(p.timeoutMs, ctx.remainingMs()),
+      ),
   });
 }

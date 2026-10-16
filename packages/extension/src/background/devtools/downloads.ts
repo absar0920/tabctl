@@ -13,6 +13,8 @@ const TRACKED_KEY = 'trackedDownloads';
 const MAX_TRACKED = 500;
 /** How long a navigation URL of a controlled tab may turn into a download and still be attributed. */
 const NAVIGATION_WINDOW_MS = 60_000;
+/** `download.wait` without `since` also takes downloads that started this long before the call. */
+export const DOWNLOAD_WAIT_LOOKBACK_MS = 10_000;
 
 export interface DownloadSummary {
   id: number;
@@ -47,6 +49,10 @@ export class DownloadTracker {
   /** Recent top-frame navigation URLs of controlled tabs → timestamp. */
   readonly #navigations = new Map<string, number>();
   readonly #waiters = new Map<number, Set<(item: DownloadItem) => void>>();
+  /** `download.wait` calls waiting for the next attributed download to start. */
+  readonly #nextWaiters = new Set<(item: DownloadItem) => void>();
+  /** Downloads whose id the agent already has (download.url, an earlier download.wait). */
+  readonly #delivered = new Set<number>();
 
   constructor(
     private readonly api: BrowserApi,
@@ -79,6 +85,7 @@ export class DownloadTracker {
       throw new TabctlError('E_INVALID_PARAMS', `Download failed to start: ${(error as Error).message}`);
     }
     await this.#track(id);
+    this.#delivered.add(id);
     let item = await this.#item(id);
     if (p.wait && item?.state === 'in_progress') item = await this.#waitDone(id, timeoutMs);
     return {
@@ -88,6 +95,80 @@ export class DownloadTracker {
       ...(item ? { bytes: item.bytesReceived } : {}),
       ...(item?.error ? { error: item.error } : {}),
     };
+  }
+
+  /**
+   * `download.wait`: waits until a download of the agent finishes. With `id`, that download. Without,
+   * the oldest one started at or after `since` (default: {@link DOWNLOAD_WAIT_LOOKBACK_MS} before the
+   * call, so a download a click started just before is not missed) that no earlier call returned, else
+   * the next one to start.
+   */
+  async waitFor(p: { id?: number; since?: string }, timeoutMs: number) {
+    this.#downloads();
+    const started = Date.now();
+    let id = p.id;
+    if (id !== undefined) {
+      if (!(await this.#trackedIds()).has(id)) {
+        throw new TabctlError('E_BAD_REQUEST', `Download ${id} is not one of the agent's downloads.`, {
+          hint: 'See `tabctl downloads` for the ids of downloads started from controlled tabs.',
+        });
+      }
+    } else {
+      const since = p.since === undefined ? started - DOWNLOAD_WAIT_LOOKBACK_MS : Date.parse(p.since);
+      if (Number.isNaN(since))
+        throw new TabctlError('E_INVALID_PARAMS', `since is not a date: "${p.since}"`, {
+          hint: 'Pass an ISO timestamp, e.g. 2026-01-31T12:00:00Z.',
+        });
+      id = (await this.#nextDownload(since, timeoutMs)).id;
+    }
+    this.#delivered.add(id);
+    let item = await this.#item(id);
+    if (!item) throw new TabctlError('E_BAD_REQUEST', `Download ${id} was removed from the browser.`);
+    if (item.state === 'in_progress')
+      item = await this.#waitDone(id, Math.max(0, timeoutMs - (Date.now() - started)));
+    return summarizeDownload(item);
+  }
+
+  /** The oldest undelivered agent download started since `since`, else the next one to be attributed. */
+  #nextDownload(since: number, timeoutMs: number): Promise<DownloadItem> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error: unknown, item?: DownloadItem) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.#nextWaiters.delete(onNext);
+        if (item) resolve(item);
+        else reject(error);
+      };
+      // Subscribed before looking at existing downloads, so one attributed in between is not missed.
+      const onNext = (item: DownloadItem) => {
+        if (!this.#delivered.has(item.id)) finish(undefined, item);
+      };
+      this.#nextWaiters.add(onNext);
+      const timer = setTimeout(
+        () =>
+          finish(
+            new TabctlError('E_TIMEOUT', `No download of the agent started within ${timeoutMs} ms.`, {
+              hint: 'Start it first (e.g. `tabctl click …`); only downloads from controlled tabs count. See `tabctl downloads`.',
+            }),
+          ),
+        timeoutMs,
+      );
+      void this.#recent(since).then(
+        (item) => item && finish(undefined, item),
+        (error: unknown) => finish(error),
+      );
+    });
+  }
+
+  async #recent(since: number): Promise<DownloadItem | undefined> {
+    const tracked = await this.#trackedIds();
+    if (tracked.size === 0) return undefined;
+    const items = await this.#downloads().search({ orderBy: ['startTime'], limit: 1000 });
+    return items.find(
+      (d) => tracked.has(d.id) && !this.#delivered.has(d.id) && Date.parse(d.startTime) >= since,
+    );
   }
 
   async list(limit: number): Promise<{ downloads: DownloadSummary[] }> {
@@ -179,6 +260,7 @@ export class DownloadTracker {
         url: item.finalUrl || item.url,
         filename: item.filename,
       });
+      for (const waiter of [...this.#nextWaiters]) waiter(item);
     })();
   };
 

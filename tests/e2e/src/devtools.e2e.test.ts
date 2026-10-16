@@ -366,4 +366,17 @@ describe('downloads', () => {
     expect(clicked).toMatchObject({ state: 'complete' });
     expect(clicked?.filename.startsWith(ctx.downloadDir)).toBe(true);
   });
+
+  it('download wait returns the file a click downloads', async () => {
+    await goto('/download.html');
+    const since = new Date().toISOString();
+    await cli.ok(t('click', '#dl'));
+    const done = await cli.ok<Download>(['download', 'wait', '--since', since]);
+    expect(done).toMatchObject({ state: 'complete', url: expect.stringMatching(/\/files\/report\.txt$/) });
+    expect(done.filename.startsWith(ctx.downloadDir)).toBe(true);
+    expect(await readFile(done.filename, 'utf8')).toBe('tabctl e2e report\n');
+    // It was handed out: the next wait has nothing to return.
+    const none = await cli.fail(['download', 'wait', '--since', since, '--timeout-ms', '300']);
+    expect(none).toMatchObject({ code: 'E_TIMEOUT', exitCode: 7 });
+  });
 });

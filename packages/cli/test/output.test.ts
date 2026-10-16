@@ -113,6 +113,20 @@ describe('human formatting', () => {
     expect(links).not.toMatch(/showing/);
   });
 
+  it('shows the file a download.wait returned', () => {
+    expect(
+      formatHuman('download.wait', {
+        id: 12,
+        state: 'complete',
+        bytesReceived: 2048,
+        filename: '/dl/report.csv',
+      }),
+    ).toBe('download 12  complete  2.0 KB\n/dl/report.csv');
+    expect(formatHuman('download.wait', { id: 3, state: 'interrupted', error: 'NETWORK_FAILED' })).toBe(
+      'download 3  interrupted\nerror: NETWORK_FAILED',
+    );
+  });
+
   it('shows an action result and its warning', () => {
     expect(formatHuman('el.type', { ok: true, locator: null, driver: 'cdp' })).toBe('ok (cdp)');
     expect(

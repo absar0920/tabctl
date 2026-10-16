@@ -2,7 +2,7 @@
 
 <!-- Generated from the command registry (packages/protocol) by `pnpm gen:docs`. Do not edit by hand. -->
 
-tabctl has 104 registry commands plus 11 CLI-only commands. Every command
+tabctl has 105 registry commands plus 11 CLI-only commands. Every command
 parameter is also a `--kebab-case` flag, positionals map to parameters in the order shown in the usage line,
 and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the machine-readable form.
 
@@ -26,7 +26,7 @@ and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the ma
 - [Web storage](#storage) (3)
 - [Emulation](#emulate) (8)
 - [Dialogs](#dialog) (4)
-- [Downloads](#download) (2)
+- [Downloads](#download) (3)
 - [Batch](#batch) (1)
 - [Schema](#schema) (1)
 - [Tool export](#tools) (1)
@@ -2569,7 +2569,7 @@ tabctl download url <url> [filename] [flags]
 
 method `download.url` · runs in extension · aliases: `tabctl download` · requires: downloads
 
-Saved under the browser download directory; filename is relative to it. Returns the download id; watch progress with download.list or `tabctl events download.changed`.
+Saved under the browser download directory; filename is relative to it. Returns the download id; with wait, the global --timeout bounds the wait. For a download a click starts, use download.wait.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -2604,6 +2604,31 @@ Newest first, with state (in_progress, complete, interrupted), bytes and local f
 
 ```sh
 tabctl downloads
+```
+
+### `tabctl download wait`
+
+Wait for a download (e.g. one a click started) to finish; returns its local file.
+
+```
+tabctl download wait [id] [flags]
+```
+
+method `download.wait` · runs in extension · requires: downloads
+
+Without id: the oldest download of the agent (started from a controlled tab or by download.url) that started at or after `since` (default: 10 s before the call, so a download your click just started is not missed) and that no earlier download.wait returned, else the next one to start. Waits until it completes or fails: check `state` (complete, interrupted) and `error`.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--id` | integer |  | Download id (from download.list or download.url). |
+| `--since` | string |  | ISO timestamp: only downloads started at or after it (default: 10 s ago). |
+| `--timeout-ms` | integer | `30000` | Max ms to wait for the download to start and finish (default 30000). |
+
+**Result:** `{id, url, filename, state, bytesReceived, totalBytes, error?, startedAt}`
+
+```sh
+tabctl download wait
+tabctl download wait 12 --timeout-ms 120000
 ```
 
 <a id="batch"></a>

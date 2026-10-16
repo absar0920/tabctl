@@ -503,7 +503,10 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 - `emulate.viewport {width,height,deviceScaleFactor?,mobile?}` · `emulate.userAgent {ua}` · `emulate.device {name}` (presets) · `emulate.media {colorScheme?, media?}` · `emulate.geolocation` · `emulate.offline` · `emulate.reset` (CDP).
 - `dialog.policy {action: accept|dismiss|none, promptText?}` · `dialog.list` (seen dialogs + `pending`) ·
   `dialog.accept {promptText?}` / `dialog.dismiss` (close the dialog that is open now; CDP).
-- `download.url {url, filename?}` · `download.list` (downloads started from controlled tabs).
+- `download.url {url, filename?}` · `download.list` (downloads started from controlled tabs) ·
+  `download.wait {id?, since?, timeoutMs?}` (waits until a download finishes; without `id` the oldest agent
+  download started since `since`, default 10 s before the call, that no earlier `download.wait` returned and
+  that `download.url` did not start, else the next one; result as a `download.list` entry).
 
 **meta** [D]
 - `batch {steps: [{method, params}], stopOnError?=true}` (CLI: `tabctl batch < steps.json` or `tabctl batch -e "goto https://x" -e "map"`). One round-trip for many steps.

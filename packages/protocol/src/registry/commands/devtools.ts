@@ -1,7 +1,7 @@
 import { DEVICE_NAMES } from '../../devices.js';
 import type { JsonSchema } from '../../schema.js';
 import { defineCommand } from '../define.js';
-import { CLEAR, LIMIT, OUTPUT_PATH_FLAG, URL_PARAM } from '../params.js';
+import { CLEAR, LIMIT, OUTPUT_PATH_FLAG, URL_PARAM, WAIT_TIMEOUT } from '../params.js';
 
 const ANY_URL: JsonSchema = {
   type: 'boolean',
@@ -447,7 +447,7 @@ export const downloadCommands = [
     method: 'download.url',
     summary: 'Download a URL with the browser (uses its cookies/session).',
     description:
-      'Saved under the browser download directory; filename is relative to it. Returns the download id; watch progress with download.list or `tabctl events download.changed`.',
+      'Saved under the browser download directory; filename is relative to it. Returns the download id; with wait, the global --timeout bounds the wait. For a download a click starts, use download.wait.',
     tabScoped: false,
     params: {
       url: URL_PARAM,
@@ -473,6 +473,31 @@ export const downloadCommands = [
     result: '{downloads: [{id, url, filename, state, bytesReceived, totalBytes, error?, startedAt}]}',
     cli: { aliases: [['downloads']] },
     examples: ['tabctl downloads'],
+    requires: ['downloads'],
+  }),
+  defineCommand({
+    method: 'download.wait',
+    summary: 'Wait for a download (e.g. one a click started) to finish; returns its local file.',
+    description:
+      'Without id: the oldest download of the agent (started from a controlled tab or by download.url) that started at or after `since` (default: 10 s before the call, so a download your click just started is not missed) and that no earlier download.wait returned, else the next one to start. Waits until it completes or fails: check `state` (complete, interrupted) and `error`.',
+    tabScoped: false,
+    readOnly: true,
+    params: {
+      id: { type: 'integer', minimum: 0, description: 'Download id (from download.list or download.url).' },
+      since: {
+        type: 'string',
+        minLength: 1,
+        description: 'ISO timestamp: only downloads started at or after it (default: 10 s ago).',
+      },
+      timeoutMs: {
+        ...WAIT_TIMEOUT,
+        default: 30_000,
+        description: 'Max ms to wait for the download to start and finish (default 30000).',
+      },
+    },
+    result: '{id, url, filename, state, bytesReceived, totalBytes, error?, startedAt}',
+    cli: { positionals: ['id'] },
+    examples: ['tabctl download wait', 'tabctl download wait 12 --timeout-ms 120000'],
     requires: ['downloads'],
   }),
 ];
