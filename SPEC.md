@@ -128,7 +128,10 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   hint (tool names like `tab_open` are recognised). Commands whose registry entry has `requires` fail
   with `E_UNSUPPORTED` before forwarding when the instance lacks the capability.
 * **Timeouts.** An explicit `timeoutMs` wins. Otherwise the budget is
-  `max(default 30 s, params.timeoutMs|params.ms + 1 s)` so a command's own wait fails with its own error.
+  `max(default 30 s, params.timeoutMs|params.ms + 1 s)` so a command's own wait fails with its own error;
+  for `batch` the second term is the sum of that over its steps (with their defaults applied, e.g. the 5 s
+  auto-wait of `el.click`). Daemon-executed commands are aborted (`ctx.signal`) at the deadline and get
+  250 ms to answer with what they have before a bare `E_TIMEOUT` is sent.
 * **Responses.** Extensions should encode responses with `t` then `id` first (`encodeFrame(okResponse(…))`
   does): responses ≥ 16 KiB starting with `{"t":"res","id":"` are forwarded to the client without being
   parsed (only the id is rewritten). Late or duplicate answers are dropped.
@@ -142,7 +145,9 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   serialized once per fan-out; subscribers with > 8 MiB unsent data miss events.
 * **Batch.** Steps run sequentially through the same validation/routing, all against the batch's
   `target`, sharing the batch's time budget. `batch`, `events.subscribe` and `daemon.stop` are not
-  allowed as steps (`E_BAD_REQUEST`). Result: `completed` = steps executed, `failed` = failed steps.
+  allowed as steps (`E_BAD_REQUEST`). Result: `completed` = steps executed, `failed` = failed steps. A
+  batch that runs out of time still answers with this result: the step that was running (or could not
+  start) fails with `E_TIMEOUT` and no further step runs, whatever `stopOnError` says.
 * **Keepalive.** The daemon sends WebSocket pings every 20 s (`pingIntervalMs`) and terminates
   connections with no traffic or pong for a whole interval. It answers app-level `ping` with `pong`.
 * **Files** (config dir: `$TABCTL_CONFIG_DIR` > `$XDG_CONFIG_HOME/tabctl` > `~/.config/tabctl`, mode 0700):
@@ -534,7 +539,8 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
 * **Batch.** Steps from repeated `-e "<command line>"` (per-step CLI flags such as a screenshot path are
   honoured), `--params '{"steps":…}'`, or stdin: a JSON array, `{steps, stopOnError?}`, or one step per line
   (NDJSON `{method, params}` or a command line; blank lines and `#` comments skipped). Steps may use tool
-  names. `--browser`/`--daemon-url`/`--token` inside a step are rejected.
+  names. `--browser`/`--daemon-url`/`--token`/`--timeout` inside a step are rejected (they apply to the whole
+  batch; a step's own wait is its `--timeout-ms`).
 * **Events.** `tabctl events [names…]` prints NDJSON `{event, instanceId?, data}`; without `-f` it exits
   after the first match (`--timeout` bounds the wait, `E_TIMEOUT`), with `-f` it streams until Ctrl-C.
 * **Local commands.** `schema` and `tools` are answered by the CLI from its own registry (no daemon).

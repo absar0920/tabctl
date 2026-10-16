@@ -105,6 +105,13 @@ export class BatchHook implements CommandHook {
         'Put them on the batch command itself.',
       );
     }
+    if (globals.timeout !== undefined) {
+      // Steps share the batch's time budget; a step-level request timeout cannot exist on the wire.
+      throw invalid(
+        `batch step "${line}": --timeout applies to the whole batch`,
+        "Put --timeout on the batch command, or use the step's own --timeout-ms where it has one.",
+      );
+    }
     const hook = this.#hooks().get(command.method);
     const ctx: WireContext = {
       command,

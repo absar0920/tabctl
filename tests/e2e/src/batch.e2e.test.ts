@@ -111,6 +111,25 @@ describe('batch', () => {
     expect(run.exitCode).toBe(9); // first failed step
   });
 
+  it('keeps the results of the steps that ran when the batch runs out of time', async () => {
+    const run = await cli.run([
+      '--timeout',
+      '1500',
+      'batch',
+      '-e',
+      'tab info',
+      '-e',
+      'wait time 5000',
+      '-e',
+      'page info',
+    ]);
+    expect(run.exitCode).toBe(7); // E_TIMEOUT of the step that ran out of time
+    const result = (run.envelope as { result: BatchResult }).result;
+    expect(result).toMatchObject({ completed: 2, failed: 1 });
+    expect(result.results[0]).toMatchObject({ method: 'tab.info', ok: true });
+    expect(result.results[1]).toMatchObject({ method: 'wait.time', ok: false, error: { code: 'E_TIMEOUT' } });
+  });
+
   it('validates steps before running them', async () => {
     const run = await cli.run(['batch'], { stdin: JSON.stringify([{ method: 'tab.navigate', params: {} }]) });
     expect(run.exitCode).toBe(2);

@@ -217,6 +217,10 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
     expect((await env.run(['batch', '-e', 'events -f'])).code).toBe(2);
     expect((await env.run(['batch', '-e', 'doctor'])).code).toBe(2);
     expect((await env.run(['batch', '-e', 'click e1 -b x'])).code).toBe(2);
+    // A per-step --timeout used to be dropped silently.
+    const timeout = await env.run(['batch', '-e', 'wait text foo --timeout 45s']);
+    expect(timeout.code).toBe(2);
+    expect(timeout.io.json().error?.message).toMatch(/--timeout applies to the whole batch/);
     expect((await env.run(['batch'])).io.json().error?.message).toBe('batch needs steps');
   });
 

@@ -556,15 +556,62 @@ describe('tabctld (integration)', () => {
       expect(result.results.map((r) => (r.ok ? r.result : null))).toEqual(['b', 'b']);
     });
 
-    it('applies the batch timeout across steps', async () => {
+    it('applies the batch timeout across steps and reports the step that ran out of time', async () => {
       const e = await ext();
       e.handler = () => NO_REPLY;
       const client = await t.client();
-      const error = await rejection(
-        client.batch([{ method: 'tab.list' }, { method: 'tab.list' }], { timeoutMs: 60 }),
-      );
-      expect(error.code).toBe('E_TIMEOUT');
+      const result = await client.batch([{ method: 'tab.list' }, { method: 'tab.list' }], {
+        timeoutMs: 60,
+      });
+      expect(result).toMatchObject({ completed: 1, failed: 1 });
+      expect(result.results[0]).toMatchObject({ method: 'tab.list', ok: false, error: { code: 'E_TIMEOUT' } });
+      expect(e.requests).toHaveLength(1); // the second step never ran
       await until(() => t.daemon.container.resolve(ROUTER).pendingCount === 0);
+    });
+
+    it('keeps the results of the steps that ran when the batch times out', async () => {
+      const client = await t.client();
+      for (const stopOnError of [true, false]) {
+        const result = await client.batch(
+          [
+            { method: 'wait.time', params: { ms: 100 } },
+            { method: 'wait.time', params: { ms: 100 } },
+            { method: 'wait.time', params: { ms: 100 } },
+          ],
+          { timeoutMs: 150, stopOnError },
+        );
+        expect(result).toMatchObject({ completed: 2, failed: 1 });
+        expect(result.results[0]).toEqual({ method: 'wait.time', ok: true, result: { waitedMs: 100 } });
+        expect(result.results[1]).toMatchObject({
+          method: 'wait.time',
+          ok: false,
+          error: { code: 'E_TIMEOUT', message: 'batch timed out after 150 ms' },
+        });
+      }
+    });
+
+    it('sizes the default batch budget to the steps own waits', async () => {
+      const short = await startTestDaemon({ defaultTimeoutMs: 100 });
+      try {
+        const e = await FakeExtension.connect(short.daemon.url, undefined, { token: short.daemon.token });
+        e.handler = async () => {
+          await new Promise((r) => setTimeout(r, 150));
+          return 'waited';
+        };
+        const client = await short.client();
+        // Alone, each step gets its own budget + 1 s; in a batch the budget is their sum.
+        const result = await client.batch([
+          { method: 'wait.time', params: { ms: 250 } },
+          { method: 'wait.selector', params: { locator: '#x', timeoutMs: 200 } },
+        ]);
+        expect(result).toMatchObject({ completed: 2, failed: 0 });
+        // Steps without a budget of their own still share the default.
+        const quick = await client.batch([{ method: 'tab.info' }]);
+        expect(quick.results[0]).toMatchObject({ ok: false, error: { code: 'E_TIMEOUT' } });
+        e.socket.terminate();
+      } finally {
+        await short.cleanup();
+      }
     });
   });
 

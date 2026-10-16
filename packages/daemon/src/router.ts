@@ -22,6 +22,11 @@ import { closest } from './suggest.js';
 
 /** Extra time granted over a command's own `timeoutMs`/`ms` param so its own error wins. */
 const TIMEOUT_MARGIN_MS = 1_000;
+/**
+ * Daemon commands are aborted (`ctx.signal`) at their deadline and get this long to answer with what
+ * they have (a batch returns the results of the steps that ran) before a bare E_TIMEOUT is sent.
+ */
+export const JOB_ABORT_GRACE_MS = 250;
 /** Responses at least this large are forwarded without being parsed (SPEC §9). */
 export const FAST_PATH_MIN_BYTES = 16 * 1024;
 const RES_PREFIX = '{"t":"res","id":"';
@@ -100,7 +105,7 @@ export class DefaultRouter implements Router {
     try {
       spec = this.#lookup(frame.method);
       params = this.#validate(spec, frame.params);
-      timeoutMs = this.#timeoutFor(params, frame.timeoutMs);
+      timeoutMs = this.#timeoutFor(spec, params, frame.timeoutMs);
       if (spec.executor === 'extension') {
         const ext = this.#selectFor(spec, frame.target);
         this.#forward(ext, spec.method, params, timeoutMs, { kind: 'client', session, clientId });
@@ -187,13 +192,27 @@ export class DefaultRouter implements Router {
 
   /**
    * Explicit request timeouts win. Otherwise the default, stretched so that commands with their own
-   * wait budget (`timeoutMs` param, `wait.time` ms) fail with their own error first.
+   * wait budget (`timeoutMs` param, `wait.time` ms) fail with their own error first. A batch gets the
+   * sum of its steps' own budgets: its steps share one budget, and each must be able to use its own.
    */
-  #timeoutFor(params: Record<string, unknown>, requested: number | undefined): number {
+  #timeoutFor(spec: CommandSpec, params: Record<string, unknown>, requested: number | undefined): number {
     if (requested !== undefined) return Math.min(Math.max(1, Math.floor(requested)), MAX_TIMEOUT_MS);
-    const own = typeof params.timeoutMs === 'number' ? params.timeoutMs : params.ms;
-    const wanted = typeof own === 'number' ? own + TIMEOUT_MARGIN_MS : 0;
+    const wanted = spec.method === 'batch' ? this.#batchBudget(params.steps) : ownBudget(params);
     return Math.min(Math.max(this.#defaultTimeoutMs, wanted), MAX_TIMEOUT_MS);
+  }
+
+  /** Sum of the steps' own budgets, with their defaults applied (e.g. the 5 s auto-wait of el.click). */
+  #batchBudget(steps: unknown): number {
+    if (!Array.isArray(steps)) return 0;
+    let total = 0;
+    for (const step of steps as { method?: unknown; params?: unknown }[]) {
+      const spec = typeof step?.method === 'string' ? getCommand(step.method) : undefined;
+      if (!spec) continue;
+      const raw = typeof step.params === 'object' && step.params !== null ? step.params : {};
+      const checked = validate<Record<string, unknown>>(spec.params, raw);
+      total += ownBudget(checked.ok ? checked.value : (raw as Record<string, unknown>));
+    }
+    return total;
   }
 
   #selectFor(spec: CommandSpec, target: string | undefined): ExtensionSession {
@@ -285,6 +304,7 @@ export class DefaultRouter implements Router {
     const finish = (frame: string | undefined): void => {
       if (done) return;
       done = true;
+      clearTimeout(deadlineTimer);
       clearTimeout(timer);
       session.inflight.delete(job);
       this.#jobs.delete(job);
@@ -300,9 +320,14 @@ export class DefaultRouter implements Router {
         finish(encodeFrame(errorResponse(clientId, error.toWire())));
       },
     };
-    const timer = setTimeout(() => {
-      job.fail(new TabctlError('E_TIMEOUT', `${spec.method} timed out after ${timeoutMs} ms`));
-    }, timeoutMs);
+    const timedOut = () => new TabctlError('E_TIMEOUT', `${spec.method} timed out after ${timeoutMs} ms`);
+    // At the deadline the handler is aborted and may still answer (a batch with its partial results);
+    // one that does not gets a bare E_TIMEOUT shortly after.
+    const deadlineTimer = setTimeout(() => controller.abort(timedOut()), timeoutMs);
+    const timer = setTimeout(
+      () => job.fail(timedOut()),
+      Math.min(timeoutMs + JOB_ABORT_GRACE_MS, MAX_TIMEOUT_MS),
+    );
     session.inflight.add(job);
     this.#jobs.add(job);
     const ctx = this.#context(target, session, controller.signal, Date.now() + timeoutMs, false);
@@ -381,4 +406,10 @@ export class DefaultRouter implements Router {
     if (e.code === 'E_INTERNAL') this.#log.error('command failed', { method, error });
     return e.toWire();
   }
+}
+
+/** A command's own wait budget (`timeoutMs` param, `wait.time` ms) plus margin, or 0. */
+function ownBudget(params: Record<string, unknown>): number {
+  const own = typeof params.timeoutMs === 'number' ? params.timeoutMs : params.ms;
+  return typeof own === 'number' ? own + TIMEOUT_MARGIN_MS : 0;
 }

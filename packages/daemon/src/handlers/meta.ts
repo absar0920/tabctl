@@ -71,8 +71,9 @@ export class MetaHandlers implements HandlerModule {
       } catch (error) {
         failed++;
         results.push({ method: step.method, ok: false, error: TabctlError.from(error).toWire() });
-        // A timed-out or aborted batch cannot continue whatever stopOnError says.
-        if (stopOnError || ctx.signal.aborted) break;
+        // A timed-out or aborted batch cannot continue whatever stopOnError says. Its results so far
+        // still go back: the router waits briefly for them after aborting at the deadline.
+        if (stopOnError || ctx.signal.aborted || Date.now() >= ctx.deadline) break;
       }
     }
     return { results, completed: results.length, failed };
