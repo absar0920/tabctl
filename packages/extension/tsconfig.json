@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.bundler.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "../../node_modules/.cache/tsc/extension",
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/extension/.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "types": ["chrome", "firefox-webext-browser"]
+  },
+  "include": ["src"],
+  "references": [
+    {
+      "path": "../di"
+    },
+    {
+      "path": "../protocol"
+    }
+  ]
+}

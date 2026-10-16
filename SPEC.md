@@ -1,0 +1,283 @@
+# tabctl — design spec (source of truth for implementers)
+
+> Control real browsers (Chrome, Chromium, Edge, Brave, Vivaldi, Opera, Firefox) from a CLI,
+> so that **any AI agent, from any model or provider**, can drive a browser by running shell commands.
+> The extension may only touch tabs inside the **agent tab group(s)** it controls.
+
+Status: this file is the binding contract between packages. When implementation forces a change,
+update this file in the same commit.
+
+---
+
+## 1. Architecture
+
+```
+ ┌──────────┐   ws://127.0.0.1:47321/client  ┌──────────────┐  ws://127.0.0.1:47321/ext ┌──────────────────────┐
+ │ tabctl   │ ─────────── JSON frames ─────▶ │  tabctld      │ ◀──────── JSON frames ─── │ extension instance A │ (Chrome profile "work")
+ │ (CLI)    │                                │  (daemon /    │ ◀──────────────────────── │ extension instance B │ (Firefox)
+ └──────────┘                                │   broker)     │ ◀──────────────────────── │ extension instance C │ (Vivaldi)
+ ┌──────────┐                                └──────────────┘                            └──────────────────────┘
+ │ tabctl   │ ── same client SDK ──▶  (MCP stdio server for MCP-capable agents)
+ │ mcp      │
+ └──────────┘
+```
+
+* Browser extensions cannot listen on sockets, so the **daemon** is the rendezvous point. Every
+  extension instance dials *out* to the daemon over WebSocket and keeps the connection alive
+  (reconnect with exponential back-off, 20 s app-level ping — this also keeps the MV3 service worker alive).
+* The CLI is a thin, fast client. If the daemon is not running, the CLI **auto-spawns it detached**
+  (unless `--no-autostart`) and waits for it to be ready (≤ 3 s).
+* The daemon routes each request to exactly one **browser instance** (one extension install in one
+  browser profile). Selection: `--browser <instanceId|label|browserName>`; if exactly one instance is
+  connected it is the default; a default can be pinned with `tabctl browser use <sel>`.
+* Some commands are served by the daemon itself (`daemon.*`, `browser.list`, `browser.use`,
+  `script.*` library, `batch`, `tools`, `schema`).
+
+### Packages (pnpm monorepo, TypeScript, ESM, Node ≥ 20)
+
+| package | path | purpose |
+|---|---|---|
+| `@tabctl/di` | packages/di | Tiny typed DI container (tokens, singleton/transient/scoped lifetimes, factories, disposal, child scopes). Zero deps. |
+| `@tabctl/protocol` | packages/protocol | Wire frame types, error codes, **command registry** (single source of truth for every command: name, summary, params JSON-schema, result shape, where it executes, CLI mapping), tiny dependency-free validator. Used by all other packages incl. the extension. |
+| `@tabctl/client` | packages/client | Node SDK: `TabctlClient` (connect, call, batch, subscribe events), discovery of daemon (config/env), autostart. |
+| `@tabctl/daemon` | packages/daemon | `tabctld` broker: WS server (`ws` lib), instance registry, routing, request timeouts, event fan-out, auth, script library, logging to file, pid/lock file. |
+| `@tabctl/cli` | packages/cli | `tabctl` binary. Sub-commands are **generated from the registry**. Bundled with esbuild into one file for fast cold start. Includes `tabctl mcp` (MCP stdio server) and `tabctl tools` (tool-definition export). |
+| `@tabctl/extension` | packages/extension | MV3 WebExtension. Builds `dist/chrome` and `dist/firefox` (manifest differences only). Popup + options page. |
+| e2e tests | tests/e2e | Launch Chrome-for-Testing headless (`--headless=new`) with the built extension, a real daemon, a fixture HTTP server, and drive everything through the real CLI binary. |
+
+Tooling: pnpm workspaces, TypeScript project references (`tsc -b`), esbuild for bundling (CLI, daemon,
+extension), vitest for tests, biome for lint+format. No decorators / reflect-metadata.
+
+### Dependency injection
+
+`@tabctl/di` API (must be exactly this shape):
+
+```ts
+const LOGGER = token<Logger>('Logger');
+const c = new Container();
+c.register(LOGGER, { useFactory: (c) => new ConsoleLogger(), lifetime: 'singleton' });
+c.register(CONFIG, { useValue: cfg });
+c.register(ROUTER, { useClass: Router, deps: [REGISTRY, LOGGER], lifetime: 'singleton' });
+const scope = c.createScope();      // 'scoped' lifetimes live per scope (e.g. per connection/request)
+c.resolve(ROUTER); c.tryResolve(X); await c.dispose(); // calls dispose()/[Symbol.asyncDispose] in reverse creation order
+```
+Circular dependencies are detected and reported with the resolution path. Every service in daemon,
+CLI and extension is composed in a single `composition root` file (`src/container.ts`) per package.
+Services depend on **interfaces + tokens**, never on concrete classes (testability: tests swap fakes).
+
+---
+
+## 2. Wire protocol (v1)
+
+All frames are UTF-8 JSON text frames. `v` = protocol version `1`.
+
+```ts
+// client → daemon, daemon → extension
+type Request  = { t: 'req',  id: string, method: string, params?: object, target?: string /* instance selector, client→daemon only */, timeoutMs?: number };
+// response to a Request
+type Response = { t: 'res',  id: string, ok: true, result: unknown } | { t: 'res', id: string, ok: false, error: WireError };
+// extension → daemon → subscribed clients
+type Event    = { t: 'evt',  event: string, instanceId?: string, data: unknown };
+// handshake, first frame on every connection
+type Hello    = { t: 'hello', v: 1, role: 'client' | 'extension', token?: string, instance?: InstanceInfo, client?: { name: string, version: string } };
+type Welcome  = { t: 'welcome', v: 1, daemonVersion: string, instanceId?: string };
+type Ping/Pong = { t: 'ping' | 'pong', ts: number };
+type WireError = { code: ErrorCode, message: string, data?: unknown };
+type InstanceInfo = { instanceId: string, label: string, browser: { name: string, version: string, engine: 'chromium'|'gecko' }, profile?: string, extensionVersion: string, capabilities: string[] /* e.g. 'debugger','tabGroups','scripting','downloads','cookies' */ };
+```
+
+Error codes (string enums, CLI exit code in brackets):
+`E_BAD_REQUEST`[2] `E_UNKNOWN_METHOD`[2] `E_INVALID_PARAMS`[2] `E_UNAUTHORIZED`[3] `E_NO_BROWSER`[4]
+`E_AMBIGUOUS_BROWSER`[4] `E_BROWSER_DISCONNECTED`[4] `E_NO_GROUP`[5] `E_TAB_NOT_CONTROLLED`[5]
+`E_TAB_NOT_FOUND`[5] `E_REF_NOT_FOUND`[6] `E_ELEMENT_NOT_FOUND`[6] `E_ELEMENT_NOT_INTERACTABLE`[6]
+`E_TIMEOUT`[7] `E_NAVIGATION`[8] `E_SCRIPT_ERROR`[9] `E_UNSUPPORTED`[10] `E_PERMISSION`[11]
+`E_INTERNAL`[1] `E_DAEMON_UNAVAILABLE`[12]. Success = exit 0.
+
+Transport details: daemon listens on `127.0.0.1:47321` by default (`--host`, `--port`, env
+`TABCTL_PORT`). Paths: `/client` for clients, `/ext` for extensions. Max frame 64 MiB.
+Requests have default timeout 30 s (`timeoutMs` override; `--timeout` in CLI). Daemon guarantees
+exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect → `E_BROWSER_DISCONNECTED`).
+
+## 3. Security
+
+* Daemon binds loopback by default. Token file `~/.config/tabctl/token` (0600, 32 random bytes hex,
+  generated on first start). **Clients must present the token** in `hello`. Clients whose HTTP `Origin`
+  header is a web origin (http/https) are rejected outright (prevents drive-by websites).
+* Extensions: accepted when `Origin` is `chrome-extension://…` or `moz-extension://…`. If the daemon is
+  configured with `requireExtensionToken: true` (always the case when binding non-loopback) the
+  extension must send the pairing token (set in the extension options page).
+* Extension only operates on tabs inside **controlled groups** (see §4). Commands targeting other
+  tabs fail with `E_TAB_NOT_CONTROLLED`. `tab.open` always opens inside a controlled group.
+* The extension popup shows connection state and offers a kill switch ("Pause agent control").
+
+## 4. Controlled tab groups
+
+* A *controlled group* is a native tab group (`chrome.tabGroups`) the extension owns. Ownership is
+  persisted in `chrome.storage.local` (`{groupId → {title,color,windowId,createdAt}}`) and recovered after
+  browser restart by matching group title prefix (default title: `🤖 Agent`, configurable).
+* `GroupProvider` interface with two implementations, chosen at startup by capability detection:
+  * `NativeGroupProvider` — Chromium browsers and Firefox ≥ 138 (`tabGroups` API).
+  * `VirtualGroupProvider` — fallback: extension-tracked set of tab ids (+ optional title prefix badge),
+    persisted in `storage.session`/`storage.local`.
+* Popup actions: *Create agent group* (from current tab or new tab), *Add current tab to agent group*,
+  *Remove current tab*, *Release group*, *Pause/Resume*, shows instance label + connection status.
+* Options page: daemon URL (default `ws://127.0.0.1:47321/ext`), pairing token, instance label,
+  default group title/color, debugger usage (`auto|always|never`), auto-create group when agent opens a
+  tab and none exists (default **on**).
+* "Current tab": each controlled group tracks the last tab the agent acted on (or the active tab of
+  that group). Commands without `--tab` use it. `tab.select` changes it explicitly.
+
+## 5. Execution drivers (inside the extension)
+
+`Driver` interface — two implementations chosen per call:
+* `CdpDriver` (via `chrome.debugger`, Chromium only): trusted input events (`Input.dispatch*`),
+  full-page/element screenshots (`Page.captureScreenshot` with clip/captureBeyondViewport), PDF
+  (`Page.printToPDF`), `Runtime.evaluate` (works under strict page CSP), emulation, network & console
+  capture, file upload (`DOM.setFileInputFiles`), dialog handling. Attaches lazily per tab, detaches
+  after 30 s idle or when the tab leaves the group.
+* `ScriptingDriver` (via `chrome.scripting` / `browser.scripting`): works everywhere (Firefox).
+  Synthetic events, `captureVisibleTab` screenshots (activates tab first), DOM-based everything else.
+* Selection: option `debugger: auto` → CDP when the capability exists and the command benefits, else
+  Scripting. Each command result includes `driver: 'cdp' | 'scripting'` when relevant.
+
+## 6. Element addressing (the "mapper")
+
+`page.map` (CLI: `tabctl map`) injects a content function that walks the DOM (incl. open shadow roots
+and same-origin iframes), collects **visible, interactive or meaningful** elements (links, buttons,
+inputs, selects, textareas, [role], [onclick], contenteditable, headings, images with alt, labels), and
+assigns stable refs `e1, e2…` stored in the page's isolated world (`WeakRef` map). Output is a compact,
+token-efficient outline intended for LLMs:
+
+```
+# Example Domain — https://example.com/  (viewport 1280x720, scroll 0/1200)
+[e1] heading "Example Domain" level=1
+[e2] link "More information..." -> https://www.iana.org/domains/example
+[e3] textbox "Email" value="" required
+[e4] button "Sign in" disabled
+```
+Options: `--all` (include non-interactive text blocks), `--within <ref|selector>`, `--viewport-only`,
+`--max <n>`, `--format text|json`. JSON form gives role, name, tag, rect, attributes, state.
+
+Every element-targeting command accepts a **locator**: `e12` (ref from last map), `css=<selector>` or
+any string starting with `#`, `.`, `[` (treated as CSS), `text=<visible text>`, `role=button[name="Save"]`,
+`xpath=<expr>`. Refs invalidate on navigation (`E_REF_NOT_FOUND` with hint "run tabctl map again").
+Interactions auto-wait (default 5 s) for the element to be attached, visible, enabled and stable, and
+scroll it into view.
+
+## 7. Command catalog (registry)
+
+Notation: `ns.name` = wire method; CLI = `tabctl <ns> <name>` with aliases listed. All tab-scoped
+commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browser/-b`.
+`[D]` executes in daemon, `[E]` in extension. Results are JSON objects.
+
+**daemon / browsers** [D]
+- `daemon.status` (`tabctl status`) — version, uptime, port, connected instances, pid.
+- `daemon.stop` (`tabctl daemon stop`), CLI-only `tabctl daemon start [--foreground]`, `tabctl daemon logs [-f]`.
+- `browser.list` (`tabctl browsers`) — connected instances.
+- `browser.use {selector}` — pin default instance (persisted in config).
+- `events.subscribe {events?: string[]}` (`tabctl events [-f]`) — stream events as NDJSON.
+
+**groups** [E]
+- `group.create {title?, color?, windowId?, url?}` → `{groupId, tabId}` (opens a tab if needed).
+- `group.list` → controlled groups with tabs.
+- `group.adopt {groupId}` / `group.adoptByTitle {title}` — take control of an existing group.
+- `group.release {groupId?}` — stop controlling (tabs stay open). `group.close {groupId?}` — close its tabs.
+- `group.update {groupId?, title?, color?, collapsed?}`.
+
+**tabs** [E] (only controlled tabs)
+- `tab.list` → `{tabs:[{id,title,url,active,status,groupId,windowId,current}]}`.
+- `tab.open {url?, active?=false, groupId?}` (alias `tabctl open <url>`) → tab info; waits for load by default (`wait?: 'none'|'load'|'domcontentloaded'|'networkidle'`).
+- `tab.close {tab?}` · `tab.select {tab}` (make it the "current" tab, alias `tabctl use-tab`) · `tab.activate {tab?}` (focus in browser UI)
+- `tab.navigate {url, wait?}` (alias `tabctl goto <url>`) · `tab.back` · `tab.forward` · `tab.reload {hard?}`
+- `tab.info` · `tab.duplicate` · `tab.wait {state|url|timeoutMs}` · `tab.pin {pinned}` · `tab.mute {muted}` · `tab.zoom {factor}`
+
+**page reading** [E]
+- `page.map` (see §6) · `page.text {locator?, maxChars?}` (visible text, whitespace-normalized)
+- `page.html {locator?, outer?=true}` · `page.markdown {locator?}` (readability-lite DOM→Markdown)
+- `page.links {filter?}` · `page.forms` (fields with current values, labels, refs) · `page.find {text|regex}` (matches with refs)
+- `page.query {selector, attrs?: string[], limit?}` — structured extraction (text + chosen attributes).
+- `page.info` — url, title, readyState, viewport, scroll, document size, frames.
+- `page.accessibility` — CDP `Accessibility.getFullAXTree` compacted (CDP only).
+
+**interaction** [E] (all take `locator` + `timeoutMs?`)
+- `el.click {locator, button?, clickCount?, modifiers?}` (alias `tabctl click`) · `el.dblclick` · `el.hover`
+- `el.type {locator?, text, delayMs?}` (types into locator or focused element) · `el.fill {locator, value}` (sets value, fires input/change) · `el.clear`
+- `el.select {locator, values: string[]}` · `el.check` · `el.uncheck` · `el.focus` · `el.scrollIntoView`
+- `el.upload {locator, files: string[]}` (CDP; file paths must be readable by the browser host)
+- `el.drag {from, to}` · `el.info {locator}` (rect, visible, enabled, attributes, computed role/name)
+- `input.press {keys}` (e.g. `Enter`, `Control+A`, `Shift+Tab`; alias `tabctl press`) · `input.scroll {x?, y?, to?: 'top'|'bottom', locator?}`
+- `input.mouse {action: move|down|up|click, x, y}` (coordinate-level, CDP preferred)
+
+**waiting** [E]
+- `wait.selector {locator, state?: attached|visible|hidden|detached}` · `wait.text {text}` · `wait.url {pattern}` · `wait.idle {idleMs?=500}` (network idle) · `wait.function {expression}` · `wait.time {ms}` [D]
+
+**scripts** [E]+[D]
+- `js.eval {expression, world?: 'main'|'isolated', awaitPromise?=true, args?}` (alias `tabctl eval`) — returns JSON-serialized value. Uses CDP `Runtime.evaluate` when available (bypasses page CSP), else `scripting.executeScript` with a function wrapper.
+- `js.run {code | file (CLI reads file), args?}` — run a multi-statement script body (`return` allowed, `args` available).
+- `script.save {name, code, description?}` · `script.list` · `script.get {name}` · `script.delete {name}` · `script.exec {name, args?}` [D library, executes via js.run]. Stored in `~/.config/tabctl/scripts/*.js`.
+- `js.inject {code, runAt?: 'now'|'document_start'}` — persistent init script for the tab (re-applied on navigation).
+
+**capture** [E]
+- `capture.screenshot {format?='png'|'jpeg'|'webp', quality?, fullPage?, locator?, clip?, scale?}` (alias `tabctl screenshot [path]`; CLI writes file, prints path; `--base64` prints data).
+- `capture.pdf {landscape?, printBackground?, paperFormat?}` (CDP).
+- `capture.snapshot` — MHTML (`pageCapture`) where available.
+
+**devtools-ish** [E]
+- `console.start/console.read {level?, clear?}` — buffered console messages per tab (CDP or MAIN-world hook).
+- `network.start/network.read {filter?, clear?}` — request log (url, method, status, type, timing, size); `network.har` export (CDP).
+- `network.block {patterns}` / `network.unblock` (declarativeNetRequest session rules scoped to tab).
+- `cookies.get {url?, name?}` · `cookies.set {...}` · `cookies.clear {url?}` (scoped to URLs of controlled tabs unless `--any-url`).
+- `storage.get {area: local|session, key?}` · `storage.set` · `storage.clear`.
+- `emulate.viewport {width,height,deviceScaleFactor?,mobile?}` · `emulate.userAgent {ua}` · `emulate.device {name}` (presets) · `emulate.media {colorScheme?, media?}` · `emulate.geolocation` · `emulate.offline` · `emulate.reset` (CDP).
+- `dialog.policy {action: accept|dismiss|none, promptText?}` · `dialog.list` (seen dialogs).
+- `download.url {url, filename?}` · `download.list` (downloads started from controlled tabs).
+
+**meta** [D]
+- `batch {steps: [{method, params}], stopOnError?=true}` (CLI: `tabctl batch < steps.json` or `tabctl batch -e "goto https://x" -e "map"`). One round-trip for many steps.
+- `schema {method?}` (`tabctl schema`) — JSON-schema registry for agents.
+- `tools {format: 'openai'|'anthropic'|'gemini'|'mcp'|'json-schema'}` (`tabctl tools --format openai`) — export tool definitions so any LLM framework can call tabctl.
+
+CLI-only: `tabctl doctor` (diagnose daemon/extension/browser setup), `tabctl config get/set`,
+`tabctl completion bash|zsh|fish`, `tabctl mcp` (MCP stdio server exposing the registry as MCP tools),
+`tabctl launch [--browser chrome|chromium|firefox] [--headless] [--profile dir]` (start a browser with
+the extension loaded — essential for headless servers/VPS), `tabctl extension path` (print built
+extension dir for "Load unpacked").
+
+## 8. CLI behaviour
+
+* Output: `--json` (default when stdout is not a TTY) prints exactly one JSON document
+  (`{"ok":true,"result":…}` / `{"ok":false,"error":{code,message,hint?}}`); TTY default is human text.
+  `--quiet`, `--raw` (print bare result value, e.g. text content). NDJSON for streams.
+* Positional args map to registry params via `cli.positionals` in the registry entry; every param is
+  also available as `--kebab-case` flag; `--params '<json>'` accepts raw JSON.
+* Global flags: `--browser/-b`, `--tab/-t`, `--timeout`, `--url`(daemon), `--token`, `--json`, `--no-autostart`, `--verbose`.
+* Cold start budget: `tabctl --version` < 80 ms; `tabctl tab list` round-trip with warm daemon < 150 ms
+  wall clock. Bundle with esbuild; lazy-import heavy modules (MCP server).
+
+## 9. Performance requirements
+
+* Daemon: no per-request allocation of heavy objects, request map keyed by id, O(1) routing. Frame
+  forwarding without re-serialising params where possible.
+* Extension: lazily attach debugger; cache injected helper (content function injected once per
+  document, guarded by a version flag); `page.map` on a 5 000-node page < 150 ms.
+* Batch command to amortise round trips. Benchmark script `pnpm bench` reporting p50/p95 latencies.
+
+## 10. Testing
+
+* Unit (vitest): di, protocol validator/registry invariants, daemon router (with fake sockets), CLI
+  argument parsing & output formatting, extension pure modules (locator parsing, map formatter,
+  group provider with fake chrome API).
+* E2E (vitest, `tests/e2e`): launches Chrome for Testing at `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`
+  (env `TABCTL_CHROME` override) with `--headless=new --load-extension`, fixture server serving
+  `tests/e2e/fixtures/*.html`, real daemon on a random port, real CLI binary. Cover every command
+  family. Firefox E2E is best effort (`web-ext` + Firefox if available).
+* `pnpm verify` = lint + typecheck + unit + build + e2e. Must pass green.
+
+## 11. Docs (`docs/`)
+
+`README.md` (pitch, 60-second quick start), `docs/getting-started.md`, `docs/architecture.md`,
+`docs/cli-reference.md` (**generated from the registry** by `pnpm gen:docs`; a test fails if stale),
+`docs/protocol.md`, `docs/extension.md` (install in Chrome/Edge/Brave/Vivaldi/Opera/Firefox, multiple
+profiles), `docs/agents.md` (how to use from Claude/GPT/Gemini/local models, tool export, MCP, prompt
+snippet), `docs/headless-servers.md` (VPS/no GUI, `tabctl launch`, Xvfb), `docs/security.md`,
+`docs/development.md`, `docs/troubleshooting.md`, `CHANGELOG.md`.

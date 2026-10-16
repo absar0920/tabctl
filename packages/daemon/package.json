@@ -1,0 +1,35 @@
+{
+  "name": "@tabctl/daemon",
+  "version": "0.1.0",
+  "description": "tabctld: the tabctl broker between CLI clients and browser extension instances.",
+  "license": "MIT",
+  "author": "Justin Rondeau",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@tabctl/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@tabctl/di": "workspace:*",
+    "@tabctl/protocol": "workspace:*",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  },
+  "bin": {
+    "tabctld": "./dist/bin.js"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "extends": "../../../tsconfig.bundler.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "../../../node_modules/.cache/tsc-test/extension",
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "types": ["chrome", "firefox-webext-browser", "node"]
+  },
+  "include": ["."],
+  "references": [
+    {
+      "path": ".."
+    }
+  ]
+}

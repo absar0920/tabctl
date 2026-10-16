@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.tsc-test/
+*.log
+.DS_Store
+/tmp/
+tests/e2e/.artifacts/
+packages/extension/web-ext-artifacts/

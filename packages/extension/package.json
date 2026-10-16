@@ -1,0 +1,21 @@
+{
+  "name": "@tabctl/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "tabctl MV3 WebExtension (Chromium + Firefox): executes commands in agent-controlled tab groups.",
+  "license": "MIT",
+  "author": "Justin Rondeau",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@tabctl/di": "workspace:*",
+    "@tabctl/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.5",
+    "@types/firefox-webext-browser": "^143.0.1",
+    "web-ext": "^10.8.0"
+  }
+}

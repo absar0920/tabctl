@@ -1,0 +1,34 @@
+{
+  "name": "@tabctl/cli",
+  "version": "0.1.0",
+  "description": "tabctl: control real browsers from the command line (built for AI agents).",
+  "license": "MIT",
+  "author": "Justin Rondeau",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@tabctl/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@tabctl/client": "workspace:*",
+    "@tabctl/daemon": "workspace:*",
+    "@tabctl/di": "workspace:*",
+    "@tabctl/protocol": "workspace:*"
+  },
+  "bin": {
+    "tabctl": "./dist/tabctl.js"
+  }
+}
