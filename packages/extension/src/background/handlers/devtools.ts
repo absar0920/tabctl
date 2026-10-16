@@ -77,5 +77,8 @@ export class DialogHandlers implements HandlerModule {
     'dialog.policy': (p: { action: DialogAction; promptText?: string }, ctx: HandlerContext) =>
       this.dialogs.setPolicy(ctx.tabId, p.action, p.promptText),
     'dialog.list': (p: { clear: boolean }, ctx: HandlerContext) => this.dialogs.list(ctx.tabId, p.clear),
+    'dialog.accept': (p: { promptText?: string }, ctx: HandlerContext) =>
+      this.dialogs.respond(ctx.tabId, true, p.promptText),
+    'dialog.dismiss': (_p: unknown, ctx: HandlerContext) => this.dialogs.respond(ctx.tabId, false),
   });
 }

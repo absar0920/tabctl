@@ -17,6 +17,7 @@ import { EmulationService } from './devtools/emulation.js';
 import { GeolocationGrants } from './devtools/geolocation-grants.js';
 import { InjectionService } from './devtools/injections.js';
 import { NetworkService } from './devtools/network.js';
+import { PendingDialogs } from './devtools/pending-dialogs.js';
 import { Dispatcher } from './dispatch/dispatcher.js';
 import type { HandlerModule } from './dispatch/handler.js';
 import { HandlerRegistry } from './dispatch/registry.js';
@@ -117,7 +118,8 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
         : new VirtualGroupProvider(r.resolve(T.browser)),
   });
   c.register(T.tabGuard, { useClass: GroupTabGuard, deps: [T.browser, T.groups] });
-  c.register(T.tabAccess, { useClass: AgentTabAccess, deps: [T.groups, T.control] });
+  c.register(T.pendingDialogs, { useFactory: () => new PendingDialogs() });
+  c.register(T.tabAccess, { useClass: AgentTabAccess, deps: [T.groups, T.control, T.pendingDialogs] });
   c.register(T.pageScripts, { useClass: ScriptingPageScripts, deps: [T.browser, T.tabAccess] });
   c.register(T.navigation, { useClass: BrowserNavigationWaiter, deps: [T.browser, T.pageScripts] });
 
@@ -130,6 +132,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
             api.tabs,
             r.resolve(T.groups),
             r.resolve(T.tabAccess),
+            r.resolve(T.pendingDialogs),
             r.resolve(T.logger),
           )
         : undefined;
@@ -202,7 +205,16 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   });
   c.register(T.dialogs, {
     useClass: DialogService,
-    deps: [T.drivers, T.cdpSessions, T.cdpDomains, T.pageScripts, T.documentScripts, T.eventSink, T.groups],
+    deps: [
+      T.drivers,
+      T.cdpSessions,
+      T.cdpDomains,
+      T.pageScripts,
+      T.documentScripts,
+      T.eventSink,
+      T.groups,
+      T.pendingDialogs,
+    ],
   });
   c.register(T.downloads, { useClass: DownloadTracker, deps: [T.browser, T.groups, T.eventSink] });
   c.register(T.injections, {
@@ -243,7 +255,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   c.register(T.handlerRegistry, { useFactory: (r) => new HandlerRegistry(r.resolve(T.handlerModules)) });
   c.register(T.dispatcher, {
     useClass: Dispatcher,
-    deps: [T.handlerRegistry, T.tabGuard, T.control, T.environment, T.settings, T.logger],
+    deps: [T.handlerRegistry, T.tabGuard, T.control, T.environment, T.settings, T.logger, T.pendingDialogs],
   });
 
   c.register(T.connection, {

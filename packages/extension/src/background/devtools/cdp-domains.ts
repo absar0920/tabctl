@@ -1,4 +1,4 @@
-import type { CdpSessions } from '../drivers/cdp-sessions.js';
+import { BASELINE_DOMAINS, type CdpSessions } from '../drivers/cdp-sessions.js';
 
 /**
  * Reference-counted CDP domain enabling (`Network.enable`, `Page.enable`, ...). Several features share a
@@ -28,7 +28,8 @@ export class RefCountedDomains implements CdpDomains {
     }
     const count = domains.get(domain) ?? 0;
     domains.set(domain, count + 1);
-    if (count === 0) {
+    // Baseline domains are enabled by the session itself (a lease only holds the session).
+    if (count === 0 && !BASELINE_DOMAINS.has(domain)) {
       try {
         await this.sessions.send(tabId, `${domain}.enable`, params);
       } catch (error) {
@@ -46,7 +47,8 @@ export class RefCountedDomains implements CdpDomains {
       if (current && left <= 0) {
         current.delete(domain);
         // Never re-attaches (the tab may have left agent control): a detached session has no domains.
-        await this.sessions.sendIfAttached(tabId, `${domain}.disable`).catch(() => undefined);
+        if (!BASELINE_DOMAINS.has(domain))
+          await this.sessions.sendIfAttached(tabId, `${domain}.disable`).catch(() => undefined);
       } else current?.set(domain, left);
       releaseHold();
     };

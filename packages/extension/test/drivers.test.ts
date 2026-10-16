@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoredControlState } from '../src/background/control.js';
+import { PendingDialogs } from '../src/background/devtools/pending-dialogs.js';
 import { CdpDriver, remoteValue, withArgs } from '../src/background/drivers/cdp.js';
 import { DebuggerSessions } from '../src/background/drivers/cdp-sessions.js';
 import type { Driver } from '../src/background/drivers/driver.js';
@@ -23,9 +24,18 @@ async function setup() {
   const debuggerApi = browser.api.debugger;
   if (!debuggerApi) throw new Error('no debugger');
   const control = new StoredControlState(browser.local);
-  const access = new AgentTabAccess(groups, control);
-  const sessions = new DebuggerSessions(debuggerApi, browser.api.tabs, groups, access, silentLogger, 1000);
-  return { browser, groups, tabId, sessions, control };
+  const dialogs = new PendingDialogs();
+  const access = new AgentTabAccess(groups, control, dialogs);
+  const sessions = new DebuggerSessions(
+    debuggerApi,
+    browser.api.tabs,
+    groups,
+    access,
+    dialogs,
+    silentLogger,
+    1000,
+  );
+  return { browser, groups, tabId, sessions, control, dialogs };
 }
 
 describe('DebuggerSessions', () => {
@@ -52,13 +62,15 @@ describe('DebuggerSessions', () => {
     expect(browser.attached.size).toBe(0);
     await Promise.all([sessions.send(tabId, 'A.one'), sessions.send(tabId, 'A.two')]);
     expect(browser.attached.has(tabId)).toBe(true);
-    // Focus emulation comes first on every attach (hidden tabs would never dispatch mouse moves).
+    // Every attach enables the Page domain (dialogs are tracked) and focus emulation (hidden tabs
+    // would never dispatch mouse moves) before the first command.
     expect(browser.sentCommands.map((c) => c.method)).toEqual([
+      'Page.enable',
       'Emulation.setFocusEmulationEnabled',
       'A.one',
       'A.two',
     ]);
-    expect(browser.sentCommands[0]?.params).toEqual({ enabled: true });
+    expect(browser.sentCommands[1]?.params).toEqual({ enabled: true });
     await vi.advanceTimersByTimeAsync(900);
     await sessions.send(tabId, 'A.three'); // resets the idle timer
     await vi.advanceTimersByTimeAsync(900);

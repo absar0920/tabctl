@@ -392,7 +392,7 @@ export const dialogCommands = [
     method: 'dialog.policy',
     summary: 'Choose how alert/confirm/prompt/beforeunload dialogs are handled in a tab.',
     description:
-      'accept or dismiss automatically (prompt gets promptText), or `none` to leave them to the user. Dialogs block the page, so agents usually want accept or dismiss. Seen dialogs are listed by dialog.list.',
+      'accept or dismiss automatically (prompt gets promptText), or `none` (default) to leave them open: page commands then fail with E_DIALOG_OPEN until dialog.accept/dialog.dismiss closes the dialog. A dialog already open is handled right away by accept/dismiss. Seen dialogs are listed by dialog.list.',
     params: {
       action: {
         type: 'string',
@@ -408,13 +408,37 @@ export const dialogCommands = [
   }),
   defineCommand({
     method: 'dialog.list',
-    summary: 'List dialogs seen in a tab (type, message, how they were handled).',
-    description: 'Check it after an action when the page seems stuck.',
+    summary: 'List dialogs seen in a tab (type, message, how they were handled) and the open one.',
+    description:
+      'Check it after an action when the page seems stuck. `pending` is the dialog that is open now (tracked while the debugger is attached), else null. Without the debugger only dialogs handled by a policy are seen.',
     readOnly: true,
     params: { clear: CLEAR },
-    result: '{dialogs: [{type, message, defaultPrompt?, handled, ts}]}',
+    result:
+      '{dialogs: [{type, message, defaultPrompt?, handled, ts}], pending: {type, message, defaultPrompt?, ts} | null}',
     cli: { aliases: [['dialogs']] },
     examples: ['tabctl dialog list'],
+  }),
+  defineCommand({
+    method: 'dialog.accept',
+    summary: 'Accept (OK) the JavaScript dialog that is open in the tab.',
+    description:
+      'Closes an alert/confirm/prompt/beforeunload dialog that no policy handled (commands on the page fail with E_DIALOG_OPEN while it is open). Needs the debugger and a dialog that opened while it was attached, which is the case after CDP actions (click, type, eval); otherwise set `dialog policy` before the action. Fails with E_BAD_REQUEST when no dialog is open.',
+    params: {
+      promptText: {
+        type: 'string',
+        description: "Text entered into a prompt() dialog (default: the prompt's default value).",
+      },
+    },
+    result: '{handled: "accepted", type, message}',
+    examples: ['tabctl dialog accept', 'tabctl dialog accept --prompt-text "Ada"'],
+  }),
+  defineCommand({
+    method: 'dialog.dismiss',
+    summary: 'Dismiss (Cancel) the JavaScript dialog that is open in the tab.',
+    description:
+      'Like dialog.accept, but confirm() returns false and prompt() returns null. Fails with E_BAD_REQUEST when no dialog is open.',
+    result: '{handled: "dismissed", type, message}',
+    examples: ['tabctl dialog dismiss'],
   }),
 ];
 

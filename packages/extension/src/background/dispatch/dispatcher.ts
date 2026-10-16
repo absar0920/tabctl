@@ -14,6 +14,7 @@ import type { Logger } from '../../shared/logger.js';
 import type { SettingsStore } from '../../shared/settings-store.js';
 import type { RequestHandler } from '../connection/connection.js';
 import type { ControlState } from '../control.js';
+import { dialogOpenError, type PendingDialogs } from '../devtools/pending-dialogs.js';
 import type { Environment } from '../env/instance.js';
 import { pausedError } from '../tabs/access.js';
 import type { TabGuard } from '../tabs/guard.js';
@@ -55,6 +56,7 @@ export class Dispatcher implements RequestHandler {
     private readonly env: Environment,
     private readonly settings: SettingsStore,
     private readonly logger: Logger,
+    private readonly dialogs: PendingDialogs,
   ) {}
 
   async handle(request: RequestFrame): Promise<ResponseFrame> {
@@ -95,13 +97,23 @@ export class Dispatcher implements RequestHandler {
     if (this.control.isPaused()) throw pausedError();
     // The kill switch also stops commands already running: the response is E_PERMISSION at once, and
     // every further page step of the handler is refused (TabAccess), so loops end at their next step.
+    // Likewise a JavaScript dialog opening in the command's tab (the page is blocked): E_DIALOG_OPEN.
     const abort = new AbortController();
-    const unsubscribe = this.control.onChange((paused) => {
-      if (paused) abort.abort(pausedError());
-    });
+    const unsubscribes = [
+      this.control.onChange((paused) => {
+        if (paused) abort.abort(pausedError());
+      }),
+    ];
     try {
       const params = checked.value;
       const tabId = spec.tabScoped ? await this.guard.resolve(params.tab as number | undefined) : undefined;
+      if (tabId !== undefined && !spec.method.startsWith('dialog.')) {
+        unsubscribes.push(
+          this.dialogs.onOpen((event) => {
+            if (event.tabId === tabId) abort.abort(dialogOpenError(tabId, event.dialog));
+          }),
+        );
+      }
       abort.signal.throwIfAborted();
       const deadline = started + (request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
       const running = Promise.resolve(
@@ -109,7 +121,7 @@ export class Dispatcher implements RequestHandler {
       );
       return await Promise.race([running, aborted(abort.signal)]);
     } finally {
-      unsubscribe();
+      for (const unsubscribe of unsubscribes) unsubscribe();
     }
   }
 

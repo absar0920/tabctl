@@ -20,6 +20,8 @@ export const ErrorCode = {
   Permission: 'E_PERMISSION',
   Internal: 'E_INTERNAL',
   DaemonUnavailable: 'E_DAEMON_UNAVAILABLE',
+  /** A JavaScript dialog (alert/confirm/prompt/beforeunload) blocks the page; handle it with dialog.accept/dismiss. */
+  DialogOpen: 'E_DIALOG_OPEN',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -46,6 +48,7 @@ export const EXIT_CODES: Readonly<Record<ErrorCode, number>> = {
   E_UNSUPPORTED: 10,
   E_PERMISSION: 11,
   E_DAEMON_UNAVAILABLE: 12,
+  E_DIALOG_OPEN: 13,
 };
 
 const CODES = new Set<string>(Object.values(ErrorCode));
@@ -78,6 +81,7 @@ const DEFAULT_HINTS: Partial<Record<ErrorCode, string>> = {
   E_TAB_NOT_CONTROLLED: 'Only tabs inside an agent tab group can be controlled. See `tabctl tab list`.',
   E_REF_NOT_FOUND: 'Element refs expire on navigation or DOM changes. Run `tabctl map` again.',
   E_DAEMON_UNAVAILABLE: 'Start the daemon with `tabctl daemon start` or check `tabctl doctor`.',
+  E_DIALOG_OPEN: 'Close it with `tabctl dialog accept` or `tabctl dialog dismiss`.',
 };
 
 export interface TabctlErrorOptions {

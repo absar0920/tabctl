@@ -2,7 +2,7 @@
 
 <!-- Generated from the command registry (packages/protocol) by `pnpm gen:docs`. Do not edit by hand. -->
 
-tabctl has 102 registry commands plus 11 CLI-only commands. Every command
+tabctl has 104 registry commands plus 11 CLI-only commands. Every command
 parameter is also a `--kebab-case` flag, positionals map to parameters in the order shown in the usage line,
 and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the machine-readable form.
 
@@ -25,7 +25,7 @@ and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the ma
 - [Cookies](#cookies) (3)
 - [Web storage](#storage) (3)
 - [Emulation](#emulate) (8)
-- [Dialogs](#dialog) (2)
+- [Dialogs](#dialog) (4)
 - [Downloads](#download) (2)
 - [Batch](#batch) (1)
 - [Schema](#schema) (1)
@@ -2461,7 +2461,7 @@ tabctl dialog policy <action> [flags]
 
 method `dialog.policy` · runs in extension · tab-scoped
 
-accept or dismiss automatically (prompt gets promptText), or `none` to leave them to the user. Dialogs block the page, so agents usually want accept or dismiss. Seen dialogs are listed by dialog.list.
+accept or dismiss automatically (prompt gets promptText), or `none` (default) to leave them open: page commands then fail with E_DIALOG_OPEN until dialog.accept/dialog.dismiss closes the dialog. A dialog already open is handled right away by accept/dismiss. Seen dialogs are listed by dialog.list.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -2478,7 +2478,7 @@ tabctl dialog policy accept --prompt-text "yes"
 
 ### `tabctl dialog list`
 
-List dialogs seen in a tab (type, message, how they were handled).
+List dialogs seen in a tab (type, message, how they were handled) and the open one.
 
 ```
 tabctl dialog list [flags]
@@ -2486,17 +2486,63 @@ tabctl dialog list [flags]
 
 method `dialog.list` · runs in extension · aliases: `tabctl dialogs` · tab-scoped
 
-Check it after an action when the page seems stuck.
+Check it after an action when the page seems stuck. `pending` is the dialog that is open now (tracked while the debugger is attached), else null. Without the debugger only dialogs handled by a policy are seen.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear` | boolean | `false` | Empty the buffer after reading. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{dialogs: [{type, message, defaultPrompt?, handled, ts}]}`
+**Result:** `{dialogs: [{type, message, defaultPrompt?, handled, ts}], pending: {type, message, defaultPrompt?, ts} | null}`
 
 ```sh
 tabctl dialog list
+```
+
+### `tabctl dialog accept`
+
+Accept (OK) the JavaScript dialog that is open in the tab.
+
+```
+tabctl dialog accept [flags]
+```
+
+method `dialog.accept` · runs in extension · tab-scoped
+
+Closes an alert/confirm/prompt/beforeunload dialog that no policy handled (commands on the page fail with E_DIALOG_OPEN while it is open). Needs the debugger and a dialog that opened while it was attached, which is the case after CDP actions (click, type, eval); otherwise set `dialog policy` before the action. Fails with E_BAD_REQUEST when no dialog is open.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--prompt-text` | string |  | Text entered into a prompt() dialog (default: the prompt's default value). |
+| `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
+
+**Result:** `{handled: "accepted", type, message}`
+
+```sh
+tabctl dialog accept
+tabctl dialog accept --prompt-text "Ada"
+```
+
+### `tabctl dialog dismiss`
+
+Dismiss (Cancel) the JavaScript dialog that is open in the tab.
+
+```
+tabctl dialog dismiss [flags]
+```
+
+method `dialog.dismiss` · runs in extension · tab-scoped
+
+Like dialog.accept, but confirm() returns false and prompt() returns null. Fails with E_BAD_REQUEST when no dialog is open.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
+
+**Result:** `{handled: "dismissed", type, message}`
+
+```sh
+tabctl dialog dismiss
 ```
 
 <a id="download"></a>
@@ -2855,3 +2901,4 @@ tabctl extension path --target firefox
 | `E_UNSUPPORTED` | 10 |
 | `E_PERMISSION` | 11 |
 | `E_DAEMON_UNAVAILABLE` | 12 |
+| `E_DIALOG_OPEN` | 13 |

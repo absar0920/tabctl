@@ -102,7 +102,7 @@ Error codes (string enums, CLI exit code in brackets):
 `E_AMBIGUOUS_BROWSER`[4] `E_BROWSER_DISCONNECTED`[4] `E_NO_GROUP`[5] `E_TAB_NOT_CONTROLLED`[5]
 `E_TAB_NOT_FOUND`[5] `E_REF_NOT_FOUND`[6] `E_ELEMENT_NOT_FOUND`[6] `E_ELEMENT_NOT_INTERACTABLE`[6]
 `E_TIMEOUT`[7] `E_NAVIGATION`[8] `E_SCRIPT_ERROR`[9] `E_UNSUPPORTED`[10] `E_PERMISSION`[11]
-`E_INTERNAL`[1] `E_DAEMON_UNAVAILABLE`[12]. Success = exit 0.
+`E_INTERNAL`[1] `E_DAEMON_UNAVAILABLE`[12] `E_DIALOG_OPEN`[13] (a JavaScript dialog blocks the page). Success = exit 0.
 
 Transport details: daemon listens on `127.0.0.1:47321` by default (`--host`, `--port`, env
 `TABCTL_PORT`). Paths: `/client` for clients, `/ext` for extensions. Max frame 64 MiB.
@@ -321,7 +321,16 @@ scroll it into view.
   (`E_BAD_REQUEST` otherwise). Features that keep CDP state (capture, emulation, dialog policies, init
   scripts) hold the debugger session so it is not detached for idleness; `emulate.reset` releases it.
   Without the debugger, dialog policies and `js.inject` use main-world scripts injected at each
-  navigation commit (subject to page CSP). `dialog.list` lists dialogs seen while a policy was active.
+  navigation commit (subject to page CSP). Dialogs: every debugger attach enables the `Page` domain
+  (`BASELINE_DOMAINS`, never disabled by `CdpDomains`), so `Page.javascriptDialogOpening` is seen for every
+  dialog while the debugger is attached, including one opened by the agent's own click. A CDP policy
+  answers it; without one it stays open and is recorded in `PendingDialogs`: page commands on that tab
+  (CDP sends, scripts, page-agent calls; also commands in flight, answered at once by the dispatcher)
+  fail with `E_DIALOG_OPEN` (message names the dialog, hint: `tabctl dialog accept|dismiss`) instead of
+  timing out, the session is not idle-detached, `dialog.accept {promptText?}`/`dialog.dismiss` close it
+  (`Page.handleJavaScriptDialog`; `E_BAD_REQUEST` when none is open, `E_UNSUPPORTED` without the
+  debugger), and setting an accept/dismiss policy handles it at once. `dialog.list` lists dialogs seen
+  (with the debugger: all; without: those handled by a policy) and `pending` (the open one, or null).
   `wait.idle` tracks in-flight requests with CDP, else the in-page resource-timing probe.
 * **Geolocation.** `emulate.geolocation` also allows the `location` content setting for the tab's origin
   (`chrome.contentSettings`, Chromium manifest permission `contentSettings`; CDP `Browser.grantPermissions`
@@ -417,7 +426,8 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 - `cookies.get {url?, name?}` · `cookies.set {...}` · `cookies.clear {url?}` (scoped to URLs of controlled tabs unless `--any-url`).
 - `storage.get {area: local|session, key?}` · `storage.set` · `storage.clear`.
 - `emulate.viewport {width,height,deviceScaleFactor?,mobile?}` · `emulate.userAgent {ua}` · `emulate.device {name}` (presets) · `emulate.media {colorScheme?, media?}` · `emulate.geolocation` · `emulate.offline` · `emulate.reset` (CDP).
-- `dialog.policy {action: accept|dismiss|none, promptText?}` · `dialog.list` (seen dialogs).
+- `dialog.policy {action: accept|dismiss|none, promptText?}` · `dialog.list` (seen dialogs + `pending`) ·
+  `dialog.accept {promptText?}` / `dialog.dismiss` (close the dialog that is open now; CDP).
 - `download.url {url, filename?}` · `download.list` (downloads started from controlled tabs).
 
 **meta** [D]

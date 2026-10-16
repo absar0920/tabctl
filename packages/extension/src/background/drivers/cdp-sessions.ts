@@ -10,12 +10,19 @@ import {
   type TabChangeInfo,
   type TabsApi,
 } from '../browser/api.js';
+import { dialogOpenError, HANDLE_DIALOG, type PendingDialogs } from '../devtools/pending-dialogs.js';
 import { toTabctlError } from '../dispatch/errors.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { TabAccess } from '../tabs/access.js';
 import { extensionPageError, isExtensionUrl } from '../tabs/url-policy.js';
 
 export const CDP_VERSION = '1.3';
+/**
+ * Enabled on every attach and kept enabled for the session's lifetime: `Page.javascriptDialogOpening`
+ * must be seen for every dialog, including one opened by the agent's own click (CdpDomains never sends
+ * enable/disable for it).
+ */
+export const BASELINE_DOMAINS: ReadonlySet<string> = new Set(['Page']);
 
 export type CdpEventListener = (params: unknown, method: string, sessionId?: string) => void;
 
@@ -52,6 +59,8 @@ export interface CdpSessions {
   on(tabId: number, method: string, listener: CdpEventListener): () => void;
   /** Fires after the debugger detached from a tab (any reason). */
   onDetach(listener: (event: { tabId: number; reason: string }) => void): () => void;
+  /** Fires once the debugger attached to a tab (before any command of the caller is sent). */
+  onAttach(listener: (event: { tabId: number }) => void): () => void;
   isAttached(tabId: number): boolean;
   detach(tabId: number): Promise<void>;
   /** Detaches from every tab (pause): drops all CDP state (init scripts, overrides, captures). */
@@ -63,16 +72,25 @@ export class DebuggerSessions implements CdpSessions {
   /** tabId → method → listeners. Independent of attachment so subscriptions survive re-attaching. */
   readonly #listeners = new Map<number, Map<string, Set<CdpEventListener>>>();
   readonly #detached = new Emitter<{ tabId: number; reason: string }>();
+  readonly #attached = new Emitter<{ tabId: number }>();
+  /** tabId → rejecters of commands in flight (failed at once when a dialog blocks the page). */
+  readonly #inflight = new Map<number, Set<(error: unknown) => void>>();
   readonly #unsubscribeGroups: () => void;
+  readonly #unsubscribeDialogs: () => void;
 
   constructor(
     private readonly debuggerApi: DebuggerApi,
     private readonly tabs: Pick<TabsApi, 'get' | 'onUpdated'>,
     groups: GroupProvider,
     private readonly access: TabAccess,
+    private readonly dialogs: PendingDialogs,
     private readonly logger: Logger,
     private readonly idleMs = DEBUGGER_IDLE_DETACH_MS,
   ) {
+    this.#unsubscribeDialogs = dialogs.onOpen(({ tabId, dialog }) => {
+      // A blocked page never answers: fail what is in flight instead of letting it time out.
+      for (const reject of this.#inflight.get(tabId) ?? []) reject(dialogOpenError(tabId, dialog));
+    });
     debuggerApi.onEvent.addListener(this.#onEvent);
     debuggerApi.onDetach.addListener(this.#onDetach);
     tabs.onUpdated.addListener(this.#onTabUpdated);
@@ -84,19 +102,19 @@ export class DebuggerSessions implements CdpSessions {
   }
 
   async send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
-    const session = await this.#ready(tabId);
+    const session = await this.#ready(tabId, method);
     session.inflight++;
     this.#clearIdle(session);
     const target: DebuggerSession = sessionId ? { tabId, sessionId } : { tabId };
     try {
-      return (await this.debuggerApi.sendCommand(target, method, params)) as T;
+      return (await this.#command(tabId, target, method, params)) as T;
     } catch (error) {
       if (/not attached/i.test(errorMessage(error))) {
         // Detached behind our back (e.g. renderer swap): re-attach once (if still allowed) and retry.
         this.#forget(tabId);
-        await this.#ready(tabId);
+        await this.#ready(tabId, method);
         try {
-          return (await this.debuggerApi.sendCommand(target, method, params)) as T;
+          return (await this.#command(tabId, target, method, params)) as T;
         } catch (retryError) {
           throw cdpError(method, retryError);
         }
@@ -126,7 +144,7 @@ export class DebuggerSessions implements CdpSessions {
   }
 
   async hold(tabId: number): Promise<() => void> {
-    const session = await this.#ready(tabId);
+    const session = await this.#ready(tabId, undefined);
     session.holds++;
     this.#clearIdle(session);
     let released = false;
@@ -142,19 +160,40 @@ export class DebuggerSessions implements CdpSessions {
 
   /**
    * The attached session of a tab the agent may act on now. Checked before attaching and again once
-   * attached: a tab that left agent control while the attach was in flight is detached at once.
+   * attached: a tab that left agent control while the attach was in flight is detached at once. While
+   * a dialog blocks the page only the command closing it may be sent (`method` undefined: a hold).
    */
-  async #ready(tabId: number): Promise<TabSession> {
-    this.access.assert(tabId);
+  async #ready(tabId: number, method: string | undefined): Promise<TabSession> {
+    this.access.assertControlled(tabId);
+    if (method !== undefined && method !== HANDLE_DIALOG) this.dialogs.assertNone(tabId);
     const session = this.#session(tabId);
     await session.attached;
     try {
-      this.access.assert(tabId);
+      this.access.assertControlled(tabId);
     } catch (error) {
       void this.detach(tabId);
       throw error;
     }
     return session;
+  }
+
+  /** Sends a command that fails with E_DIALOG_OPEN as soon as a dialog blocks the page. */
+  #command(tabId: number, target: DebuggerSession, method: string, params?: object): Promise<unknown> {
+    const response = this.debuggerApi.sendCommand(target, method, params);
+    if (method === HANDLE_DIALOG) return response;
+    return new Promise((resolve, reject) => {
+      let set = this.#inflight.get(tabId);
+      if (!set) {
+        set = new Set();
+        this.#inflight.set(tabId, set);
+      }
+      const current = set;
+      current.add(reject);
+      response.then(resolve, reject).finally(() => {
+        current.delete(reject);
+        if (current.size === 0 && this.#inflight.get(tabId) === current) this.#inflight.delete(tabId);
+      });
+    });
   }
 
   on(tabId: number, method: string, listener: CdpEventListener): () => void {
@@ -183,6 +222,10 @@ export class DebuggerSessions implements CdpSessions {
     return this.#detached.on(listener);
   }
 
+  onAttach(listener: (event: { tabId: number }) => void): () => void {
+    return this.#attached.on(listener);
+  }
+
   isAttached(tabId: number): boolean {
     return this.#sessions.has(tabId);
   }
@@ -209,6 +252,7 @@ export class DebuggerSessions implements CdpSessions {
     this.debuggerApi.onDetach.removeListener(this.#onDetach);
     this.tabs.onUpdated.removeListener(this.#onTabUpdated);
     this.#unsubscribeGroups();
+    this.#unsubscribeDialogs();
     await Promise.all([...this.#sessions.keys()].map((tabId) => this.detach(tabId)));
     this.#detached.clear();
   }
@@ -241,6 +285,13 @@ export class DebuggerSessions implements CdpSessions {
       if (!/already attached/i.test(message) || /another debugger/i.test(message))
         throw cdpError('attach', error);
     }
+    this.#attached.emit({ tabId });
+    // Not awaited: with a dialog already open Page.enable would hang (the dialog is not seen then).
+    for (const domain of BASELINE_DOMAINS) {
+      this.debuggerApi
+        .sendCommand({ tabId }, `${domain}.enable`)
+        .catch((error: unknown) => this.logger.debug(`${domain}.enable failed for tab ${tabId}`, error));
+    }
     await this.#emulateFocus(tabId);
   }
 
@@ -259,7 +310,8 @@ export class DebuggerSessions implements CdpSessions {
 
   #touch(tabId: number, session: TabSession): void {
     this.#clearIdle(session);
-    if (session.holds > 0 || session.inflight > 0) return;
+    // A pending dialog can only be closed over this session: never detach for idleness meanwhile.
+    if (session.holds > 0 || session.inflight > 0 || this.dialogs.get(tabId)) return;
     session.idleTimer = setTimeout(() => {
       if (this.#sessions.get(tabId) === session && session.holds === 0 && session.inflight === 0) {
         this.logger.debug(`detaching idle debugger from tab ${tabId}`);
@@ -281,7 +333,8 @@ export class DebuggerSessions implements CdpSessions {
   }
 
   readonly #onEvent = (source: DebuggerSession, method: string, params?: unknown): void => {
-    if (source.tabId === undefined) return;
+    // Late events of a session we already detached from are not ours to act on.
+    if (source.tabId === undefined || !this.#sessions.has(source.tabId)) return;
     const listeners = this.#listeners.get(source.tabId);
     if (!listeners) return;
     for (const key of [method, '*']) {

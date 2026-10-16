@@ -1,3 +1,4 @@
+import { TabctlError } from '@tabctl/protocol';
 import type { EventSink } from '../connection/connection.js';
 import type { CdpSessions } from '../drivers/cdp-sessions.js';
 import type { DriverKind } from '../drivers/driver.js';
@@ -6,6 +7,7 @@ import type { DriverSelector } from '../drivers/selector.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { CdpDomains } from './cdp-domains.js';
 import type { DocumentScripts } from './document-scripts.js';
+import { HANDLE_DIALOG, type PendingDialog, type PendingDialogs } from './pending-dialogs.js';
 import { RingBuffer } from './ring.js';
 
 export type DialogAction = 'accept' | 'dismiss' | 'none';
@@ -78,15 +80,22 @@ interface TabDialogs {
   driver?: DriverKind;
   stop?: () => Promise<void>;
   seen: RingBuffer<DialogRecord>;
+  /** The log entry of the dialog that is open now (its `handled` is filled in when it closes). */
+  open?: DialogRecord;
 }
 
 /**
- * JavaScript dialog handling per tab (SPEC dialog.*): CDP `Page.javascriptDialogOpening` +
- * `handleJavaScriptDialog` (also covers beforeunload) when the debugger is available, else main-world
- * overrides re-installed on every navigation.
+ * JavaScript dialog handling per tab (SPEC dialog.*). With the debugger, every attached session reports
+ * `Page.javascriptDialogOpening` (the Page domain is a baseline domain): a CDP policy answers it with
+ * `handleJavaScriptDialog` (also covers beforeunload); without a policy the dialog stays open, is
+ * recorded in {@link PendingDialogs} (page commands then fail with E_DIALOG_OPEN) and is closed on demand
+ * by `dialog.accept`/`dialog.dismiss`. Without the debugger, policies are main-world overrides
+ * re-installed on every navigation.
  */
 export class DialogService {
   readonly #tabs = new Map<number, TabDialogs>();
+  /** Tabs whose CDP dialog events are subscribed (the subscriptions outlive re-attaching). */
+  readonly #tracked = new Map<number, () => void>();
 
   constructor(
     private readonly drivers: DriverSelector,
@@ -96,14 +105,22 @@ export class DialogService {
     private readonly documents: DocumentScripts,
     private readonly sink: EventSink,
     groups: GroupProvider,
+    private readonly pending: PendingDialogs,
   ) {
     groups.onEvent((event) => {
       if (event.type !== 'tab.removed') return;
       void this.#tabs.get(event.tabId)?.stop?.();
       this.#tabs.delete(event.tabId);
+      this.#tracked.get(event.tabId)?.();
+      this.#tracked.delete(event.tabId);
+      pending.close(event.tabId);
     });
+    sessions?.onAttach(({ tabId }) => this.#track(tabId));
     sessions?.onDetach(({ tabId }) => {
+      // An open dialog can no longer be answered over our session: it is the user's now.
+      pending.close(tabId);
       const state = this.#tabs.get(tabId);
+      if (state) delete state.open;
       if (state?.driver === 'cdp') {
         state.action = 'none';
         delete state.driver;
@@ -112,7 +129,41 @@ export class DialogService {
     });
   }
 
+  /** The dialog open in the tab (only seen with the debugger attached), or undefined. */
+  pendingDialog(tabId: number): PendingDialog | undefined {
+    return this.pending.get(tabId);
+  }
+
+  /** `dialog.accept` / `dialog.dismiss`: closes the dialog that is open now. */
+  async respond(tabId: number, accept: boolean, promptText?: string) {
+    const dialog = this.pending.get(tabId);
+    const sessions = this.sessions;
+    if (!dialog || !sessions) {
+      if (!this.drivers.cdpAvailable()) {
+        throw new TabctlError(
+          'E_UNSUPPORTED',
+          'Open dialogs can only be closed on demand with the debugger.',
+          {
+            hint: 'Set `tabctl dialog policy accept|dismiss` before the action that opens the dialog.',
+          },
+        );
+      }
+      throw new TabctlError('E_BAD_REQUEST', `No JavaScript dialog is open in tab ${tabId}.`, {
+        hint: 'Dialogs a policy handled are closed already; see `tabctl dialog list`.',
+      });
+    }
+    const params: Record<string, unknown> = { accept };
+    if (accept && dialog.type === 'prompt') params.promptText = promptText ?? dialog.defaultPrompt ?? '';
+    await sessions.send(tabId, HANDLE_DIALOG, params);
+    this.#closed(tabId, accept);
+    const handled = accept ? ('accepted' as const) : ('dismissed' as const);
+    return { handled, type: dialog.type, message: dialog.message };
+  }
+
   async setPolicy(tabId: number, action: DialogAction, promptText?: string) {
+    // A dialog already blocking the page is handled by the new policy right away.
+    if (action !== 'none' && this.pending.get(tabId))
+      await this.respond(tabId, action === 'accept', promptText);
     const state = this.#state(tabId);
     await state.stop?.();
     delete state.stop;
@@ -123,9 +174,7 @@ export class DialogService {
     if (action !== 'none') {
       const driver = this.drivers.select('preferred').kind;
       state.stop =
-        driver === 'cdp'
-          ? await this.#startCdp(tabId, state)
-          : await this.#startHook(tabId, action, promptText);
+        driver === 'cdp' ? await this.#startCdp(tabId) : await this.#startHook(tabId, action, promptText);
       state.driver = driver;
     }
     return {
@@ -152,12 +201,12 @@ export class DialogService {
     );
   }
 
-  async list(tabId: number, clear: boolean): Promise<{ dialogs: DialogRecord[] }> {
+  async list(tabId: number, clear: boolean) {
     const state = this.#state(tabId);
     if (state.driver === 'scripting') await this.#drain(tabId, state);
-    const dialogs = state.seen.toArray();
+    const dialogs = state.seen.toArray().map((d) => ({ ...d }));
     if (clear) state.seen.clear();
-    return { dialogs };
+    return { dialogs, pending: this.pending.get(tabId) ?? null };
   }
 
   #state(tabId: number): TabDialogs {
@@ -179,37 +228,63 @@ export class DialogService {
     });
   }
 
-  async #startCdp(tabId: number, state: TabDialogs): Promise<() => Promise<void>> {
+  /** Subscribes to the CDP dialog events of a tab once (on its first attach). */
+  #track(tabId: number): void {
     const sessions = this.sessions;
-    const domains = this.domains;
-    if (!sessions || !domains) throw new Error('CDP dialog handling without a debugger.');
-    const off = sessions.on(tabId, 'Page.javascriptDialogOpening', (raw) => {
-      const p = raw as { type: string; message: string; defaultPrompt?: string };
-      const accept = state.action === 'accept';
-      const record: DialogRecord = {
-        type: p.type,
-        message: p.message,
-        handled: state.action === 'none' ? 'none' : accept ? 'accepted' : 'dismissed',
-        ts: Date.now(),
-      };
-      if (p.type === 'prompt') record.defaultPrompt = p.defaultPrompt ?? '';
-      this.#record(tabId, state, record);
-      if (state.action === 'none') return;
+    if (!sessions || this.#tracked.has(tabId)) return;
+    const offs = [
+      sessions.on(tabId, 'Page.javascriptDialogOpening', (raw) =>
+        this.#opening(tabId, raw as { type: string; message: string; defaultPrompt?: string }),
+      ),
+      sessions.on(tabId, 'Page.javascriptDialogClosed', (raw) =>
+        this.#closed(tabId, (raw as { result?: boolean } | undefined)?.result === true),
+      ),
+    ];
+    this.#tracked.set(tabId, () => {
+      for (const off of offs) off();
+    });
+  }
+
+  #opening(tabId: number, p: { type: string; message: string; defaultPrompt?: string }): void {
+    const state = this.#state(tabId);
+    const auto = state.driver === 'cdp' && state.action !== 'none';
+    const accept = state.action === 'accept';
+    const record: DialogRecord = {
+      type: p.type,
+      message: p.message,
+      handled: auto ? (accept ? 'accepted' : 'dismissed') : 'none',
+      ts: Date.now(),
+    };
+    if (p.type === 'prompt') record.defaultPrompt = p.defaultPrompt ?? '';
+    this.#record(tabId, state, record);
+    if (auto) {
       const params: Record<string, unknown> = { accept };
       if (p.type === 'prompt' && accept) params.promptText = state.promptText ?? p.defaultPrompt ?? '';
-      void sessions.send(tabId, 'Page.handleJavaScriptDialog', params).catch(() => undefined);
-    });
-    let release: () => Promise<void>;
-    try {
-      release = await domains.enable(tabId, 'Page');
-    } catch (error) {
-      off();
-      throw error;
+      void this.sessions?.send(tabId, HANDLE_DIALOG, params).catch(() => undefined);
+      return;
     }
-    return async () => {
-      off();
-      await release();
-    };
+    state.open = record;
+    const dialog: PendingDialog = { type: record.type, message: record.message, ts: record.ts };
+    if (record.defaultPrompt !== undefined) dialog.defaultPrompt = record.defaultPrompt;
+    this.pending.open(tabId, dialog);
+  }
+
+  #closed(tabId: number, accepted: boolean): void {
+    this.pending.close(tabId);
+    const state = this.#tabs.get(tabId);
+    if (state?.open) {
+      state.open.handled = accepted ? 'accepted' : 'dismissed';
+      delete state.open;
+    }
+  }
+
+  /** CDP policy: dialogs are answered by {@link #opening}; the Page lease keeps the session attached. */
+  async #startCdp(tabId: number): Promise<() => Promise<void>> {
+    const domains = this.domains;
+    if (!domains) throw new Error('CDP dialog handling without a debugger.');
+    const release = await domains.enable(tabId, 'Page');
+    this.#track(tabId);
+    return release;
   }
 
   async #startHook(tabId: number, action: DialogAction, promptText?: string): Promise<() => Promise<void>> {

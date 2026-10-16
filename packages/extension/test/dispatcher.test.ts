@@ -1,6 +1,7 @@
 import { TabctlError } from '@tabctl/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoredControlState } from '../src/background/control.js';
+import { PendingDialogs } from '../src/background/devtools/pending-dialogs.js';
 import { Dispatcher } from '../src/background/dispatch/dispatcher.js';
 import { defineHandlers, type HandlerContext } from '../src/background/dispatch/handler.js';
 import { HandlerRegistry } from '../src/background/dispatch/registry.js';
@@ -68,6 +69,7 @@ describe('Dispatcher', () => {
       chromeEnv(['tabGroups', 'scripting']),
       await settingsFor(browser),
       silentLogger,
+      new PendingDialogs(),
     );
   });
 
@@ -116,7 +118,15 @@ describe('Dispatcher', () => {
   it('refuses debugger commands when the option is "never"', async () => {
     const settings = await settingsFor(browser);
     await settings.update({ debugger: 'never' });
-    const d = new Dispatcher(registry, guard, control, chromeEnv(), settings, silentLogger);
+    const d = new Dispatcher(
+      registry,
+      guard,
+      control,
+      chromeEnv(),
+      settings,
+      silentLogger,
+      new PendingDialogs(),
+    );
     const res = await d.handle({ t: 'req', id: 'x', method: 'emulate.reset' });
     expect(res).toMatchObject({ ok: false, error: { code: 'E_UNSUPPORTED' } });
     await settings.update({ debugger: 'auto' });

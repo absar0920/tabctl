@@ -42,6 +42,7 @@ describe('error codes', () => {
       E_UNSUPPORTED: 10,
       E_PERMISSION: 11,
       E_DAEMON_UNAVAILABLE: 12,
+      E_DIALOG_OPEN: 13,
     });
     for (const code of Object.values(ErrorCode)) expect(EXIT_CODES[code]).toBeGreaterThan(0);
     expect(exitCodeFor('E_TIMEOUT')).toBe(7);

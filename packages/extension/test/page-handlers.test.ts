@@ -1,3 +1,4 @@
+import type { Container } from '@tabctl/di';
 import type { RequestFrame, ResponseFrame } from '@tabctl/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Cookie, DnrRule, DownloadItem } from '../src/background/browser/api.js';
@@ -93,6 +94,25 @@ async function boot(caps = ALL_CAPS) {
   const tab = await ok<{ id: number }>('tab.open', { url: 'https://a.test/' });
   browser.cdpHandler = () => ({});
   return { browser, container, agent, call, ok, tabId: tab.id };
+}
+
+/** Counts debugger holds that were taken and not released yet. */
+function trackHolds(container: Container) {
+  const sessions = container.resolve(TOKENS.cdpSessions);
+  if (!sessions) throw new Error('no debugger');
+  const hold = sessions.hold.bind(sessions);
+  const counter = { open: 0 };
+  sessions.hold = async (tabId: number) => {
+    const release = await hold(tabId);
+    counter.open++;
+    let done = false;
+    return () => {
+      if (!done) counter.open--;
+      done = true;
+      release();
+    };
+  };
+  return counter;
 }
 
 const sent = (browser: FakeBrowser, method: string) =>
@@ -285,15 +305,19 @@ describe('page, wait, js, capture and devtools handlers', () => {
       method === 'Page.addScriptToEvaluateOnNewDocument'
         ? { identifier: '42' }
         : { result: { type: 'undefined' } };
+    const holds = trackHolds(h.container);
     expect(await h.ok('js.inject', { code: 'window.x = 1' })).toEqual({ id: 'inj-1', driver: 'cdp' });
-    expect(sent(h.browser, 'Page.enable')).toHaveLength(1);
+    expect(sent(h.browser, 'Page.enable')).toHaveLength(1); // baseline domain, enabled on attach
+    expect(holds.open).toBe(1);
     expect(await h.ok('js.uninject', { id: 'inj-9' })).toEqual({ removed: 0 });
     expect(await h.ok('js.uninject')).toEqual({ removed: 1 });
     expect(sent(h.browser, 'Page.removeScriptToEvaluateOnNewDocument')).toEqual([{ identifier: '42' }]);
-    expect(sent(h.browser, 'Page.disable')).toHaveLength(1);
+    expect(holds.open).toBe(0);
+    expect(sent(h.browser, 'Page.disable')).toHaveLength(0); // stays enabled: dialogs are tracked
   });
 
   it('a failed js.inject --run-at now leaves no init script and no debugger hold', async () => {
+    const holds = trackHolds(h.container);
     h.browser.cdpHandler = (method) => {
       if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: '7' };
       if (method === 'Runtime.evaluate')
@@ -308,7 +332,7 @@ describe('page, wait, js, capture and devtools handlers', () => {
       error: { code: 'E_SCRIPT_ERROR' },
     });
     expect(sent(h.browser, 'Page.removeScriptToEvaluateOnNewDocument')).toEqual([{ identifier: '7' }]);
-    expect(sent(h.browser, 'Page.disable')).toHaveLength(1); // the Page lease (and its hold) is gone
+    expect(holds.open).toBe(0); // the Page lease (and its hold) is gone
     expect(await h.ok('js.uninject')).toEqual({ removed: 0 });
     // Registering itself failing releases the lease too.
     h.browser.cdpHandler = (method) => {
@@ -316,7 +340,7 @@ describe('page, wait, js, capture and devtools handlers', () => {
       return {};
     };
     expect(await h.call('js.inject', { code: '1' })).toMatchObject({ ok: false });
-    expect(sent(h.browser, 'Page.disable')).toHaveLength(2);
+    expect(holds.open).toBe(0);
   });
 
   it('a failed scripting js.inject is not re-installed on later navigations', async () => {
@@ -477,10 +501,10 @@ describe('page, wait, js, capture and devtools handlers', () => {
           handled: 'accepted',
         }),
       ],
+      pending: null,
     });
     await h.ok('dialog.policy', { action: 'none' });
-    expect(sent(h.browser, 'Page.disable')).toHaveLength(1);
-    expect(await h.ok('dialog.list')).toEqual({ dialogs: [] });
+    expect(await h.ok('dialog.list')).toEqual({ dialogs: [], pending: null });
   });
 
   it('emulation holds the debugger and validates input', async () => {

@@ -10,7 +10,7 @@ import { FakeBrowser } from './fake-browser.js';
 export const silentLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 /** Tab access for unit tests of page-level services that run outside agent groups. */
-export const allowAllTabs: TabAccess = { assert() {} };
+export const allowAllTabs: TabAccess = { assert() {}, assertControlled() {} };
 
 export const chromeEnv = (
   caps: Capability[] = ['debugger', 'tabGroups', 'scripting', 'webNavigation', 'cookies'],

@@ -16,6 +16,7 @@ import type { EmulationService } from './devtools/emulation.js';
 import type { GeolocationGrants } from './devtools/geolocation-grants.js';
 import type { InjectionService } from './devtools/injections.js';
 import type { NetworkService } from './devtools/network.js';
+import type { PendingDialogs } from './devtools/pending-dialogs.js';
 import type { Dispatcher } from './dispatch/dispatcher.js';
 import type { HandlerModule } from './dispatch/handler.js';
 import type { HandlerRegistry } from './dispatch/registry.js';
@@ -62,6 +63,7 @@ export const TOKENS = {
   geolocationGrants: token<GeolocationGrants>('GeolocationGrants'),
   emulation: token<EmulationService | undefined>('EmulationService'),
   dialogs: token<DialogService>('DialogService'),
+  pendingDialogs: token<PendingDialogs>('PendingDialogs'),
   downloads: token<DownloadTracker>('DownloadTracker'),
   injections: token<InjectionService>('InjectionService'),
   handlerModules: token<readonly HandlerModule[]>('HandlerModules'),

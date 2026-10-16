@@ -297,6 +297,39 @@ describe('dialogs', () => {
     expect(dialogs.map((d) => d.handled)).toEqual(['dismissed', 'dismissed']);
     await cli.ok(t('dialog', 'policy', 'none'));
   });
+
+  it('without a policy an open dialog fails page commands with E_DIALOG_OPEN until dialog accept', async () => {
+    await cli.ok(t('dialogs', '--clear'));
+    const clicked = await cli.fail(t('click', '#confirm'));
+    expect(clicked).toMatchObject({ code: 'E_DIALOG_OPEN', exitCode: 13 });
+    expect(clicked.message).toMatch(/confirm\(\) dialog is open.*Are you sure\?/);
+    expect(clicked.hint).toMatch(/tabctl dialog accept/);
+    expect(await cli.ok(t('dialogs'))).toMatchObject({
+      pending: { type: 'confirm', message: 'Are you sure?' },
+    });
+    expect(await cli.fail(t('eval', '1'))).toMatchObject({ code: 'E_DIALOG_OPEN' });
+    expect(await cli.fail(t('map'))).toMatchObject({ code: 'E_DIALOG_OPEN' });
+    expect(await cli.ok(t('dialog', 'accept'))).toEqual({
+      handled: 'accepted',
+      type: 'confirm',
+      message: 'Are you sure?',
+    });
+    expect(await value('window.__confirmed')).toBe(true);
+
+    expect(await cli.fail(t('click', '#prompt'))).toMatchObject({ code: 'E_DIALOG_OPEN' });
+    await cli.ok(t('dialog', 'accept', '--prompt-text', 'Bob'));
+    expect(await value('window.__prompted')).toBe('Bob');
+    expect(await cli.fail(t('click', '#confirm'))).toMatchObject({ code: 'E_DIALOG_OPEN' });
+    await cli.ok(t('dialog', 'dismiss'));
+    expect(await value('window.__confirmed')).toBe(false);
+
+    const { dialogs, pending } = await cli.ok<{ dialogs: { handled: string }[]; pending: unknown }>(
+      t('dialogs'),
+    );
+    expect(pending).toBeNull();
+    expect(dialogs.map((d) => d.handled)).toEqual(['accepted', 'accepted', 'dismissed']);
+    expect(await cli.fail(t('dialog', 'dismiss'))).toMatchObject({ code: 'E_BAD_REQUEST' });
+  });
 });
 
 describe('downloads', () => {
