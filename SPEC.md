@@ -335,7 +335,7 @@ scroll it into view.
   called by name with `scripting.executeScript` (`src/background/page/agent.ts`; contract in
   `src/page/protocol.ts`). It holds the refs (stable per document: an element keeps its ref across
   maps; `page.map` results carry the store's `generation`, the document tag every ref ends with;
-  `AGENT_VERSION` 2 introduced tagged refs, so an older agent in a page is replaced). Same-origin iframes and open shadow roots
+  `AGENT_VERSION` 2 introduced tagged refs, 3 the `focused` op; an older agent in a page is replaced). Same-origin iframes and open shadow roots
   are walked from the top frame; closed shadow roots are reached through the extension API on custom
   elements only. Cross-origin iframes are listed as `iframe "title" -> src` but not entered.
 * **Mapper output.** Roles are explicit `role` or implicit HTML-AAM roles; generic elements with
@@ -349,8 +349,20 @@ scroll it into view.
 * **Auto-wait.** The service worker polls an in-page probe (page timers are throttled in background
   tabs): visible → enabled (→ editable for fill/clear) → stable (same rect in two consecutive probes)
   → receives the click (hit test at the center of the visible part; the covering element is named in
-  `E_ELEMENT_NOT_INTERACTABLE`). Never found → `E_ELEMENT_NOT_FOUND`. `el.check/uncheck` act on the
-  visible `<label>` of a hidden input. Probes that hit a navigation are retried.
+  `E_ELEMENT_NOT_INTERACTABLE`, whose hint suggests `--force`: every command whose auto-wait hit-tests —
+  `el.click`, `el.dblclick`, `el.hover`, `el.check`, `el.uncheck`, the `el.drag` source — takes `force`).
+  Never found → `E_ELEMENT_NOT_FOUND`. `el.check/uncheck` act on the visible `<label>` of a hidden input.
+  Probes that hit a navigation are retried; so is a page agent call whose document was replaced between
+  injecting the agent and calling it (`E_NAVIGATION` after three injections; `E_INTERNAL` only when the
+  browser reports the same document).
+* **Serialized actions.** Acting commands (`el.*` except `el.info`, `input.*`) on one tab run one at a time
+  (`TabLocks`, FIFO per tab), so a concurrent command cannot scroll or move focus between an action's
+  locate step and its input; waiting for the lock is bounded by the request budget (`E_TIMEOUT` naming the
+  busy tab). Reads and waits stay concurrent.
+* **Typing.** `el.type` with a locator auto-waits for an editable element and fails
+  (`E_ELEMENT_NOT_INTERACTABLE`) when it does not take focus; without a locator it fails when nothing but
+  the document body has focus, and when the focused element does not accept text the keys are still sent
+  (keyboard-driven widgets) and the result carries `warning`.
 * **Results.** Element actions return `{ok, locator, ref, driver}`; `el.check/uncheck` add `changed`;
   `page.find` matches and `page.links` entries add `visible`; `js.eval`/`js.run` return
   `{value, type, driver}` where values are JSON-safe (`toJsonSafe`: DOM nodes as `<tag#id.class>`,

@@ -1,5 +1,5 @@
 import type { Container } from '@tabctl/di';
-import type { RequestFrame, ResponseFrame } from '@tabctl/protocol';
+import { getCommand, type RequestFrame, type ResponseFrame } from '@tabctl/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cookie, DnrRule, DownloadItem } from '../src/background/browser/api.js';
 import type { SocketLike } from '../src/background/connection/connection.js';
@@ -206,11 +206,125 @@ describe('element handlers', () => {
   it('el.type focuses, optionally clears, then types key by key', async () => {
     h.agent.answers.probe = () => probe({ editable: true });
     h.agent.answers.focus = () => null;
+    h.agent.answers.focused = () => ({ tag: 'input', editable: true, element: '<input#q>', isTarget: true });
     h.agent.answers.fill = () => null;
     await h.ok('el.type', { locator: 'e7', text: 'a\n', clear: true });
-    expect(h.agent.ops().slice(-2)).toEqual(['focus', 'fill']);
+    expect(h.agent.ops().slice(-3)).toEqual(['focus', 'focused', 'fill']);
+    expect(h.agent.calls.at(-2)?.args).toEqual({ ref: 'e7' });
     const keys = sent(h.browser, 'Input.dispatchKeyEvent').map((p) => `${p.type}:${p.key}`);
     expect(keys).toEqual(['keyDown:a', 'keyUp:a', 'keyDown:Enter', 'keyUp:Enter']);
+  });
+
+  it('el.type refuses targets that cannot receive the text instead of reporting success', async () => {
+    const keys = () => sent(h.browser, 'Input.dispatchKeyEvent').length;
+    // Nothing focused, no locator: the keys would go nowhere.
+    h.agent.answers.focused = () => null;
+    expect(await h.call('el.type', { text: 'query' })).toMatchObject({
+      ok: false,
+      error: { code: 'E_ELEMENT_NOT_INTERACTABLE', message: expect.stringMatching(/No element is focused/) },
+    });
+    // A located element that does not accept text (auto-wait requires editable).
+    h.agent.answers.probe = () => probe({ tag: 'div', editable: false });
+    expect(await h.call('el.type', { locator: 'e7', text: 'x', timeoutMs: 60 })).toMatchObject({
+      ok: false,
+      error: { code: 'E_ELEMENT_NOT_INTERACTABLE', message: expect.stringMatching(/not editable/) },
+    });
+    // A located field that does not keep focus.
+    h.agent.answers.probe = () => probe({ tag: 'input', editable: true });
+    h.agent.answers.focus = () => null;
+    h.agent.answers.focused = () => ({
+      tag: 'input',
+      editable: true,
+      element: '<input#other>',
+      isTarget: false,
+    });
+    expect(await h.call('el.type', { locator: 'e7', text: 'x' })).toMatchObject({
+      ok: false,
+      error: {
+        code: 'E_ELEMENT_NOT_INTERACTABLE',
+        message: expect.stringMatching(/focus is on <input#other>/),
+      },
+    });
+    expect(keys()).toBe(0);
+    // A focused element that does not accept text (keyboard-driven widget): typed, with a warning.
+    h.agent.answers.focused = () => ({ tag: 'div', editable: false, element: '<div.grid>' });
+    expect(await h.ok('el.type', { text: 'j' })).toMatchObject({
+      ok: true,
+      warning: expect.stringMatching(/<div.grid> does not accept text/),
+    });
+    expect(keys()).toBe(2);
+  });
+
+  it('acting commands on one tab run one at a time (locate and act are not interleaved)', async () => {
+    const log: string[] = [];
+    let slow = true;
+    h.agent.answers.probe = async (args: { locator: { ref: string } }) => {
+      log.push(`probe:${args.locator.ref}`);
+      if (slow) {
+        slow = false;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      return probe({ ref: args.locator.ref, targetRef: args.locator.ref });
+    };
+    h.browser.cdpHandler = (method) => {
+      if (method === 'Input.dispatchMouseEvent') log.push('mouse');
+      return {};
+    };
+    const [a, b] = await Promise.all([
+      h.call('el.click', { locator: 'e1' }),
+      h.call('el.click', { locator: 'e2' }),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    const runs = log.filter((entry, i) => entry !== log[i - 1]);
+    expect(runs).toEqual(['probe:e1', 'mouse', 'probe:e2', 'mouse']);
+  });
+
+  it('a command waiting for the tab lock fails with E_TIMEOUT within its budget', async () => {
+    let release: () => void = () => undefined;
+    h.agent.answers.probe = () => probe({ editable: true });
+    h.agent.answers.focus = () => null;
+    h.agent.answers.focused = () => ({ tag: 'input', editable: true, element: '<input>', isTarget: true });
+    let blocked = false;
+    h.browser.cdpHandler = (method) => {
+      if (method !== 'Input.dispatchKeyEvent' || blocked) return {};
+      blocked = true; // the first key event hangs until released
+      return new Promise((resolve) => (release = () => resolve({})));
+    };
+    const typing = h.call('el.type', { locator: 'e7', text: 'a' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const queued = await h.call('input.press', { keys: ['Enter'] }, 400);
+    expect(queued).toMatchObject({
+      ok: false,
+      error: { code: 'E_TIMEOUT', message: expect.stringMatching(/another command acting on tab/) },
+    });
+    release();
+    expect((await typing).ok).toBe(true);
+  });
+
+  it('every command whose auto-wait hit-tests accepts --force, as the "covered" hint says', async () => {
+    h.agent.answers.probe = () => probe({ covered: 'div.cookie-banner' });
+    h.agent.answers.checkState = () => ({ checked: false });
+    h.agent.answers.hover = () => null;
+    const cases: [string, Record<string, unknown>][] = [
+      ['el.click', { locator: 'e7' }],
+      ['el.dblclick', { locator: 'e7' }],
+      ['el.hover', { locator: 'e7' }],
+      ['el.check', { locator: 'e7' }],
+      ['el.uncheck', { locator: 'e7' }],
+      ['el.drag', { from: 'e7', to: 'e8' }],
+    ];
+    for (const [method, params] of cases) {
+      const res = await h.call(method, { ...params, timeoutMs: 60 });
+      expect(res, method).toMatchObject({
+        ok: false,
+        error: { code: 'E_ELEMENT_NOT_INTERACTABLE', hint: expect.stringMatching(/--force/) },
+      });
+      expect(getCommand(method)?.params.properties?.force, method).toBeDefined();
+      // With force the probe skips the hit test.
+      h.agent.calls.length = 0;
+      await h.call(method, { ...params, force: true, timeoutMs: 60 });
+      expect(h.agent.calls[0]?.args, method).toMatchObject({ hitTest: false });
+    }
   });
 
   it('el.upload hands the element to CDP through a marker attribute', async () => {

@@ -68,9 +68,10 @@ const value: Formatter = (r) => {
 
 const ok: Formatter = (r) => {
   const parts = ['ok'];
-  if (r.locator !== undefined) parts.push(str(r.locator));
+  if (r.locator !== undefined && r.locator !== null) parts.push(str(r.locator));
   if (r.driver !== undefined) parts.push(`(${str(r.driver)})`);
-  return parts.join(' ');
+  const line = parts.join(' ');
+  return typeof r.warning === 'string' ? `${line}\nwarning: ${r.warning}` : line;
 };
 
 const FORMATTERS: Record<string, Formatter> = {

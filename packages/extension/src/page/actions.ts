@@ -3,6 +3,7 @@ import { pageKeyboard } from '../background/drivers/page-input.js';
 import { checkedState } from './aria.js';
 import {
   composedContains,
+  deepActiveElement,
   describe,
   frameOffset,
   isEditable,
@@ -17,6 +18,7 @@ import { AgentError, notInteractable } from './errors.js';
 import { locateFirst, locateOne } from './locate.js';
 import type {
   ClickArgs,
+  FocusedInfo,
   KeyStep,
   Point,
   ProbeArgs,
@@ -285,6 +287,25 @@ export function focus(refs: RefStore, ref: string): null {
   const el = refs.require(ref) as HTMLElement;
   el.focus({ preventScroll: true });
   return null;
+}
+
+/**
+ * The deepest focused element (through open shadow roots and same-origin frames); null when nothing but
+ * the document body has focus. With `ref`, `isTarget` tells whether focus is on (or inside) that element.
+ */
+export function focused(refs: RefStore, ref?: string): FocusedInfo | null {
+  const el = deepActiveElement();
+  if (!el || el === el.ownerDocument.body || el === el.ownerDocument.documentElement) return null;
+  const info: FocusedInfo = {
+    tag: el.tagName.toLowerCase(),
+    editable: isEditable(el),
+    element: describe(el),
+  };
+  if (ref !== undefined) {
+    const target = refs.get(ref);
+    info.isTarget = target !== undefined && (target === el || composedContains(target, el));
+  }
+  return info;
 }
 
 export function selectAll(refs: RefStore, ref: string): boolean {

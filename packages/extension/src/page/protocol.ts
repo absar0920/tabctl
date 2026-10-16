@@ -12,7 +12,7 @@ import type { SyntheticKey } from '../background/drivers/page-input.js';
 /** Global property (isolated world) holding the installed agent. */
 export const AGENT_KEY = '__tabctlPageAgent';
 /** Bumped whenever the agent API changes; a stale agent in a long-lived document is replaced. */
-export const AGENT_VERSION = '2'; // 2: document-tagged refs (e12k3f)
+export const AGENT_VERSION = '3'; // 2: document-tagged refs (e12k3f); 3: focused op
 /** Path of the agent bundle inside the extension. */
 export const AGENT_FILE = 'page-agent.js';
 
@@ -208,6 +208,17 @@ export interface ProbeResult {
   retargeted?: boolean;
 }
 
+/** The focused element as reported by the `focused` op. */
+export interface FocusedInfo {
+  tag: string;
+  /** Accepts typed text (text input, textarea, select, contenteditable; not read-only). */
+  editable: boolean;
+  /** Short description, e.g. `<input#q.search>`. */
+  element: string;
+  /** Set when a ref was given: focus is on that element or inside it. */
+  isTarget?: boolean;
+}
+
 export type Modifiers = number;
 
 export interface ClickArgs {
@@ -263,6 +274,7 @@ export interface AgentOps {
   click(args: ClickArgs): { tag: string };
   hover(args: { ref: string }): null;
   focus(args: { ref: string }): null;
+  focused(args: { ref?: string }): FocusedInfo | null;
   /** Focuses and selects the content of a text field. Returns false for non-text controls. */
   selectAll(args: { ref: string }): boolean;
   value(args: { ref: string }): string | null;

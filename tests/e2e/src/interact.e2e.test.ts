@@ -70,6 +70,15 @@ describe('el.click with every locator kind', () => {
     const covered = await cli.fail(t('click', '#covered', '--timeout-ms', '500'));
     expect(covered).toMatchObject({ code: 'E_ELEMENT_NOT_INTERACTABLE', exitCode: 6 });
     expect(covered.message).toMatch(/span#veil/);
+    expect(covered.hint).toMatch(/--force/);
+  });
+
+  it('every hit-tested action takes the --force its "covered" hint suggests', async () => {
+    const hover = await cli.fail(t('hover', '#covered', '--timeout-ms', '300'));
+    expect(hover).toMatchObject({ code: 'E_ELEMENT_NOT_INTERACTABLE', exitCode: 6 });
+    expect(hover.hint).toMatch(/--force/);
+    expect(await act('hover', '#covered', '--force')).toMatchObject({ ok: true });
+    expect(await act('dblclick', '#covered', '--force')).toMatchObject({ ok: true });
   });
 
   it('dblclick and hover', async () => {
@@ -98,6 +107,22 @@ describe('text entry', () => {
     expect(await value('document.activeElement.id')).toBe('notes');
     await act('el', 'type', '--text', 'line 1\nline 2');
     expect(await value('notes.value')).toBe('line 1\nline 2');
+    // A lone positional is the text (usage: type [locator] <text>).
+    await act('type', '!');
+    expect(await value('notes.value')).toBe('line 1\nline 2!');
+  });
+
+  it('type fails instead of typing into nothing or into a non-text element', async () => {
+    await value('document.activeElement.blur(), 1');
+    const nothing = await cli.fail(t('type', 'lost'));
+    expect(nothing).toMatchObject({ code: 'E_ELEMENT_NOT_INTERACTABLE', exitCode: 6 });
+    expect(nothing.message).toMatch(/No element is focused/);
+    const button = await cli.fail(t('type', '#counter', 'x', '--timeout-ms', '300'));
+    expect(button).toMatchObject({ code: 'E_ELEMENT_NOT_INTERACTABLE', exitCode: 6 });
+    expect(button.message).toMatch(/not editable/);
+    await act('focus', '#counter');
+    const widget = await cli.ok<{ warning?: string }>(t('type', 'k'));
+    expect(widget.warning).toMatch(/does not accept text/);
   });
 
   it('fill updates a React-style controlled input; clear empties it', async () => {

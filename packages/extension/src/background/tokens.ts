@@ -33,10 +33,11 @@ import type { PageAgent } from './page/agent.js';
 import type { PauseTeardown } from './pause.js';
 import type { TabAccess } from './tabs/access.js';
 import type { TabGuard } from './tabs/guard.js';
+/** DI tokens of the background service worker. Wiring lives in `container.ts`. */
+import type { TabLocks } from './tabs/locks.js';
 import type { NavigationWaiter } from './tabs/navigation.js';
 import type { UiBridge } from './ui/bridge.js';
 
-/** DI tokens of the background service worker. Wiring lives in `container.ts`. */
 export const TOKENS = {
   browser: token<BrowserApi>('BrowserApi'),
   environment: token<Environment>('Environment'),
@@ -59,6 +60,7 @@ export const TOKENS = {
   cdpDomains: token<CdpDomains | undefined>('CdpDomains'),
   documentScripts: token<DocumentScripts>('DocumentScripts'),
   documentScriptStore: token<DocumentScriptStore>('DocumentScriptStore'),
+  tabLocks: token<TabLocks>('TabLocks'),
   console: token<ConsoleService>('ConsoleService'),
   network: token<NetworkService>('NetworkService'),
   blocker: token<RequestBlocker>('RequestBlocker'),

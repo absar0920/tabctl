@@ -17,18 +17,25 @@ const FORCE: JsonSchema = {
 
 const ACTION_RESULT = '{ok: true, locator, driver}';
 
+/**
+ * An element action with `{locator, timeoutMs}`; `force` adds the FORCE param, for every action whose
+ * auto-wait hit-tests the element (its "covered" error hint suggests --force).
+ */
 const elementAction = (
   method: string,
   summary: string,
   description: string,
   alias: string | undefined,
   example: string,
+  options: { force?: boolean } = {},
 ) =>
   defineCommand({
     method,
     summary,
     description,
-    params: { locator: LOCATOR, timeoutMs: ACTION_TIMEOUT },
+    params: options.force
+      ? { locator: LOCATOR, force: FORCE, timeoutMs: ACTION_TIMEOUT }
+      : { locator: LOCATOR, timeoutMs: ACTION_TIMEOUT },
     required: ['locator'],
     result: ACTION_RESULT,
     cli: { aliases: alias ? [[alias]] : [], positionals: ['locator'] },
@@ -75,6 +82,7 @@ export const elementCommands = [
     'Same actionability checks as el.click.',
     'dblclick',
     'tabctl dblclick e7k3f',
+    { force: true },
   ),
   elementAction(
     'el.hover',
@@ -82,12 +90,13 @@ export const elementCommands = [
     'Trusted hover requires the debugger; otherwise dispatches mouseover/mouseenter/mousemove.',
     'hover',
     'tabctl hover "css=nav .menu"',
+    { force: true },
   ),
   defineCommand({
     method: 'el.type',
     summary: 'Type text key by key into an element (or the focused element).',
     description:
-      'Appends to the current value and fires real key events, which some apps require. To replace a value quickly use el.fill. Use input.press for special keys like Enter.',
+      'Appends to the current value and fires real key events, which some apps require. To replace a value quickly use el.fill. Use input.press for special keys like Enter. With a locator the element must accept text (input, textarea, contenteditable) and take focus. Without one, fails with E_ELEMENT_NOT_INTERACTABLE when nothing is focused; a focused element that does not accept text still gets the keys and the result carries a `warning`.',
     params: {
       locator: optionalLocator('Element to focus first (default: the focused element).'),
       text: { type: 'string', description: 'Text to type.' },
@@ -101,9 +110,9 @@ export const elementCommands = [
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['text'],
-    result: ACTION_RESULT,
+    result: '{ok: true, locator, ref?, driver, warning?}',
     cli: { aliases: [['type']], positionals: ['locator', 'text'] },
-    examples: ['tabctl type e3k3f "hello world"', 'tabctl el type --text "search terms" --delay-ms 30'],
+    examples: ['tabctl type e3k3f "hello world"', 'tabctl type "search terms" --delay-ms 30'],
   }),
   defineCommand({
     method: 'el.fill',
@@ -153,6 +162,7 @@ export const elementCommands = [
     'Clicks the element (or its label) only when needed, then verifies the state.',
     'check',
     'tabctl check e14k3f',
+    { force: true },
   ),
   elementAction(
     'el.uncheck',
@@ -160,6 +170,7 @@ export const elementCommands = [
     'Clicks only when needed, then verifies the state.',
     'uncheck',
     'tabctl uncheck e14k3f',
+    { force: true },
   ),
   elementAction(
     'el.focus',
@@ -208,6 +219,11 @@ export const elementCommands = [
     params: {
       from: { ...LOCATOR, description: `Element to drag. ${LOCATOR.description}` },
       to: { ...LOCATOR, description: `Drop target. ${LOCATOR.description}` },
+      force: {
+        ...FORCE,
+        description:
+          'Skip the actionability checks (visible, enabled, stable, not covered) of the dragged element.',
+      },
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['from', 'to'],

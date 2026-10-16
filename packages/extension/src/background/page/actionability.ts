@@ -49,7 +49,7 @@ export function actionProblem(
 }
 
 const HINTS: readonly [RegExp, string][] = [
-  [/covered/, 'Close the overlay, cookie banner or dialog first (or pass --force to click anyway).'],
+  [/covered/, 'Close the overlay, cookie banner or dialog first (or pass --force to act anyway).'],
   [/not visible/, 'It may be inside a collapsed menu or hidden section: open it first, or scroll.'],
   [/disabled/, 'Wait until it is enabled (e.g. fill required fields first).'],
   [/not editable/, 'Target an <input>, <textarea>, <select> or contenteditable element.'],

@@ -91,6 +91,13 @@ describe('hintFor', () => {
 });
 
 describe('human formatting', () => {
+  it('shows an action result and its warning', () => {
+    expect(formatHuman('el.type', { ok: true, locator: null, driver: 'cdp' })).toBe('ok (cdp)');
+    expect(
+      formatHuman('el.type', { ok: true, locator: null, driver: 'cdp', warning: 'not a text field' }),
+    ).toBe('ok (cdp)\nwarning: not a text field');
+  });
+
   it('formats tab lists as tables and single tabs as a line', () => {
     const tab = { id: 7, title: 'T', url: 'https://t/', status: 'complete', groupId: 2, current: true };
     const table = formatHuman('tab.list', { tabs: [tab] });

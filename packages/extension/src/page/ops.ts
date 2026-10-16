@@ -26,6 +26,7 @@ export function createOps(refs: RefStore): AgentOps {
     click: (a) => actions.syntheticClick(refs, a),
     hover: (a) => actions.syntheticHover(refs, a.ref),
     focus: (a) => actions.focus(refs, a.ref),
+    focused: (a) => actions.focused(refs, a.ref),
     selectAll: (a) => actions.selectAll(refs, a.ref),
     value: (a) => actions.fieldValue(refs, a.ref),
     fill: (a) => actions.fill(refs, a.ref, a.value),

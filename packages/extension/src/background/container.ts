@@ -49,6 +49,7 @@ import { ScriptingPageAgent } from './page/agent.js';
 import { PauseTeardown } from './pause.js';
 import { AgentTabAccess } from './tabs/access.js';
 import { GroupTabGuard } from './tabs/guard.js';
+import { TabActionLocks } from './tabs/locks.js';
 import { BrowserNavigationWaiter } from './tabs/navigation.js';
 import { HANDLERS, TOKENS } from './tokens.js';
 import { UiBridge } from './ui/bridge.js';
@@ -146,6 +147,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
     },
   });
   c.register(T.pageAgent, { useClass: ScriptingPageAgent, deps: [T.browser, T.tabAccess] });
+  c.register(T.tabLocks, { useFactory: () => new TabActionLocks() });
   c.register(T.actionability, { useClass: ProbeActionability, deps: [T.pageAgent] });
   c.register(T.scriptingDriver, {
     useClass: ScriptingDriver,
@@ -251,9 +253,12 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   c.register(HANDLERS.page, { useClass: PageHandlers, deps: [T.pageAgent, T.drivers, T.cdpSessions] });
   c.register(HANDLERS.elements, {
     useClass: ElementHandlers,
-    deps: [T.pageAgent, T.actionability, T.drivers, T.cdpSessions],
+    deps: [T.pageAgent, T.actionability, T.drivers, T.cdpSessions, T.tabLocks],
   });
-  c.register(HANDLERS.input, { useClass: InputHandlers, deps: [T.pageAgent, T.actionability, T.drivers] });
+  c.register(HANDLERS.input, {
+    useClass: InputHandlers,
+    deps: [T.pageAgent, T.actionability, T.drivers, T.tabLocks],
+  });
   c.register(HANDLERS.wait, {
     useClass: WaitHandlers,
     deps: [T.pageAgent, T.drivers, T.navigation, T.network],

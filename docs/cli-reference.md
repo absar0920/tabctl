@@ -1005,6 +1005,7 @@ Same actionability checks as el.click.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--force` | boolean | `false` | Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -1029,6 +1030,7 @@ Trusted hover requires the debugger; otherwise dispatches mouseover/mouseenter/m
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--force` | boolean | `false` | Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -1048,7 +1050,7 @@ tabctl el type [locator] <text> [flags]
 
 method `el.type` · runs in extension · aliases: `tabctl type` · tab-scoped
 
-Appends to the current value and fires real key events, which some apps require. To replace a value quickly use el.fill. Use input.press for special keys like Enter.
+Appends to the current value and fires real key events, which some apps require. To replace a value quickly use el.fill. Use input.press for special keys like Enter. With a locator the element must accept text (input, textarea, contenteditable) and take focus. Without one, fails with E_ELEMENT_NOT_INTERACTABLE when nothing is focused; a focused element that does not accept text still gets the keys and the result carries a `warning`.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -1059,11 +1061,11 @@ Appends to the current value and fires real key events, which some apps require.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, driver}`
+**Result:** `{ok: true, locator, ref?, driver, warning?}`
 
 ```sh
 tabctl type e3k3f "hello world"
-tabctl el type --text "search terms" --delay-ms 30
+tabctl type "search terms" --delay-ms 30
 ```
 
 ### `tabctl el fill`
@@ -1157,6 +1159,7 @@ Clicks the element (or its label) only when needed, then verifies the state.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--force` | boolean | `false` | Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -1181,6 +1184,7 @@ Clicks only when needed, then verifies the state.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--locator` | string | **required** | Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--force` | boolean | `false` | Skip actionability checks (visible, enabled, stable, not covered). Use only when checks misfire. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
@@ -1279,6 +1283,7 @@ Uses trusted mouse events via the debugger when available, otherwise synthesizes
 |---|---|---|---|
 | `--from` | string | **required** | Element to drag. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
 | `--to` | string | **required** | Drop target. Element locator: a ref like `e12k3f` from `map` (refs carry a tag of the page that issued them and fail after navigation), `css=<selector>` (or any string starting with #, ., [), `text=<visible text>` (substring; quote for exact), `role=button[name="Save"]`, or `xpath=<expr>`. |
+| `--force` | boolean | `false` | Skip the actionability checks (visible, enabled, stable, not covered) of the dragged element. |
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
