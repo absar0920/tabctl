@@ -2,7 +2,7 @@
 
 <!-- Generated from the command registry (packages/protocol) by `pnpm gen:docs`. Do not edit by hand. -->
 
-tabctl has 102 registry commands plus 9 CLI-only commands. Every command
+tabctl has 102 registry commands plus 11 CLI-only commands. Every command
 parameter is also a `--kebab-case` flag, positionals map to parameters in the order shown in the usage line,
 and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the machine-readable form.
 
@@ -2636,12 +2636,28 @@ tabctl tools --format anthropic tab. page. el.
 
 ## CLI-only commands
 
+### `tabctl help`
+
+Show help for tabctl, a namespace, or one command.
+
+```
+tabctl help [command...]
+```
+
+Help is generated from the command registry: summary, description, arguments, flags, result and examples. `tabctl <command> --help` is the same.
+
+```sh
+tabctl help
+tabctl help tab
+tabctl help tab open
+```
+
 ### `tabctl daemon start`
 
 Start the daemon (detached by default).
 
 ```
-tabctl daemon start [--foreground] [--host <ip>] [--port <n>]
+tabctl daemon start [--foreground] [--host <ip>] [--port <n>] [--log-level <level>]
 ```
 
 Usually unnecessary: every command auto-starts the daemon. Use --foreground for supervisors (systemd, docker).
@@ -2651,6 +2667,7 @@ Usually unnecessary: every command auto-starts the daemon. Use --foreground for 
 | `--foreground` | boolean | Run in the foreground and log to stderr. |
 | `--host` | string | Bind address (default 127.0.0.1). |
 | `--port` | string | Port (default 47321, env TABCTL_PORT). |
+| `--log-level` | string | debug, info (default), warn, error or silent. |
 
 ```sh
 tabctl daemon start
@@ -2665,7 +2682,7 @@ Print the daemon log file.
 tabctl daemon logs [-f] [--lines <n>]
 ```
 
-Reads ~/.config/tabctl/daemon.log.
+Reads ~/.config/tabctl/daemon.log (JSON lines; pretty-printed on a terminal).
 
 | Flag | Type | Description |
 |---|---|---|
@@ -2674,6 +2691,7 @@ Reads ~/.config/tabctl/daemon.log.
 
 ```sh
 tabctl daemon logs -f
+tabctl daemon logs -n 20 --json
 ```
 
 ### `tabctl doctor`
@@ -2684,7 +2702,7 @@ Diagnose the setup: daemon, token, connected browsers, extension build, browser 
 tabctl doctor
 ```
 
-Prints each check with a fix when it fails. Start here when something does not work.
+Prints each check with a fix when it fails. Start here when something does not work. Exits 1 when a check fails.
 
 ```sh
 tabctl doctor
@@ -2699,7 +2717,7 @@ Show CLI/daemon configuration (all keys or one).
 tabctl config get [key]
 ```
 
-Configuration lives in ~/.config/tabctl/config.json.
+Configuration lives in ~/.config/tabctl/config.json. Keys: host, port, logLevel, requireExtensionToken, defaultInstance.
 
 ```sh
 tabctl config get
@@ -2714,11 +2732,25 @@ Set a configuration key.
 tabctl config set <key> <value>
 ```
 
-Values are parsed as JSON when possible (numbers, booleans), otherwise stored as strings.
+Values are parsed as JSON when possible (numbers, booleans), otherwise stored as strings. host, port and logLevel take effect when the daemon restarts (`tabctl daemon stop`).
 
 ```sh
 tabctl config set port 47400
-tabctl config set defaultBrowser work
+tabctl config set logLevel debug
+```
+
+### `tabctl config unset`
+
+Remove a configuration key (back to its default).
+
+```
+tabctl config unset <key>
+```
+
+Deletes the key from ~/.config/tabctl/config.json.
+
+```sh
+tabctl config unset defaultInstance
 ```
 
 ### `tabctl completion`
@@ -2729,11 +2761,12 @@ Print a shell completion script.
 tabctl completion bash|zsh|fish
 ```
 
-Source it from your shell rc file.
+Generated from the command registry. Source it from your shell rc file.
 
 ```sh
 tabctl completion bash >> ~/.bashrc
 tabctl completion zsh > ~/.zfunc/_tabctl
+tabctl completion fish > ~/.config/fish/completions/tabctl.fish
 ```
 
 ### `tabctl mcp`
@@ -2744,7 +2777,7 @@ Run an MCP (Model Context Protocol) server on stdio exposing every command as a 
 tabctl mcp [--browser <sel>]
 ```
 
-Point any MCP-capable agent (Claude Code, Cursor, etc.) at `tabctl mcp`.
+Point any MCP-capable agent (Claude Code, Cursor, etc.) at `tabctl mcp`. Tools are named like the methods with dots replaced by underscores (tab_open); screenshots come back as image content.
 
 ```sh
 tabctl mcp
@@ -2756,22 +2789,25 @@ claude mcp add tabctl -- tabctl mcp
 Launch a browser with the tabctl extension loaded (works headless on servers).
 
 ```
-tabctl launch [--browser chrome|chromium|firefox] [--headless] [--profile <dir>] [--open <url>]
+tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox] [--headless] [--profile <dir>] [--open <url>] [--detach false]
 ```
 
-Starts Chrome/Chromium (or Firefox via web-ext) with a dedicated profile and the built extension, then waits until it connects to the daemon.
+Starts Chrome for Testing/Chromium/Edge/Brave/Vivaldi (or Firefox via web-ext) with a dedicated persistent profile and the built extension, waits until the extension connects to the daemon and prints the browser pid and instance. The browser keeps running after tabctl exits unless --detach false is given. Branded Google Chrome 137+ ignores --load-extension: prefer Chrome for Testing or Chromium.
 
 | Flag | Type | Description |
 |---|---|---|
-| `--browser` / `-b` | string | chrome (default), chromium, or firefox. |
+| `--browser` / `-b` | string | chrome (default: Chrome for Testing, else Chromium/Chrome), chromium, edge, brave, vivaldi, opera or firefox. |
 | `--headless` | boolean | Run without a display (--headless=new). |
 | `--profile` | string | User data dir (default ~/.config/tabctl/profiles/<browser>). |
 | `--executable` | string | Browser binary path (env TABCTL_CHROME). |
 | `--open` | string | Open this URL in an agent group after launch. |
+| `--label` | string | Instance label for --browser selection. |
+| `--detach` | boolean | Leave the browser running when tabctl exits (default true; false stays attached until Ctrl-C). |
+| `--arg` | string | Extra browser command-line argument, e.g. --arg=--window-size=1280,800. |
 
 ```sh
 tabctl launch --headless
-tabctl launch --browser chromium --profile ~/agent-profile
+tabctl launch --browser chromium --profile ~/agent-profile --open https://example.com
 ```
 
 ### `tabctl extension path`
@@ -2779,18 +2815,19 @@ tabctl launch --browser chromium --profile ~/agent-profile
 Print the directory of the built extension (for "Load unpacked").
 
 ```
-tabctl extension path [--firefox]
+tabctl extension path [--target chrome|firefox]
 ```
 
-Chromium browsers: chrome://extensions, Developer mode, Load unpacked. Firefox: about:debugging.
+Chromium browsers: chrome://extensions, Developer mode, Load unpacked. Firefox: about:debugging, Load Temporary Add-on (or `web-ext run`).
 
 | Flag | Type | Description |
 |---|---|---|
-| `--firefox` | boolean | Print the Firefox build directory. |
+| `--target` | string | chrome (default, all Chromium browsers) or firefox. |
+| `--firefox` | boolean | Same as --target firefox. |
 
 ```sh
 tabctl extension path
-tabctl extension path --firefox
+tabctl extension path --target firefox
 ```
 
 ## Exit codes

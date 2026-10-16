@@ -5,7 +5,8 @@ import { COMMANDS, namespaceOf } from './registry/index.js';
 import type { CliFlag, CommandSpec } from './registry/types.js';
 import type { JsonSchema } from './schema.js';
 
-const NAMESPACE_TITLES: Record<string, string> = {
+/** Human titles of command namespaces (docs, CLI help). */
+export const NAMESPACE_TITLES: Readonly<Record<string, string>> = {
   daemon: 'Daemon',
   browser: 'Browsers',
   events: 'Events',
