@@ -62,7 +62,17 @@ export class ScriptingDriver implements Driver {
       ],
       { world: options.world === 'main' ? 'MAIN' : 'ISOLATED' },
     );
-    const { json, type } = unwrap(outcome as PageOutcome<{ json: string; type: string }>, EVAL_HINT);
+    const result = outcome as PageOutcome<{ json: string; type: string }> | undefined;
+    if (result && !result.ok && result.evalBlocked && options.world !== 'main') {
+      // Firefox applies the extension's MV3 CSP (no eval) to content scripts: strings can only be
+      // evaluated in the page's own world there.
+      throw new TabctlError(
+        'E_UNSUPPORTED',
+        "This browser does not allow evaluating code in the extension's isolated world.",
+        { hint: 'Use --world main (the page itself), or a Chromium browser with the debugger enabled.' },
+      );
+    }
+    const { json, type } = unwrap(result, EVAL_HINT);
     return { value: JSON.parse(json), type };
   }
 

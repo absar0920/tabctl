@@ -284,7 +284,10 @@ scroll it into view.
   `page.find` matches and `page.links` entries add `visible`; `js.eval`/`js.run` return
   `{value, type, driver}` where values are JSON-safe (`toJsonSafe`: DOM nodes as `<tag#id.class>`,
   cycles `"[Circular]"`, NaN/Infinity/BigInt as strings, 16 MiB cap) and script errors carry the stack
-  in `error.data.stack`.
+  in `error.data.stack`. Without CDP, an expression that does not parse as one is run as a statement
+  list (indirect eval: global scope, completion value, like the console). Firefox applies the
+  extension's MV3 CSP to content scripts, so string evaluation in the isolated world fails there with
+  `E_UNSUPPORTED` (hint: `--world main`, the default).
 * **Drivers per family.** Trusted CDP input when available (click, hover, drag, type, press, fill via
   `Input.insertText` with value verification and a native-setter fallback); synthetic events otherwise
   (`el.select`, `el.focus`, HTML5 drag-and-drop sources with `draggable="true"` always use the page).

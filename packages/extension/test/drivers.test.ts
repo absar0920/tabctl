@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CdpDriver, remoteValue, withArgs } from '../src/background/drivers/cdp.js';
 import { DebuggerSessions } from '../src/background/drivers/cdp-sessions.js';
 import type { Driver } from '../src/background/drivers/driver.js';
+import { pageEvaluate } from '../src/background/drivers/page-input.js';
 import { ScriptingDriver } from '../src/background/drivers/scripting.js';
 import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
 import { OptionDriverSelector } from '../src/background/drivers/selector.js';
 import { VirtualGroupProvider } from '../src/background/groups/virtual.js';
 import type { PageAgent } from '../src/background/page/agent.js';
+import { MAX_RESULT_BYTES, toJsonSafe } from '../src/shared/json-safe.js';
 import { FakeBrowser } from './fakes/fake-browser.js';
 import { chromeEnv, settingsFor, silentLogger } from './fakes/helpers.js';
 
@@ -297,6 +299,26 @@ describe('ScriptingDriver', () => {
     expect(calls[3]?.args[0]).toEqual({ text: 'hey' });
   });
 
+  it('isolated-world eval blocked by the extension CSP (Firefox MV3) is E_UNSUPPORTED', async () => {
+    const { browser, tabId } = await setup();
+    const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api), unusedAgent);
+    browser.scriptHandler = () => ({
+      ok: false,
+      error: 'EvalError: call to Function() blocked by CSP',
+      evalBlocked: true,
+    });
+    await expect(
+      driver.evaluate(tabId, { expression: '1', world: 'isolated', awaitPromise: true }),
+    ).rejects.toMatchObject({ code: 'E_UNSUPPORTED', hint: expect.stringMatching(/--world main/) });
+    // In the main world it is the page's CSP: a script error with the CSP hint.
+    await expect(
+      driver.evaluate(tabId, { expression: '1', world: 'main', awaitPromise: true }),
+    ).rejects.toMatchObject({
+      code: 'E_SCRIPT_ERROR',
+      hint: expect.stringMatching(/Content-Security-Policy/),
+    });
+  });
+
   it('activates the tab before captureVisibleTab and refuses full-page captures', async () => {
     const { browser, tabId } = await setup();
     const driver = new ScriptingDriver(browser.api, new ScriptingPageScripts(browser.api), unusedAgent);
@@ -352,5 +374,27 @@ describe('OptionDriverSelector', () => {
     expect(() => s.select('required')).toThrow(
       expect.objectContaining({ hint: expect.stringMatching(/Chromium/) }),
     );
+  });
+});
+
+describe('pageEvaluate', () => {
+  const serializer = toJsonSafe.toString();
+  const evaluate = (expression: string, source = serializer) =>
+    pageEvaluate(expression, [7], true, source, MAX_RESULT_BYTES) as Promise<unknown> | unknown;
+
+  it('evaluates expressions with args, and statement lists to their completion value', async () => {
+    expect(await evaluate('args[0] * 2')).toEqual({ ok: true, value: { json: '14', type: 'number' } });
+    expect(await evaluate('const x = 2; globalThis.__pe = x; x + 1')).toEqual({
+      ok: true,
+      value: { json: '3', type: 'number' },
+    });
+    expect(await evaluate('Promise.resolve("p")')).toMatchObject({ ok: true, value: { json: '"p"' } });
+    expect(await evaluate('throw new Error("boom")')).toMatchObject({ ok: false, error: 'Error: boom' });
+    expect(await evaluate('if (')).toMatchObject({ ok: false, error: expect.stringMatching(/^SyntaxError/) });
+  });
+
+  it('flags string evaluation forbidden by a CSP', async () => {
+    const blocked = '(() => { throw new EvalError("call to Function() blocked by CSP"); })()';
+    expect(await evaluate('1', blocked)).toMatchObject({ ok: false, evalBlocked: true });
   });
 });

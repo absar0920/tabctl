@@ -7,7 +7,13 @@
 
 export type PageOutcome<T = unknown> =
   | { ok: true; value: T }
-  | { ok: false; error: string; stack?: string | null };
+  | {
+      ok: false;
+      error: string;
+      stack?: string | null;
+      /** The world's Content-Security-Policy forbids evaluating strings (page CSP, or Firefox's MV3 content-script CSP). */
+      evalBlocked?: boolean;
+    };
 
 /**
  * Evaluates `expression` with `args` in scope and serializes the result with the given serializer
@@ -20,10 +26,32 @@ export function pageEvaluate(
   serializerSource: string,
   maxBytes: number,
 ): unknown {
-  const serialize = new Function(`return (${serializerSource});`)() as (
-    value: unknown,
-    max: number,
-  ) => { json: string; type: string };
+  const fail = (error: unknown) => ({
+    ok: false,
+    error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    stack: error instanceof Error ? (error.stack ?? null) : null,
+  });
+  // Chromium throws EvalError; Firefox "call to Function() blocked by CSP" / "call to eval() blocked by CSP".
+  const evalBlocked = (error: unknown) =>
+    error instanceof EvalError ||
+    (error instanceof Error && /blocked by CSP|Content Security Policy|unsafe-eval/i.test(error.message));
+  let serialize: (value: unknown, max: number) => { json: string; type: string };
+  let run: (args: unknown[]) => unknown;
+  try {
+    serialize = new Function(`return (${serializerSource});`)();
+    try {
+      run = new Function('args', `return (${expression}\n);`) as (args: unknown[]) => unknown;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // Not an expression but statements (`fetch(u); 1`): indirect eval yields the completion value,
+      // like the devtools console and CDP Runtime.evaluate (global scope, no `args`).
+      // biome-ignore lint/security/noGlobalEval: evaluating the caller's code is the point of js.eval
+      const indirectEval = globalThis.eval; // called through a variable: global scope
+      run = () => indirectEval(expression);
+    }
+  } catch (error) {
+    return { ...fail(error), evalBlocked: evalBlocked(error) };
+  }
   const finish = (value: unknown) => {
     try {
       return { ok: true, value: serialize(value, maxBytes) };
@@ -31,19 +59,14 @@ export function pageEvaluate(
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   };
-  const fail = (error: unknown) => ({
-    ok: false,
-    error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-    stack: error instanceof Error ? (error.stack ?? null) : null,
-  });
   try {
-    const value = new Function('args', `return (${expression}\n);`)(args);
+    const value = run(args);
     if (awaitPromise && value && typeof (value as PromiseLike<unknown>).then === 'function') {
       return Promise.resolve(value).then(finish, fail);
     }
     return finish(value);
   } catch (error) {
-    return fail(error);
+    return error instanceof Error && evalBlocked(error) ? { ...fail(error), evalBlocked: true } : fail(error);
   }
 }
 
