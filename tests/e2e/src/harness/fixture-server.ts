@@ -33,6 +33,8 @@ const ROUTES: Record<string, Route> = {
     send(res, 200, TYPES['.txt'] as string, 'tabctl e2e report\n', {
       'content-disposition': 'attachment; filename="tabctl-e2e-report.txt"',
     }),
+  /** Echoes the request headers as JSON (user-agent emulation reaches the network layer). */
+  '/headers': (req, res) => send(res, 200, TYPES['.json'] as string, JSON.stringify(req.headers)),
   /** `/slow?ms=800` answers an HTML page after a delay (load-state and timeout tests). */
   '/slow': (_req, res, url) => {
     const ms = Math.min(Number(url.searchParams.get('ms') ?? 500), 30_000);

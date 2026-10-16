@@ -14,6 +14,8 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 120_000,
     fileParallelism: false,
+    // Show console output of passing tests too (the perf smoke test prints its measurements).
+    silent: false,
     sequence: { concurrent: false },
   },
 });

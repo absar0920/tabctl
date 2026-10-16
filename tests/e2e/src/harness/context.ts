@@ -14,6 +14,8 @@ export interface E2eContext {
   label: string;
   instance: InstanceInfo;
   browserPid: number;
+  /** Download directory of the primary browser. */
+  downloadDir: string;
 }
 
 declare module 'vitest' {

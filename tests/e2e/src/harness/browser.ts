@@ -10,6 +10,8 @@ export interface BrowserHandle {
   readonly label: string;
   readonly profile: string;
   readonly logFile: string;
+  /** Download directory configured in the profile preferences. */
+  readonly downloadDir: string;
   readonly instance: InstanceInfo;
 }
 
@@ -38,7 +40,14 @@ export async function launchChrome(
   const profile = join(options.dir, 'profile');
   const extension = join(options.dir, 'extension');
   const logFile = join(options.dir, 'chrome.log');
-  await mkdir(profile, { recursive: true });
+  const downloadDir = join(options.dir, 'downloads');
+  await mkdir(join(profile, 'Default'), { recursive: true });
+  await mkdir(downloadDir, { recursive: true });
+  // Keep downloads inside the run's temp dir instead of ~/Downloads.
+  await writeFile(
+    join(profile, 'Default', 'Preferences'),
+    JSON.stringify({ download: { default_directory: downloadDir, prompt_for_download: false } }),
+  );
   await cp(EXTENSION_DIR, extension, { recursive: true });
   await writeFile(
     join(extension, 'bootstrap.json'),
@@ -74,7 +83,7 @@ export async function launchChrome(
     }
     const list = await cli.ok<{ instances: InstanceInfo[] }>(['browsers']).catch(() => undefined);
     const instance = list?.instances.find((i) => i.label === options.label);
-    if (instance) return { process: proc, label: options.label, profile, logFile, instance };
+    if (instance) return { process: proc, label: options.label, profile, logFile, downloadDir, instance };
     await sleep(150);
   }
   await processes.kill(proc);

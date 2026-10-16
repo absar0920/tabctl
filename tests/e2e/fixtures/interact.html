@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Interact</title>
+<style>
+  body { font: 16px sans-serif; margin: 0; padding: 8px 8px 8px 220px; }
+  #pad { position: fixed; left: 0; top: 0; width: 200px; height: 200px; background: #eef; }
+  #tooltip { display: none; }
+  #hover-target:hover + #tooltip, #tooltip.shown { display: block; }
+  #scroller { width: 300px; height: 100px; overflow: auto; border: 1px solid #999; }
+  #scroller div { height: 1000px; }
+  #dragsrc, #droptarget, #handle, #slot { display: inline-block; width: 120px; height: 40px; margin: 4px; border: 1px solid #333; }
+  #covered-wrap { position: relative; display: inline-block; }
+  #veil { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.2); }
+  #below { margin-top: 1500px; }
+</style>
+</head>
+<body>
+<div id="pad"></div>
+<h1>Interact</h1>
+
+<p>
+  <button type="button" id="counter">Count 0</button>
+  <button type="button" id="dbl">Double me</button>
+  <span class="xp">XPath target</span>
+</p>
+
+<p>
+  <span id="hover-target">Hover over me</span>
+  <span id="tooltip">Tooltip shown</span>
+</p>
+
+<form id="search-form">
+  <label for="q">Search</label>
+  <input id="q" name="q">
+  <label for="second">Second</label>
+  <input id="second" name="second">
+  <label for="notes">Notes</label>
+  <textarea id="notes"></textarea>
+  <button type="submit" id="go">Go</button>
+</form>
+
+<p>
+  <label for="color">Color</label>
+  <select id="color"><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select>
+  <label for="sizes">Sizes</label>
+  <select id="sizes" multiple><option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option></select>
+</p>
+
+<p>
+  <label><input type="checkbox" id="news"> Newsletter</label>
+  <label for="file">Attachment</label>
+  <input type="file" id="file" multiple>
+</p>
+
+<p>
+  <span id="dragsrc" draggable="true">Drag me</span>
+  <span id="droptarget">Drop here</span>
+</p>
+<p>
+  <span id="handle">Handle</span>
+  <span id="slot">Slot</span>
+</p>
+
+<div id="scroller"><div>tall content</div></div>
+
+<p>
+  <button type="button" id="reveal">Reveal later</button>
+  <span id="spinner">Loading spinner</span>
+  <button type="button" id="push">Push state</button>
+</p>
+<p>
+  <span id="covered-wrap"><button type="button" id="covered">Covered button</button><span id="veil"></span></span>
+</p>
+<p id="below"><button type="button" id="far">Far away button</button></p>
+
+<script>
+  window.clicks = 0;
+  window.keys = [];
+  window.mouse = [];
+  const $ = (id) => document.getElementById(id);
+  $('counter').addEventListener('click', (e) => {
+    window.clicks += 1;
+    window.lastClickTrusted = e.isTrusted;
+    $('counter').textContent = `Count ${window.clicks}`;
+  });
+  $('dbl').addEventListener('dblclick', () => { window.dbl = true; });
+  document.querySelector('.xp').addEventListener('click', () => { window.xpathClicked = true; });
+  $('hover-target').addEventListener('mouseover', () => { window.hovered = true; $('tooltip').classList.add('shown'); });
+  $('search-form').addEventListener('submit', (e) => { e.preventDefault(); window.searched = $('q').value; });
+  for (const id of ['q', 'second', 'notes']) {
+    $(id).addEventListener('keydown', (e) => window.keys.push(`${id}:${e.key}`));
+  }
+  $('q').addEventListener('input', () => { window.lastInput = $('q').value; });
+  $('file').addEventListener('change', () => { window.files = [...$('file').files].map((f) => f.name); });
+  $('far').addEventListener('click', () => { window.farClicked = true; });
+  $('dragsrc').addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'payload'));
+  $('droptarget').addEventListener('dragover', (e) => e.preventDefault());
+  $('droptarget').addEventListener('drop', (e) => {
+    e.preventDefault();
+    $('droptarget').textContent = `Dropped ${e.dataTransfer.getData('text/plain')}`;
+  });
+  // Mouse-driven drag (sortable lists, sliders): down on the handle, up over the slot.
+  let dragging = false;
+  $('handle').addEventListener('mousedown', () => { dragging = true; });
+  document.addEventListener('mouseup', (e) => {
+    if (dragging && $('slot').contains(document.elementFromPoint(e.clientX, e.clientY))) window.slotted = true;
+    dragging = false;
+  });
+  for (const type of ['mousemove', 'mousedown', 'mouseup', 'click']) {
+    $('pad').addEventListener(type, (e) => window.mouse.push({ type, x: e.clientX, y: e.clientY, trusted: e.isTrusted }));
+  }
+  $('reveal').addEventListener('click', () => {
+    setTimeout(() => {
+      const p = document.createElement('p');
+      p.id = 'late';
+      p.textContent = 'Loaded later';
+      document.body.append(p);
+      $('spinner').remove();
+    }, 300);
+  });
+  $('push').addEventListener('click', () => setTimeout(() => history.pushState({}, '', '?step=2'), 300));
+</script>
+</body>
+</html>

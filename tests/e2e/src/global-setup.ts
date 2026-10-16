@@ -46,6 +46,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
       label,
       instance: browser.instance,
       browserPid: browser.process.pid,
+      downloadDir: browser.downloadDir,
     };
     project.provide('e2e', context);
   } catch (error) {

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Big page</title>
+<style>body{font:14px sans-serif} .row{display:flex;gap:8px;align-items:center}</style>
+</head>
+<body>
+<h1>Big page</h1>
+<main id="rows"></main>
+<script>
+  // 5 000 elements: 1 250 rows × (div, span, button, input). `?rows=n` overrides the row count.
+  const rows = Number(new URLSearchParams(location.search).get('rows') ?? 1250);
+  const parts = [];
+  for (let i = 1; i <= rows; i++) {
+    parts.push(
+      `<div class="row"><span>Item ${i}</span><button type="button">Buy ${i}</button>` +
+        `<input aria-label="Quantity ${i}" value="${i % 7}"></div>`,
+    );
+  }
+  document.getElementById('rows').innerHTML = parts.join('');
+</script>
+</body>
+</html>

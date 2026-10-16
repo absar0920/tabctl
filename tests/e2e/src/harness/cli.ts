@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcessByStdio, spawn } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import type { ErrorCode } from '@tabctl/protocol';
 import { CLI_BIN } from './paths.js';
 
@@ -53,6 +54,13 @@ export class Cli {
     this.#env = { ...base, ...env, NO_COLOR: '1' };
   }
 
+  /** Environment the CLI runs with (for spawning it through other launchers, e.g. an MCP client). */
+  get env(): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(this.#env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
+  }
+
   /** Runs `tabctl <args> --json` and parses the envelope; never throws on a failed command. */
   run(args: readonly string[], options: CliOptions = {}): Promise<CliRun> {
     const argv = options.noJson ? [...args] : [...args, '--json'];
@@ -90,6 +98,18 @@ export class Cli {
     });
   }
 
+  /**
+   * Starts a long-running command (e.g. `events -f`) and exposes its stdout line by line while it
+   * runs. `--json` is not added: streams print NDJSON on their own.
+   */
+  stream(args: readonly string[]): CliStream {
+    const child = spawn(process.execPath, [CLI_BIN, ...args], {
+      env: this.#env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return new CliStream(child);
+  }
+
   /** Runs a command that must succeed (exit 0, `ok: true`) and returns its result. */
   async ok<T = Record<string, unknown>>(args: readonly string[], options?: CliOptions): Promise<T> {
     const run = await this.run(args, options);
@@ -104,5 +124,77 @@ export class Cli {
       throw new Error(`expected tabctl ${args.join(' ')} to fail, got exit ${run.exitCode}: ${run.stdout}`);
     }
     return { ...run.envelope.error, exitCode: run.exitCode };
+  }
+}
+
+/** A running CLI process whose stdout is split into lines as they arrive. */
+export class CliStream {
+  readonly lines: string[] = [];
+  #stderr = '';
+  #buffer = '';
+  #waiters: (() => void)[] = [];
+  readonly exited: Promise<number | null>;
+
+  constructor(private readonly child: ChildProcessByStdio<null, Readable, Readable>) {
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      this.#buffer += chunk;
+      let nl = this.#buffer.indexOf('\n');
+      while (nl !== -1) {
+        const line = this.#buffer.slice(0, nl).trim();
+        this.#buffer = this.#buffer.slice(nl + 1);
+        if (line) this.lines.push(line);
+        nl = this.#buffer.indexOf('\n');
+      }
+      this.#wake();
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      this.#stderr += chunk;
+    });
+    this.exited = new Promise((resolve) =>
+      child.once('close', (code) => {
+        this.#wake();
+        resolve(code);
+      }),
+    );
+  }
+
+  get stderr(): string {
+    return this.#stderr;
+  }
+
+  #wake(): void {
+    for (const waiter of this.#waiters.splice(0)) waiter();
+  }
+
+  /** Resolves with the first parsed line matching `predicate` (fails after `timeoutMs`). */
+  async waitFor<T = unknown>(predicate: (value: T) => boolean, timeoutMs = 10_000): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    let checked = 0;
+    for (;;) {
+      for (; checked < this.lines.length; checked++) {
+        const value = JSON.parse(this.lines[checked] as string) as T;
+        if (predicate(value)) return value;
+      }
+      if (this.child.exitCode !== null) {
+        throw new Error(`stream exited (${this.child.exitCode}) without a match: ${this.#stderr}`);
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error(`no matching line within ${timeoutMs} ms; got ${this.lines.join('\n')}`);
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, left);
+        this.#waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+
+  /** SIGTERM (the CLI exits cleanly on it) and wait for the exit. */
+  async stop(): Promise<number | null> {
+    if (this.child.exitCode === null) this.child.kill('SIGTERM');
+    return this.exited;
   }
 }

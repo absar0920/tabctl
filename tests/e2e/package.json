@@ -10,7 +10,9 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "@tabctl/cli": "workspace:*",
+    "@tabctl/client": "workspace:*",
     "@tabctl/daemon": "workspace:*",
     "@tabctl/extension": "workspace:*",
     "@tabctl/protocol": "workspace:*"
