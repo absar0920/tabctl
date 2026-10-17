@@ -54,6 +54,23 @@ scripts and extension APIs. The commands that need the debugger fail there with 
 the Chromium-only `pageCapture` API. `tabctl browsers` shows each instance's `capabilities`. The same
 limits apply on Chromium with **Debugger usage** set to `never`.
 
+## Agent tab groups in each browser
+
+The extension decides at start-up how to mark the tabs it controls:
+
+- **Native tab groups** where the browser has the `tabGroups` extension API (Chrome, Chromium, Edge,
+  Brave, Firefox ≥ 138; `tabctl browsers` lists `tabGroups` among the instance's `capabilities`). The
+  agent group is a real, titled and colored group in the tab strip; it is recognised again by its
+  title after a browser restart.
+- **Virtual groups** everywhere else (browsers whose tab grouping is not exposed to extensions, which
+  may include Opera and Vivaldi). The extension keeps the set of agent tabs itself and puts an **AI**
+  badge on the toolbar icon while such a tab is active; tabs opened from an agent tab join its group.
+  Virtual groups last one browser session: after a restart they are gone (tab ids are reused), so the
+  agent creates a new one. The options page shows which kind is in use ("Tab groups: native/virtual").
+
+Either way, the agent can only touch tabs in its groups, and `tabctl group create` / the popup's
+*New group* buttons work the same.
+
 ## Several profiles and browsers
 
 Every install (one browser profile with the extension) is a separate **instance** with its own id.
