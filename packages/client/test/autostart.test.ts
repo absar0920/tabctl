@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -25,6 +25,13 @@ beforeEach(async () => {
   port = await freePort();
 });
 afterEach(async () => {
+  // A test that fails before `daemon.stop` must not leave its detached fake daemon running.
+  try {
+    const { pid } = JSON.parse(readFileSync(join(dir, 'daemon.pid'), 'utf8')) as { pid: number };
+    if (pid !== process.pid) process.kill(pid);
+  } catch {
+    // No pid file, or the daemon already exited.
+  }
   await rm(dir, { recursive: true, force: true });
 });
 
