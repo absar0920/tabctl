@@ -157,7 +157,12 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
         description:
           'chrome (default: Chrome for Testing, else Chromium/Chrome), chromium, edge, brave, vivaldi, opera or firefox.',
       },
-      { name: 'headless', type: 'boolean', description: 'Run without a display (--headless=new).' },
+      {
+        name: 'headless',
+        type: 'boolean',
+        description:
+          'Run without a display (--headless=new). The default on Linux when $DISPLAY and $WAYLAND_DISPLAY are unset; --headless false there fails (use xvfb-run).',
+      },
       {
         name: 'profile',
         type: 'string',

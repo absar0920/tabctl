@@ -559,7 +559,9 @@ script exec'ing it), which cannot read hidden directories or the host's `/tmp`: 
 `~/snap/<name>/common/tabctl/profiles/<kind>`, it always gets an extension copy, and an unreadable `--profile`
 is warned about. A profile whose lock (`SingletonLock` → `host-pid`, Firefox `lock` → `addr:+pid`) names a
 live process of this host (whose command line names the profile, where readable) fails with `E_BAD_REQUEST`
-before anything starts; a Chromium profile path with a comma fails with `E_INVALID_PARAMS`. Headless
+before anything starts; a Chromium profile path with a comma fails with `E_INVALID_PARAMS`. Without `--headless`, a Linux machine with neither
+`$DISPLAY` nor `$WAYLAND_DISPLAY` launches headless anyway (with a note; `--headless false` there fails with
+`E_BAD_REQUEST`), and a browser exit whose log names a missing display or a held profile says so. Headless
 Chromium gets `--window-size=1280,960` (≈1280x720 viewport) unless `--arg=--window-size` is given.
 Browser output goes to `<config>/logs/browser-<profile>.log`. Chromium gets
 `--load-extension`/`--disable-extensions-except`, `--headless=new` when headless, and `--no-sandbox` when
@@ -568,7 +570,11 @@ crash (one automatic retry). Firefox runs through `web-ext run` (`MOZ_HEADLESS=1
 found as `TABCTL_FIREFOX`, then the `pnpm setup:firefox` install (`$XDG_CACHE_HOME|~/.cache/tabctl/firefox/firefox`,
 `scripts/setup-firefox.mjs`: latest Linux release, or `--channel esr`, unpacked without root and checked with a
 headless start), then PATH/standard locations. Before each start `launch` deletes the profile's
-`startupCache/webext.sc.lz4` (Firefox would otherwise reuse a cached manifest of the same add-on version).
+`startupCache/webext.sc.lz4` (Firefox would otherwise reuse a cached manifest of the same add-on version);
+for Chromium, when the hash of the extension's `manifest.json` + `background.js` differs from the profile's
+`tabctl-extension.stamp` (or there is none), it deletes `Default/Service Worker/{Database,ScriptCache}`
+(`dropStaleWorker`): Chromium otherwise keeps running the cached service worker of an unpacked extension
+whose version did not change.
 Browsers are spawned as process-group leaders and signalled as a group (web-ext's Firefox goes too). The
 command waits (default 30 s, `--timeout`) until a *new* instance connects, prints `{pid, instance, …}`,
 and by default leaves the browser running (`--detach false` stays attached; Ctrl-C closes it).

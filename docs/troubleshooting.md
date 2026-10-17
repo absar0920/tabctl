@@ -63,6 +63,10 @@ snap cgroup"), install Chrome for Testing
 **Wrong `--browser`.** When `-b` matches no connected instance, the error's hint lists the connected
 ones (label, browser, instanceId).
 
+**A rebuilt extension behaves like the old one.** `tabctl launch` refreshes it in its profiles. A browser
+you loaded the extension into by hand needs **Reload** on its extensions page (`chrome://extensions`,
+`about:debugging` for Firefox).
+
 **Timed out waiting for the instance.** Read the browser log. On a server without a display, add
 `--headless` or start Xvfb (`DISPLAY` must be set without `--headless`).
 

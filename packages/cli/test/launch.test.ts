@@ -7,7 +7,10 @@ import type { Container } from '@tabctl/di';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserBinary, BrowserFinder, BrowserKind } from '../src/browsers/finder.js';
 import {
+  CHROMIUM_WORKER_CACHE,
   chromiumArgs,
+  dropStaleWorker,
+  EXTENSION_STAMP,
   FIREFOX_WEBEXT_CACHE,
   HEADLESS_WINDOW_SIZE,
   profileOwner,
@@ -399,6 +402,63 @@ describe('tabctl launch', () => {
     }
   });
 
+  it.runIf(process.platform === 'linux')('goes headless by itself where there is no display', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    runner.behaviour = connectOnSpawn('launched-nodisplay');
+    const auto = await env.run(['launch', '--profile', join(env.dir, 'p-nodisplay')], {
+      configure,
+      tty: true,
+    });
+    expect(auto.code).toBe(0);
+    expect(auto.io.stderr).toContain('No display');
+    expect(runner.spawned[0]?.args).toContain('--headless=new');
+
+    // With a display it stays headed.
+    runner = new FakeRunner();
+    runner.behaviour = connectOnSpawn('launched-display');
+    const headed = await env.run(['launch', '--profile', join(env.dir, 'p-display')], {
+      configure,
+      env: { DISPLAY: ':99' },
+    });
+    expect(headed.code).toBe(0);
+    expect(headed.io.json().result).toMatchObject({ headless: false });
+    expect(runner.spawned[0]?.args).not.toContain('--headless=new');
+
+    // An explicitly headed browser without a display fails before starting anything.
+    runner = new FakeRunner();
+    const refused = await env.run(
+      ['launch', '--headless', 'false', '--profile', join(env.dir, 'p-nodisplay')],
+      {
+        configure,
+      },
+    );
+    expect(refused.code).toBe(2);
+    expect(refused.io.json().error).toMatchObject({
+      code: 'E_BAD_REQUEST',
+      hint: expect.stringContaining('xvfb-run'),
+    });
+    expect(runner.spawned).toHaveLength(0);
+  });
+
+  it('says why the browser exited when its log tells', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    runner.behaviour = async (spawned, child) => {
+      await writeFile(
+        (spawned.options.stdio as { logFile: string }).logFile,
+        'ERROR:ozone_platform_x11.cc(257)] Missing X server or $DISPLAY\n',
+      );
+      child.exit(1);
+    };
+    const { code, io } = await env.run(['launch', '--profile', join(env.dir, 'p-x11')], {
+      configure,
+      env: { DISPLAY: ':99' },
+    });
+    expect(code).toBe(4);
+    expect((io.json().error as { hint: string }).hint).toContain('use --headless or xvfb-run');
+  }, 15_000);
+
   it('rejects Chromium profile paths with a comma (--load-extension splits on commas)', async () => {
     runner = new FakeRunner();
     finder = new FakeFinder([chrome]);
@@ -443,6 +503,36 @@ describe('profile locks', () => {
     } finally {
       owner.kill();
     }
+  });
+
+  it("drops Chromium's cached extension worker when the extension build changes", async () => {
+    const profile = await mkdtemp(join(tmpdir(), 'tabctl-sw-'));
+    const extension = await mkdtemp(join(tmpdir(), 'tabctl-sw-ext-'));
+    await writeFile(join(extension, 'manifest.json'), '{"version":"0.1.0"}');
+    await writeFile(join(extension, 'background.js'), 'old();');
+    const seedCache = async () => {
+      for (const parts of CHROMIUM_WORKER_CACHE) {
+        await mkdir(join(profile, ...parts), { recursive: true });
+        await writeFile(join(profile, ...parts, 'x'), 'cached');
+      }
+    };
+    const cached = () => CHROMIUM_WORKER_CACHE.every((parts) => existsSync(join(profile, ...parts)));
+
+    // A profile from before the stamp: its cache may hold any old build.
+    await seedCache();
+    expect(await dropStaleWorker(profile, extension)).toBe(true);
+    expect(cached()).toBe(false);
+    expect(existsSync(join(profile, EXTENSION_STAMP))).toBe(true);
+
+    // Same build again: the browser's cache is kept.
+    await seedCache();
+    expect(await dropStaleWorker(profile, extension)).toBe(false);
+    expect(cached()).toBe(true);
+
+    // Same version, new code (a rebuild or upgrade): dropped.
+    await writeFile(join(extension, 'background.js'), 'new();');
+    expect(await dropStaleWorker(profile, extension)).toBe(true);
+    expect(cached()).toBe(false);
   });
 
   it('knows which paths a snap can read', () => {

@@ -47,6 +47,8 @@ tabctl status                                  # the instance is listed
 What `launch` does:
 
 - starts the daemon if needed (every command does);
+- goes headless by itself when there is no display (`$DISPLAY`/`$WAYLAND_DISPLAY` unset), so plain
+  `tabctl launch` works on a VPS; `--headless false` refuses there (use Xvfb, below);
 - uses a persistent profile per browser, `~/.config/tabctl/profiles/<browser>` (`--profile <dir>`),
   so logins survive restarts. A snap browser (Ubuntu's `chromium`/`firefox` packages) cannot read
   hidden directories or `/tmp`, so its default profile is `~/snap/<snap>/common/tabctl/profiles/<browser>`
@@ -61,7 +63,9 @@ What `launch` does:
   `--no-sandbox` only when the sandbox cannot work
   (running as root, or unprivileged user namespaces disabled; it also retries once after a
   "No usable sandbox" crash);
-- Firefox: deletes the profile's cached add-on manifest so a rebuilt extension is picked up;
+- picks up a rebuilt or upgraded extension: Firefox's cached add-on manifest is deleted, and when the
+  extension build changed, Chromium's cached service workers of the profile are dropped (Chromium would
+  otherwise keep running the old background code of an unchanged extension version);
 - waits (default 30 s, `--timeout`) until a *new* instance connects, prints `{pid, instance, …}`, and
   leaves the browser running. `--detach false` keeps `launch` attached instead, and Ctrl-C closes the
   browser.

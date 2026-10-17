@@ -32,6 +32,38 @@ const DEFAULT_CONNECT_WAIT_MS = 30_000;
  */
 export const FIREFOX_WEBEXT_CACHE = ['startupCache', 'webext.sc.lz4'] as const;
 const POLL_MS = 150;
+
+/** Profile file recording which extension build the profile last ran (see {@link dropStaleWorker}). */
+export const EXTENSION_STAMP = 'tabctl-extension.stamp';
+/** Chromium's service-worker registrations and their cached scripts, per profile. */
+export const CHROMIUM_WORKER_CACHE = [
+  ['Default', 'Service Worker', 'Database'],
+  ['Default', 'Service Worker', 'ScriptCache'],
+] as const;
+
+/**
+ * Chromium keeps running the cached service worker of an unpacked extension whose version did not
+ * change, so a rebuilt or upgraded tabctl would start with its old background code. When the
+ * extension's manifest or background script differ from the build the profile last ran (or the
+ * profile predates the stamp), the profile's service-worker registrations are dropped and Chromium
+ * registers the worker afresh from the package. Websites re-register theirs on their next visit.
+ * Returns whether it dropped them.
+ */
+export async function dropStaleWorker(profile: string, extension: string): Promise<boolean> {
+  const { createHash } = process.getBuiltinModule('node:crypto');
+  const hash = createHash('sha256');
+  for (const file of ['manifest.json', 'background.js']) {
+    hash.update(file).update(await readFile(join(extension, file)).catch(() => Buffer.alloc(0)));
+  }
+  const stamp = hash.digest('hex');
+  const stampFile = join(profile, EXTENSION_STAMP);
+  const previous = await readFile(stampFile, 'utf8').catch(() => undefined);
+  if (previous === stamp) return false;
+  for (const parts of CHROMIUM_WORKER_CACHE)
+    await rm(join(profile, ...parts), { recursive: true, force: true });
+  await writeFile(stampFile, stamp, { mode: 0o600 });
+  return true;
+}
 /** Default headless window (see {@link chromiumArgs}). */
 export const HEADLESS_WINDOW_SIZE = '1280,960';
 
@@ -358,7 +390,7 @@ export class LaunchCommand implements CliCommandHandler {
       extension = await this.#copyWithBootstrap(extension, profile, target, bootstrap ?? {});
     }
 
-    const headless = invocation.flags.headless === true;
+    const headless = this.#headless(invocation);
     const extra = listFlag(invocation, 'arg');
     const env: Record<string, string | undefined> = { ...this.#io.env };
     if (binary.engine === 'gecko') {
@@ -382,6 +414,9 @@ export class LaunchCommand implements CliCommandHandler {
         headless,
       };
     }
+    if (await dropStaleWorker(profile, extension)) {
+      this.#printer.debug("extension build changed: dropped the profile's cached service workers");
+    }
     return {
       kind,
       binary,
@@ -393,6 +428,31 @@ export class LaunchCommand implements CliCommandHandler {
       log,
       headless,
     };
+  }
+
+  /**
+   * `--headless`, or headless anyway on a Linux machine without a display (a VPS): a headed browser
+   * could only exit with "Missing X server". `--headless false` there fails at once.
+   */
+  #headless(invocation: CliInvocation): boolean {
+    const flag = invocation.flags.headless;
+    if (flag === true) return true;
+    const env = this.#io.env;
+    const noDisplay = process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
+    if (!noDisplay) return false;
+    if (flag === false) {
+      throw new TabctlError(
+        'E_BAD_REQUEST',
+        'No display: a headed browser cannot start here ($DISPLAY and $WAYLAND_DISPLAY are unset)',
+        {
+          hint: 'Use --headless, or run a virtual display: xvfb-run -a tabctl launch --headless false (see docs/headless-servers.md).',
+        },
+      );
+    }
+    this.#printer.note(
+      'No display ($DISPLAY is unset): launching headless. Pass --headless to silence this.',
+    );
+    return true;
   }
 
   /**
@@ -462,13 +522,17 @@ export class LaunchCommand implements CliCommandHandler {
         exitedAt ??= Date.now();
         if (Date.now() - exitedAt > 2_000) {
           const code = await child.exited.catch((e: Error) => e.message);
+          const tail = await this.#tail(log);
+          const text = tail.join('\n');
+          const why = /Missing X server|cannot open display|no DISPLAY environment/i.test(text)
+            ? ' It found no display: use --headless or xvfb-run.'
+            : /SingletonLock|ProcessSingleton|already running/i.test(text)
+              ? ' Another browser holds the profile: pass another --profile.'
+              : '';
           throw new TabctlError(
             'E_NO_BROWSER',
             `The browser exited (${String(code)}) before its extension connected`,
-            {
-              hint: `See the browser log: ${log}. A profile already in use by a running browser cannot be launched twice.`,
-              data: { log, tail: await this.#tail(log) },
-            },
+            { hint: `See the browser log: ${log}.${why}`, data: { log, tail } },
           );
         }
       }
