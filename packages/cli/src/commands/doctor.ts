@@ -199,7 +199,7 @@ export class DoctorCommand implements CliCommandHandler {
       };
     }
     const launchable = all.filter((b) => b.loadsUnpacked);
-    const detail = all.map((b) => `${b.name} (${b.path})`).join(', ');
+    const detail = all.map((b) => `${b.name}${b.snap ? ' [snap]' : ''} (${b.path})`).join(', ');
     return launchable.length > 0
       ? { name: 'browser binaries', status: 'ok', detail }
       : {

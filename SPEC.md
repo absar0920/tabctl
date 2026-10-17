@@ -137,7 +137,8 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   parsed (only the id is rewritten). Late or duplicate answers are dropped.
 * **Selection** (`--browser`, `browser.use`): exact instanceId, then label, then browser name, then
   profile, then an instanceId prefix of ≥ 4 chars (all case-insensitive); the first tier with matches
-  wins; several matches → `E_AMBIGUOUS_BROWSER` with `data.candidates`. `browser.use` persists the
+  wins; several matches → `E_AMBIGUOUS_BROWSER` with `data.candidates`; none → `E_NO_BROWSER` whose hint
+  lists the connected instances (when there are any). `browser.use` persists the
   selector string as `defaultInstance` in `config.json`; a pinned default that is not connected fails
   with `E_NO_BROWSER` (no silent fallback).
 * **Events.** `events.subscribe` answers `{subscribed, instanceId?}` and stays active for the lifetime
@@ -543,7 +544,14 @@ running daemon of the config dir if there is one; a refused remote bind fails at
 
 `tabctl launch` details: `chrome` means Chrome for Testing (Playwright/Puppeteer caches, `TABCTL_CHROME`),
 else Chromium, else Google Chrome (warned: branded Chrome 137+ ignores `--load-extension`). Profile default
-`<config>/profiles/<kind>`; browser output goes to `<config>/logs/browser-<profile>.log`. Chromium gets
+`<config>/profiles/<kind>`, except for a snap browser (`BrowserBinary.snap`: `/snap/bin/<name>`, or a wrapper
+script exec'ing it), which cannot read hidden directories or the host's `/tmp`: its default profile is
+`~/snap/<name>/common/tabctl/profiles/<kind>`, it always gets an extension copy, and an unreadable `--profile`
+is warned about. A profile whose lock (`SingletonLock` → `host-pid`, Firefox `lock` → `addr:+pid`) names a
+live process of this host (whose command line names the profile, where readable) fails with `E_BAD_REQUEST`
+before anything starts; a Chromium profile path with a comma fails with `E_INVALID_PARAMS`. Headless
+Chromium gets `--window-size=1280,960` (≈1280x720 viewport) unless `--arg=--window-size` is given.
+Browser output goes to `<config>/logs/browser-<profile>.log`. Chromium gets
 `--load-extension`/`--disable-extensions-except`, `--headless=new` when headless, and `--no-sandbox` when
 the sandbox cannot work (root, or unprivileged user namespaces disabled) or after a "No usable sandbox"
 crash (one automatic retry). Firefox runs through `web-ext run` (`MOZ_HEADLESS=1` when headless); it is

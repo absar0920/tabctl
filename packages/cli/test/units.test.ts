@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import type { TabctlClient } from '@tabctl/client';
 import { CLI_COMMANDS, COMMANDS, MAX_TIMEOUT_MS, NAMESPACE_TITLES, TabctlError } from '@tabctl/protocol';
 import { describe, expect, it } from 'vitest';
-import { FIREFOX_ENV, firefoxCacheDir, SystemBrowserFinder, which } from '../src/browsers/finder.js';
+import {
+  FIREFOX_ENV,
+  firefoxCacheDir,
+  SystemBrowserFinder,
+  snapName,
+  which,
+} from '../src/browsers/finder.js';
 import { tailLines } from '../src/commands/daemon.js';
 import type { DaemonConnector } from '../src/connector.js';
 import { renderHelp, renderRootHelp } from '../src/help.js';
@@ -218,6 +224,25 @@ describe('SystemBrowserFinder', () => {
       kind: 'firefox',
     });
     expect(which('nope', { PATH: bin })).toBeUndefined();
+  });
+
+  it('recognises snap browsers (Ubuntu) and their wrapper scripts', () => {
+    const bin = tmp('tabctl-snapbin-');
+    expect(snapName('/snap/bin/chromium')).toBe('chromium');
+    expect(snapName('/snap/bin/firefox.geckodriver')).toBe('firefox');
+    // Ubuntu's /usr/bin/chromium-browser is a shell script that execs the snap.
+    const wrapper = join(bin, 'chromium-browser');
+    writeFileSync(wrapper, '#!/bin/sh\n# transitional package\nexec /snap/bin/chromium "$@"\n');
+    chmodSync(wrapper, 0o755);
+    expect(snapName(wrapper)).toBe('chromium');
+    const plain = join(bin, 'vivaldi');
+    writeFileSync(plain, '#!/bin/sh\nexec /opt/vivaldi/vivaldi "$@"\n');
+    chmodSync(plain, 0o755);
+    expect(snapName(plain)).toBeUndefined();
+    expect(snapName(join(bin, 'missing'))).toBeUndefined();
+    const finder = new SystemBrowserFinder({ PATH: bin }, '/none');
+    expect(finder.find('chromium')).toMatchObject({ path: wrapper, snap: 'chromium' });
+    expect(finder.find('vivaldi')?.snap).toBeUndefined();
   });
 });
 

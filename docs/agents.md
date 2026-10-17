@@ -25,7 +25,7 @@ Agents work best with this loop:
 2. **Map the page.** `tabctl map --raw` prints one line per visible interactive or meaningful
    element:
    ```
-   # Forms — http://localhost:8765/forms.html  (viewport 1280x520, scroll 0/520)
+   # Forms — http://localhost:8765/forms.html  (viewport 1280x686, scroll 0/686)
    [e1g32] heading "Sign up" level=1
    [e2g32] textbox "Full name" value="" required
    [e3g32] textbox "Email" type=email value="pre@example.com"
@@ -93,7 +93,7 @@ When stdout is not a terminal, which is how agents run commands, every command p
 document**:
 
 ```json
-{"ok":true,"result":{"count":13,"text":"# Forms — http://localhost:8765/forms.html  (viewport 1280x520 …)\n[e1g32] heading \"Sign up\" level=1\n…","url":"…","title":"Forms","viewport":{…},"scroll":{…}}}
+{"ok":true,"result":{"count":13,"text":"# Forms — http://localhost:8765/forms.html  (viewport 1280x686 …)\n[e1g32] heading \"Sign up\" level=1\n…","url":"…","title":"Forms","viewport":{…},"scroll":{…}}}
 ```
 
 That is fine for actions, whose results are small objects. For reading commands it wastes tokens:

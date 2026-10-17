@@ -1,11 +1,19 @@
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Container } from '@tabctl/di';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserBinary, BrowserFinder, BrowserKind } from '../src/browsers/finder.js';
-import { chromiumArgs, FIREFOX_WEBEXT_CACHE, webExtArgs } from '../src/commands/launch.js';
+import {
+  chromiumArgs,
+  FIREFOX_WEBEXT_CACHE,
+  HEADLESS_WINDOW_SIZE,
+  profileOwner,
+  snapReadable,
+  webExtArgs,
+} from '../src/commands/launch.js';
 import { FileLocations } from '../src/locations.js';
 import type { ChildHandle, ProcessRunner, SpawnOptions } from '../src/process.js';
 import { BROWSER_FINDER, LOCATIONS, PROCESSES } from '../src/tokens.js';
@@ -345,6 +353,106 @@ describe('tabctl launch', () => {
     expect(child?.killed).toContain('SIGTERM');
     expect(child?.unrefed).toBe(false);
   });
+
+  it("keeps a snap browser's profile and extension copy where the snap can read them", async () => {
+    runner = new FakeRunner();
+    const home = await mkdtemp(join(tmpdir(), 'tabctl-home-'));
+    finder = new FakeFinder([{ ...chrome, name: 'Chromium', path: '/snap/bin/chromium', snap: 'chromium' }]);
+    runner.behaviour = connectOnSpawn('launched-snap');
+    const { code, io } = await env.run(['launch', '--headless'], { configure, home });
+    expect(code).toBe(0);
+    const profile = join(home, 'snap', 'chromium', 'common', 'tabctl', 'profiles', 'chrome');
+    expect(io.json().result).toMatchObject({
+      profile,
+      extension: join(profile, 'tabctl-extension-chrome'),
+      snap: 'chromium',
+    });
+    expect(runner.spawned[0]?.args).toContain(`--user-data-dir=${profile}`);
+    expect(io.stderr).not.toContain('is a snap');
+
+    // An explicit profile the snap cannot read is used as asked, with a warning.
+    runner = new FakeRunner();
+    runner.behaviour = connectOnSpawn('launched-snap-2');
+    const hidden = join(home, '.hidden-profile');
+    const second = await env.run(['launch', '--profile', hidden], { configure, home, tty: true });
+    expect(second.code).toBe(0);
+    expect(second.io.stderr).toContain('is a snap and cannot read');
+  });
+
+  it('refuses a profile a running browser holds, before starting another one', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    const profile = join(env.dir, 'p-locked');
+    await mkdir(profile, { recursive: true });
+    // A live process that names the profile on its command line, like the browser owning it.
+    const owner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', profile], {
+      stdio: 'ignore',
+    });
+    try {
+      await symlink(`${hostname()}-${owner.pid}`, join(profile, 'SingletonLock'));
+      const { code, io } = await env.run(['launch', '--profile', profile], { configure });
+      expect(code).toBe(2);
+      expect(io.json().error).toMatchObject({ code: 'E_BAD_REQUEST', data: { profile, pid: owner.pid } });
+      expect(runner.spawned).toHaveLength(0);
+    } finally {
+      owner.kill();
+    }
+  });
+
+  it('rejects Chromium profile paths with a comma (--load-extension splits on commas)', async () => {
+    runner = new FakeRunner();
+    finder = new FakeFinder([chrome]);
+    const { code, io } = await env.run(['launch', '--profile', join(env.dir, 'a,b')], { configure });
+    expect(code).toBe(2);
+    expect((io.json().error as { code: string }).code).toBe('E_INVALID_PARAMS');
+    expect(runner.spawned).toHaveLength(0);
+  });
+});
+
+describe('profile locks', () => {
+  it('names the live owner of a Chromium or Firefox profile, ignores stale and foreign locks', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tabctl-lock-'));
+    const owner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', dir], { stdio: 'ignore' });
+    const dead = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' });
+    await new Promise((r) => dead.once('exit', r));
+    try {
+      const at = async (name: string, engine: 'chromium' | 'gecko', target: string) => {
+        const profile = await mkdtemp(join(dir, 'p-'));
+        await symlink(target, join(profile, name));
+        // The owner's command line names `dir`, a prefix of every profile here.
+        return profileOwner(profile, engine);
+      };
+      expect(await profileOwner(dir, 'chromium')).toBeUndefined();
+      const live = await mkdtemp(join(dir, 'live-'));
+      const liveOwner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', live], {
+        stdio: 'ignore',
+      });
+      try {
+        await symlink(`${hostname()}-${liveOwner.pid}`, join(live, 'SingletonLock'));
+        expect(await profileOwner(live, 'chromium')).toBe(liveOwner.pid);
+        const fx = await mkdtemp(join(dir, 'fx-'));
+        await symlink(`127.0.1.1:+${liveOwner.pid}`, join(fx, 'lock'));
+        // The pid is alive but its command line does not name this profile: a recycled pid.
+        expect(await profileOwner(fx, 'gecko')).toBeUndefined();
+      } finally {
+        liveOwner.kill();
+      }
+      expect(await at('SingletonLock', 'chromium', `${hostname()}-${dead.pid}`)).toBeUndefined();
+      expect(await at('SingletonLock', 'chromium', `another-host-${owner.pid}`)).toBeUndefined();
+      expect(await at('lock', 'gecko', `127.0.1.1:+${dead.pid}`)).toBeUndefined();
+    } finally {
+      owner.kill();
+    }
+  });
+
+  it('knows which paths a snap can read', () => {
+    expect(snapReadable('/home/u/snap/chromium/common/tabctl/p', '/home/u')).toBe(true);
+    expect(snapReadable('/home/u/snap/chromium/common/.x/p', '/home/u')).toBe(true);
+    expect(snapReadable('/home/u/profiles/p', '/home/u')).toBe(true);
+    expect(snapReadable('/home/u/.config/tabctl/profiles/chrome', '/home/u')).toBe(false);
+    expect(snapReadable('/tmp/p', '/home/u')).toBe(false);
+    expect(snapReadable('/home/u', '/home/u')).toBe(false);
+  });
 });
 
 describe('browser command lines', () => {
@@ -372,6 +480,9 @@ describe('browser command lines', () => {
       extra: ['--window-size=800,600'],
     });
     expect(headless).toContain('--headless=new');
+    expect(
+      chromiumArgs({ profile: '/p', extension: '/e', headless: true, noSandbox: false, extra: [] }),
+    ).toContain(`--window-size=${HEADLESS_WINDOW_SIZE}`);
     expect(headless.filter((a) => a.startsWith('--window-size'))).toEqual(['--window-size=800,600']);
   });
 

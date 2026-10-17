@@ -50,6 +50,17 @@ Chrome for Testing or Chromium, or load the extension by hand.
 **The browser crashes at start ("No usable sandbox").** `launch` retries once with `--no-sandbox`.
 The browser log is at `~/.config/tabctl/logs/browser-<profile>.log`.
 
+**"The profile … is in use by a running browser".** That browser's extension is most likely connected
+already (`tabctl browsers`). For a second browser pass its own `--profile <dir>` (and `--label`).
+
+**Snap browsers (Ubuntu's `chromium`, `firefox`).** Snap confinement hides `~/.config` and the host's
+`/tmp` from the browser, so `launch` keeps a snap's profile under `~/snap/<snap>/common/tabctl/`.
+`tabctl doctor` marks snap browsers with `[snap]`. In containers where snaps cannot run at all ("not a
+snap cgroup"), install Chrome for Testing (`npx @puppeteer/browsers install chrome@stable`).
+
+**Wrong `--browser`.** When `-b` matches no connected instance, the error's hint lists the connected
+ones (label, browser, instanceId).
+
 **Timed out waiting for the instance.** Read the browser log. On a server without a display, add
 `--headless` or start Xvfb (`DISPLAY` must be set without `--headless`).
 

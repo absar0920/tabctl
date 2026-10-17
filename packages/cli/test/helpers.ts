@@ -169,10 +169,13 @@ export interface TestEnv {
   /** Runs the CLI in-process and returns the exit code and captured output. */
   run(
     argv: string[],
-    options?: { tty?: boolean; stdin?: string; cwd?: string; onIo?: (io: MemoryIo) => void } & Pick<
-      MainOptions,
-      'configure'
-    >,
+    options?: {
+      tty?: boolean;
+      stdin?: string;
+      cwd?: string;
+      home?: string;
+      onIo?: (io: MemoryIo) => void;
+    } & Pick<MainOptions, 'configure'>,
   ): Promise<{ code: number; io: MemoryIo }>;
   cleanup(): Promise<void>;
 }

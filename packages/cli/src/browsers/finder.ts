@@ -1,5 +1,14 @@
-import { accessSync, constants, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import {
+  accessSync,
+  closeSync,
+  constants,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
+import { basename, delimiter, join } from 'node:path';
 import { ENV } from '@tabctl/protocol';
 
 /** Environment variable naming the Firefox executable `tabctl launch --browser firefox` uses. */
@@ -28,6 +37,49 @@ export interface BrowserBinary {
    * Chromium and the other Chromium browsers honour it.
    */
   loadsUnpacked: boolean;
+  /**
+   * Name of the snap package when the browser is a strictly confined snap (Ubuntu's `chromium`,
+   * `firefox`). A snap cannot read hidden directories in `$HOME` (`~/.config/tabctl`) nor the host's
+   * `/tmp`, so `tabctl launch` keeps its profile under `~/snap/<name>/common/`.
+   */
+  snap?: string;
+}
+
+const SNAP_LAUNCHER = '/usr/bin/snap';
+
+/**
+ * The snap package behind an executable: `/snap/bin/<name>[.<app>]`, a symlink into `/snap` (or to
+ * `/usr/bin/snap`, which is how `/snap/bin` entries are implemented), or a small shell wrapper that
+ * execs `/snap/bin/<name>` (Ubuntu's `/usr/bin/chromium-browser`). Undefined for anything else.
+ */
+export function snapName(path: string): string | undefined {
+  const fromSnapBin = (p: string) => /^\/snap\/bin\/([a-z0-9][a-z0-9-]*)/.exec(p)?.[1];
+  const direct = fromSnapBin(path);
+  if (direct) return direct;
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch {
+    return undefined;
+  }
+  if (real === SNAP_LAUNCHER) return basename(path).split('.')[0];
+  const inSnap = /^\/snap\/([a-z0-9][a-z0-9-]*)\//.exec(real)?.[1];
+  if (inSnap && inSnap !== 'bin' && inSnap !== 'core' && !/^core\d+$/.test(inSnap)) return inSnap;
+  // A shell wrapper: read its head only (browser binaries are hundreds of MiB).
+  let head = '';
+  try {
+    const fd = openSync(real, 'r');
+    try {
+      const buffer = Buffer.alloc(4096);
+      head = buffer.toString('utf8', 0, readSync(fd, buffer, 0, buffer.length, 0));
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+  if (!head.startsWith('#!')) return undefined;
+  return /\/snap\/bin\/([a-z0-9][a-z0-9-]*)/.exec(head)?.[1];
 }
 
 /** Locates browser executables. Tests inject a fake. */
@@ -243,10 +295,13 @@ export class SystemBrowserFinder implements BrowserFinder {
     const add = (c: Omit<BrowserBinary, 'path'>, path: string) => {
       if (!executable(path)) return;
       // /bin -> /usr/bin and similar symlinks would list one browser twice.
-      const real = realpathSync(path);
+      // Every /snap/bin entry is a symlink to /usr/bin/snap, which tells snaps apart by argv[0].
+      const resolved = realpathSync(path);
+      const real = resolved === SNAP_LAUNCHER ? path : resolved;
       if (seen.has(real)) return;
       seen.add(real);
-      found.push({ ...c, path });
+      const snap = snapName(path);
+      found.push(snap ? { ...c, path, snap } : { ...c, path });
     };
     const override = this.#env[ENV.chrome];
     if (override) {

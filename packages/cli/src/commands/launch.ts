@@ -1,5 +1,6 @@
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { cp, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import type { TabctlClient } from '@tabctl/client';
 import { DEFAULT_HOST, DEFAULT_PORT, EXTENSION_PATH, type InstanceInfo, TabctlError } from '@tabctl/protocol';
 import type { CliInvocation } from '../argv/parser.js';
@@ -9,6 +10,7 @@ import {
   type BrowserFinder,
   type BrowserKind,
   FIREFOX_ENV,
+  snapName,
   which,
 } from '../browsers/finder.js';
 import type { DaemonConnector } from '../connector.js';
@@ -29,6 +31,63 @@ const DEFAULT_CONNECT_WAIT_MS = 30_000;
  */
 export const FIREFOX_WEBEXT_CACHE = ['startupCache', 'webext.sc.lz4'] as const;
 const POLL_MS = 150;
+/** Default headless window (see {@link chromiumArgs}). */
+export const HEADLESS_WINDOW_SIZE = '1280,960';
+
+/**
+ * Profile lock symlinks: Chromium's `SingletonLock` -> `<hostname>-<pid>`, Firefox's `lock` ->
+ * `<ip>:+<pid>` (Linux, macOS). Their target names the browser process that owns the profile.
+ */
+const PROFILE_LOCKS = { chromium: 'SingletonLock', gecko: 'lock' } as const;
+
+/** Whether a process with this pid exists (EPERM: it does, it is someone else's). */
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * The pid of a live browser holding `profile`, or undefined (no lock, a stale one left by a crash, or
+ * one taken on another host sharing the directory, which the browser itself resolves).
+ */
+export async function profileOwner(
+  profile: string,
+  engine: 'chromium' | 'gecko',
+): Promise<number | undefined> {
+  let target: string;
+  try {
+    target = await readlink(join(profile, PROFILE_LOCKS[engine]));
+  } catch {
+    return undefined;
+  }
+  const m = engine === 'chromium' ? /^(.*)-(\d+)$/.exec(target) : /^(.*):\+(\d+)$/.exec(target);
+  if (!m) return undefined;
+  if (engine === 'chromium' && m[1] !== hostname()) return undefined;
+  const pid = Number(m[2]);
+  if (!(pid > 0) || pid === process.pid || !pidAlive(pid)) return undefined;
+  // Where the command line is readable (Linux), a pid recycled after a crash is told apart: the owner
+  // names its profile (`--user-data-dir=<profile>`, Firefox `-profile <profile>`).
+  const cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => undefined);
+  if (cmdline !== undefined && cmdline !== '' && !cmdline.includes(profile)) return undefined;
+  return pid;
+}
+
+/**
+ * Where a snap-confined browser can keep a profile: inside `$HOME` but not in a hidden directory
+ * (`~/.config` is off limits to snaps), and not in the host's `/tmp` (snaps get a private one).
+ */
+export function snapReadable(path: string, home: string): boolean {
+  const rel = relative(home, path);
+  if (rel === '' || rel.startsWith('..') || resolve(home, rel) !== resolve(path)) return false;
+  const parts = rel.split(sep);
+  // ~/snap/<name>/... is the snap's own area and always readable, dot-dirs below it included.
+  if (parts[0] === 'snap') return true;
+  return !parts.some((p) => p.startsWith('.'));
+}
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -57,7 +116,10 @@ export function chromiumArgs(o: ChromiumArgsOptions): string[] {
   ];
   if (o.headless) {
     args.push('--headless=new');
-    if (!o.extra.some((a) => a.startsWith('--window-size'))) args.push('--window-size=1280,720');
+    // The size of the whole window: headless=new still lays out the toolbar and tab strip (~240 px), so
+    // this leaves pages a viewport of about 1280x720 (less the debugger infobar while CDP is attached).
+    if (!o.extra.some((a) => a.startsWith('--window-size')))
+      args.push(`--window-size=${HEADLESS_WINDOW_SIZE}`);
   }
   if (o.noSandbox) args.push('--no-sandbox');
   args.push(...o.extra);
@@ -173,6 +235,7 @@ export class LaunchCommand implements CliCommandHandler {
       extension: plan.extension,
       headless: plan.headless,
       sandbox: binary.engine === 'chromium' ? !noSandbox : null,
+      ...(binary.snap ? { snap: binary.snap } : {}),
       detached: detach,
       log: plan.log,
       instance,
@@ -214,13 +277,15 @@ export class LaunchCommand implements CliCommandHandler {
   #binary(kind: BrowserKind, executable: string | undefined): BrowserBinary {
     if (executable !== undefined) {
       const path = resolve(this.#io.cwd, executable);
-      return {
+      const binary: BrowserBinary = {
         kind,
         name: basename(path),
         path,
         engine: kind === 'firefox' ? 'gecko' : 'chromium',
         loadsUnpacked: true,
       };
+      const snap = snapName(path);
+      return snap ? { ...binary, snap } : binary;
     }
     const found = this.#finder.find(kind);
     if (found) return found;
@@ -245,8 +310,39 @@ export class LaunchCommand implements CliCommandHandler {
   ): Promise<LaunchPlan> {
     const endpoint = await this.#connector.endpoint();
     const profileFlag = stringFlag(invocation, 'profile');
+    // A snap browser cannot read ~/.config/tabctl: its default profile lives in the snap's own area.
     const profile =
-      profileFlag !== undefined ? resolve(this.#io.cwd, profileFlag) : join(endpoint.paths.profiles, kind);
+      profileFlag !== undefined
+        ? resolve(this.#io.cwd, profileFlag)
+        : binary.snap
+          ? join(this.#io.home, 'snap', binary.snap, 'common', 'tabctl', 'profiles', kind)
+          : join(endpoint.paths.profiles, kind);
+    if (binary.engine === 'chromium' && profile.includes(',')) {
+      // The extension copy lives in the profile, and --load-extension takes a comma-separated list.
+      throw new TabctlError(
+        'E_INVALID_PARAMS',
+        `Chromium cannot load an extension from a path with a comma: ${profile}`,
+        {
+          hint: 'Pick a --profile directory without commas.',
+        },
+      );
+    }
+    if (binary.snap && !snapReadable(profile, this.#io.home)) {
+      this.#printer.note(
+        `warning: ${binary.name} (${binary.path}) is a snap and cannot read ${profile} (hidden directories and /tmp are off limits). Use a --profile under ${join(this.#io.home, 'snap', binary.snap)} or a non-snap browser.`,
+      );
+    }
+    const owner = await profileOwner(profile, binary.engine);
+    if (owner !== undefined) {
+      throw new TabctlError(
+        'E_BAD_REQUEST',
+        `The profile ${profile} is in use by a running browser (pid ${owner})`,
+        {
+          hint: 'Its extension is probably connected already (tabctl browsers). Pass --profile <dir> for another instance, or close that browser first.',
+          data: { profile, pid: owner },
+        },
+      );
+    }
     await mkdir(profile, { recursive: true, mode: 0o700 });
     const logDir = join(endpoint.paths.dir, 'logs');
     await mkdir(logDir, { recursive: true, mode: 0o700 });
@@ -256,7 +352,10 @@ export class LaunchCommand implements CliCommandHandler {
     const target = binary.engine === 'gecko' ? 'firefox' : 'chrome';
     let extension = this.#locations.extensionDir(target);
     const bootstrap = this.#bootstrap(invocation, status, endpoint.token);
-    if (bootstrap) extension = await this.#copyWithBootstrap(extension, profile, target, bootstrap);
+    // A snap cannot read the build either when it sits in a hidden directory: it always gets a copy.
+    if (bootstrap || binary.snap) {
+      extension = await this.#copyWithBootstrap(extension, profile, target, bootstrap ?? {});
+    }
 
     const headless = invocation.flags.headless === true;
     const extra = listFlag(invocation, 'arg');

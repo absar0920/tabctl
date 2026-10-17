@@ -48,10 +48,17 @@ What `launch` does:
 
 - starts the daemon if needed (every command does);
 - uses a persistent profile per browser, `~/.config/tabctl/profiles/<browser>` (`--profile <dir>`),
-  so logins survive restarts;
+  so logins survive restarts. A snap browser (Ubuntu's `chromium`/`firefox` packages) cannot read
+  hidden directories or `/tmp`, so its default profile is `~/snap/<snap>/common/tabctl/profiles/<browser>`
+  instead (a `--profile` it cannot read gets a warning);
+- refuses at once (`E_BAD_REQUEST`) a profile that a running browser holds: start a second browser
+  with its own `--profile`. Chromium profile paths must not contain commas (`--load-extension` splits
+  on them);
 - copies the extension into the profile with a `bootstrap.json` that holds the pairing token (plus
   the daemon URL when it is not the default, and `--label`);
-- Chromium: `--headless=new`, `--load-extension`, and `--no-sandbox` only when the sandbox cannot work
+- Chromium: `--headless=new` with a 1280x960 window (the toolbar is laid out even headless, so pages get
+  a viewport of about 1280x720; override with `--arg=--window-size=W,H`), `--load-extension`, and
+  `--no-sandbox` only when the sandbox cannot work
   (running as root, or unprivileged user namespaces disabled; it also retries once after a
   "No usable sandbox" crash);
 - Firefox: deletes the profile's cached add-on manifest so a rebuilt extension is picked up;
