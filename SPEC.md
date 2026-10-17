@@ -562,7 +562,7 @@ live process of this host (whose command line names the profile, where readable)
 before anything starts; a Chromium profile path with a comma fails with `E_INVALID_PARAMS`. Without `--headless`, a Linux machine with neither
 `$DISPLAY` nor `$WAYLAND_DISPLAY` launches headless anyway (with a note; `--headless false` there fails with
 `E_BAD_REQUEST`), and a browser exit whose log names a missing display or a held profile says so. Headless
-Chromium gets `--window-size=1280,960` (≈1280x720 viewport) unless `--arg=--window-size` is given.
+Chromium gets `--window-size=1280,960` (a viewport of about 1280x720–760) unless `--arg=--window-size` is given.
 Browser output goes to `<config>/logs/browser-<profile>.log`. Chromium gets
 `--load-extension`/`--disable-extensions-except`, `--headless=new` when headless, and `--no-sandbox` when
 the sandbox cannot work (root, or unprivileged user namespaces disabled) or after a "No usable sandbox"

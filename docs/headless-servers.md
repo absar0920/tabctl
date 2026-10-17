@@ -59,7 +59,7 @@ What `launch` does:
 - copies the extension into the profile with a `bootstrap.json` that holds the pairing token (plus
   the daemon URL when it is not the default, and `--label`);
 - Chromium: `--headless=new` with a 1280x960 window (the toolbar is laid out even headless, so pages get
-  a viewport of about 1280x720; override with `--arg=--window-size=W,H`), `--load-extension`, and
+  a viewport of about 1280x760; override with `--arg=--window-size=W,H`), `--load-extension`, and
   `--no-sandbox` only when the sandbox cannot work
   (running as root, or unprivileged user namespaces disabled; it also retries once after a
   "No usable sandbox" crash);

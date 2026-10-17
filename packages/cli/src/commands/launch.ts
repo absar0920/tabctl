@@ -149,8 +149,8 @@ export function chromiumArgs(o: ChromiumArgsOptions): string[] {
   ];
   if (o.headless) {
     args.push('--headless=new');
-    // The size of the whole window: headless=new still lays out the toolbar and tab strip (~240 px), so
-    // this leaves pages a viewport of about 1280x720 (less the debugger infobar while CDP is attached).
+    // The size of the whole window: headless=new still lays out the toolbar and tab strip (~200 px), so
+    // this leaves pages a viewport of about 1280x760 (less a debugger infobar while it shows).
     if (!o.extra.some((a) => a.startsWith('--window-size')))
       args.push(`--window-size=${HEADLESS_WINDOW_SIZE}`);
   }
