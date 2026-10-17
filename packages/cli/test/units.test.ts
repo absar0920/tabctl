@@ -374,6 +374,17 @@ describe('McpToolExecutor', () => {
     expect(calls[1]).toMatchObject({ maxChars: 10 });
   });
 
+  it('returns a truncated map outline without a second note', async () => {
+    const text =
+      '# A — https://a/\n[e1abc] link "x"\n… truncated at 1 elements (use --max, --within or --viewport-only)';
+    const exec = new McpToolExecutor({
+      client: async () => fakeClient(() => ({ text, count: 1, truncated: true })),
+      call: {},
+      outputDir: tmp('tabctl-mcp-'),
+    });
+    expect((await exec.execute('page_map', { max: 1 })).content).toEqual([{ type: 'text', text }]);
+  });
+
   it('writes PDFs and HAR files to the output dir and returns text for text results', async () => {
     const outputDir = tmp('tabctl-mcp-');
     const exec = new McpToolExecutor({

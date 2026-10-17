@@ -126,7 +126,9 @@ export class McpToolExecutor {
     const field = TEXT_FIELD[method];
     if (field !== undefined && typeof r[field] === 'string') {
       const body = r[field] as string;
-      return { content: [text(`${body}${truncationNote(r, body.length)}`)] };
+      // The map outline explains its own cut ("… truncated at <max> elements").
+      const note = method === 'page.map' ? '' : truncationNote(r, body.length);
+      return { content: [text(`${body}${note}`)] };
     }
     return { content: [json(result)] };
   }

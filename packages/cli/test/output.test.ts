@@ -162,6 +162,12 @@ describe('human formatting', () => {
     ).toBe('cde\n[characters 2-5 of 10; more with --offset 5]');
   });
 
+  it('prints a map outline as is: it explains its own truncation', () => {
+    const text =
+      '# A — https://a/\n[e1abc] link "x"\n… truncated at 1 elements (use --max, --within or --viewport-only)';
+    expect(formatHuman('page.map', { text, count: 1, truncated: true })).toBe(text);
+  });
+
   it('prints script values as raw strings or pretty JSON', () => {
     expect(formatHuman('js.eval', { value: 'Title', type: 'string' })).toBe('Title');
     expect(formatHuman('js.eval', { value: [1, 2], type: 'object' })).toBe('[\n  1,\n  2\n]');

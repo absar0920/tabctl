@@ -126,7 +126,8 @@ const FORMATTERS: Record<string, Formatter> = {
   'tab.pin': tabLine,
   'tab.mute': tabLine,
   'page.map': (r, width) => {
-    if (typeof r.text === 'string') return withTruncation(r.text, r);
+    // The outline ends with its own "… truncated at <max> elements" line when `max` cut it.
+    if (typeof r.text === 'string') return r.text;
     return renderTable(
       arr(r.elements),
       [
