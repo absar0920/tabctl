@@ -2,7 +2,14 @@ import { cp, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import type { TabctlClient } from '@tabctl/client';
-import { DEFAULT_HOST, DEFAULT_PORT, EXTENSION_PATH, type InstanceInfo, TabctlError } from '@tabctl/protocol';
+import {
+  CLIENT_PATH,
+  DEFAULT_EXTENSION_URL,
+  DEFAULT_HOST,
+  EXTENSION_PATH,
+  type InstanceInfo,
+  TabctlError,
+} from '@tabctl/protocol';
 import type { CliInvocation } from '../argv/parser.js';
 import {
   BROWSER_KINDS,
@@ -384,7 +391,7 @@ export class LaunchCommand implements CliCommandHandler {
 
     const target = binary.engine === 'gecko' ? 'firefox' : 'chrome';
     let extension = this.#locations.extensionDir(target);
-    const bootstrap = this.#bootstrap(invocation, status, endpoint.token);
+    const bootstrap = this.#bootstrap(invocation, extensionUrlFor(endpoint.url, status), endpoint.token);
     // A snap cannot read the build either when it sits in a hidden directory: it always gets a copy.
     if (bootstrap || binary.snap) {
       extension = await this.#copyWithBootstrap(extension, profile, target, bootstrap ?? {});
@@ -462,14 +469,11 @@ export class LaunchCommand implements CliCommandHandler {
    */
   #bootstrap(
     invocation: CliInvocation,
-    status: { host: string; port: number },
+    daemonUrl: string,
     token: string | undefined,
   ): Record<string, string> | undefined {
     const out: Record<string, string> = {};
-    if (status.port !== DEFAULT_PORT || status.host !== DEFAULT_HOST) {
-      const host = status.host === '0.0.0.0' || status.host === '::' ? DEFAULT_HOST : status.host;
-      out.daemonUrl = `ws://${host.includes(':') ? `[${host}]` : host}:${status.port}${EXTENSION_PATH}`;
-    }
+    if (daemonUrl !== DEFAULT_EXTENSION_URL) out.daemonUrl = daemonUrl;
     const label = stringFlag(invocation, 'label');
     if (label !== undefined) out.label = label;
     if (token) out.token = token;
@@ -553,4 +557,23 @@ export class LaunchCommand implements CliCommandHandler {
     const text = await readFile(log, 'utf8').catch(() => '');
     return text.split('\n').filter(Boolean).slice(-15);
   }
+}
+
+/**
+ * The URL the launched browser's extension dials: the one this CLI reached the daemon through, with
+ * `/client` swapped for `/ext` (the browser runs on this machine, so an SSH tunnel's local port or a
+ * `wss://` proxy works for it too), else the daemon's own address (a wildcard bind through loopback).
+ */
+export function extensionUrlFor(clientUrl: string, status: { host: string; port: number }): string {
+  try {
+    const url = new URL(clientUrl);
+    if (url.pathname.endsWith(CLIENT_PATH)) {
+      url.pathname = `${url.pathname.slice(0, -CLIENT_PATH.length)}${EXTENSION_PATH}`;
+      return url.toString();
+    }
+  } catch {
+    // Not a URL: fall back to the daemon's address.
+  }
+  const host = status.host === '0.0.0.0' || status.host === '::' ? DEFAULT_HOST : status.host;
+  return `ws://${host.includes(':') ? `[${host}]` : host}:${status.port}${EXTENSION_PATH}`;
 }

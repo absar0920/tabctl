@@ -260,8 +260,11 @@ exactly one response per request (timeout â†’ `E_TIMEOUT`; instance disconnect â
   all strings), the background reads it at startup (`fetch(runtime.getURL('bootstrap.json'))`, missing file =
   no-op) and applies the present keys over the stored settings (persisting them). `tabctl launch` writes it
   into a per-profile copy of the extension (`<profile>/tabctl-extension-<target>/`) with the pairing token
-  (whenever the token file exists), plus `daemonUrl` when the daemon is not at `ws://127.0.0.1:47321` and
-  `label` when `--label` is given; the build in `packages/extension/dist` is never modified.
+  (whenever the token file exists), plus `daemonUrl` when it is not `ws://127.0.0.1:47321/ext` and
+  `label` when `--label` is given; the build in `packages/extension/dist` is never modified. `daemonUrl` is
+  the URL the CLI reached the daemon through with `/client` swapped for `/ext` (`extensionUrlFor()`), so a
+  browser launched on a desktop dials a remote daemon through the same SSH tunnel or `wss://` proxy; the
+  daemon's own address is the fallback.
 
 ## 5. Execution drivers (inside the extension)
 

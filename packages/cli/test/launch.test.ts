@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { type AddressInfo, connect, createServer } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Container } from '@tabctl/di';
@@ -11,6 +12,7 @@ import {
   chromiumArgs,
   dropStaleWorker,
   EXTENSION_STAMP,
+  extensionUrlFor,
   FIREFOX_WEBEXT_CACHE,
   HEADLESS_WINDOW_SIZE,
   profileOwner,
@@ -172,6 +174,36 @@ describe('tabctl launch', () => {
       ]),
     );
     expect(spawned?.args).not.toContain('--no-sandbox');
+  });
+
+  it('points the extension at the address the CLI reached the daemon through (an SSH tunnel)', async () => {
+    // A TCP forwarder stands in for `ssh -L <port>:127.0.0.1:<daemon port>`.
+    const daemonPort = Number(new URL(env.daemon.url).port);
+    const tunnel = createServer((socket) => {
+      const upstream = connect(daemonPort, '127.0.0.1');
+      socket.pipe(upstream).pipe(socket);
+      socket.on('error', () => upstream.destroy());
+      upstream.on('error', () => socket.destroy());
+    });
+    await new Promise<void>((r) => tunnel.listen(0, '127.0.0.1', r));
+    const tunnelPort = (tunnel.address() as AddressInfo).port;
+    try {
+      runner = new FakeRunner();
+      finder = new FakeFinder([chrome]);
+      runner.behaviour = connectOnSpawn('tunneled-1');
+      const profile = join(env.dir, 'p-tunnel');
+      const { code } = await env.run(['launch', '--profile', profile], {
+        configure,
+        env: { TABCTL_URL: `ws://127.0.0.1:${tunnelPort}` },
+      });
+      expect(code).toBe(0);
+      const bootstrap = JSON.parse(
+        readFileSync(join(profile, 'tabctl-extension-chrome', 'bootstrap.json'), 'utf8'),
+      );
+      expect(bootstrap.daemonUrl).toBe(`ws://127.0.0.1:${tunnelPort}/ext`);
+    } finally {
+      tunnel.close();
+    }
   });
 
   it('opens a URL in the new instance with --open', async () => {
@@ -542,6 +574,23 @@ describe('profile locks', () => {
     expect(snapReadable('/home/u/.config/tabctl/profiles/chrome', '/home/u')).toBe(false);
     expect(snapReadable('/tmp/p', '/home/u')).toBe(false);
     expect(snapReadable('/home/u', '/home/u')).toBe(false);
+  });
+});
+
+describe('extensionUrlFor', () => {
+  const status = { host: '127.0.0.1', port: 47321 };
+  it('swaps /client for /ext in the URL the CLI used', () => {
+    expect(extensionUrlFor('ws://127.0.0.1:47322/client', status)).toBe('ws://127.0.0.1:47322/ext');
+    expect(extensionUrlFor('wss://tabctl.example.com/agent/client', status)).toBe(
+      'wss://tabctl.example.com/agent/ext',
+    );
+    expect(extensionUrlFor('ws://[::1]:47321/client', status)).toBe('ws://[::1]:47321/ext');
+  });
+  it("falls back to the daemon's own address", () => {
+    expect(extensionUrlFor('ws://127.0.0.1:47321/elsewhere', { host: '0.0.0.0', port: 5000 })).toBe(
+      'ws://127.0.0.1:5000/ext',
+    );
+    expect(extensionUrlFor('not a url', { host: '::1', port: 5000 })).toBe('ws://[::1]:5000/ext');
   });
 });
 
