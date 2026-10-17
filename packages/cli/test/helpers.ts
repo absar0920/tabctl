@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDaemon, type Daemon } from '@tabctl/daemon';
@@ -193,8 +193,15 @@ export async function startEnv(): Promise<TestEnv> {
     // E_NO_BROWSER at once instead of waiting for a browser to connect to the fresh daemon.
     reconnectGraceMs: 0,
   });
+  // A stand-in extension build, so `doctor` and friends do not depend on `pnpm build` having run.
+  const extensionDir = join(dir, 'extension');
+  for (const target of ['chrome', 'firefox']) {
+    await mkdir(join(extensionDir, target), { recursive: true });
+    await writeFile(join(extensionDir, target, 'manifest.json'), JSON.stringify({ version: '0.0.0-test' }));
+  }
   const env = {
     TABCTL_CONFIG_DIR: dir,
+    TABCTL_EXTENSION_DIR: extensionDir,
     TABCTL_URL: daemon.url,
     TABCTL_TOKEN: daemon.token,
     PATH: process.env.PATH ?? '',
