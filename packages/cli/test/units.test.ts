@@ -188,6 +188,8 @@ describe('SystemBrowserFinder', () => {
     exe(join(home, '.cache/ms-playwright/chromium-1100/chrome-linux64/chrome'));
     exe(join(home, '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'));
     exe(join(home, '.cache/ms-playwright/chromium_headless_shell-1248/chrome-linux/headless_shell'));
+    // `npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer` (INSTALL_CHROME).
+    exe(join(home, '.cache/puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome'));
     exe(join(bin, 'google-chrome'));
     exe(join(bin, 'vivaldi'));
     exe(join(bin, 'firefox'));
@@ -195,6 +197,9 @@ describe('SystemBrowserFinder', () => {
     const finder = new SystemBrowserFinder({ PATH: bin }, home);
     const all = finder.findAll();
     expect(all[0]?.path).toBe(join(home, '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'));
+    expect(
+      all.some((b) => b.path.endsWith('puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome')),
+    ).toBe(true);
     expect(finder.find('chrome')?.name).toBe('Chrome for Testing');
     expect(finder.find('vivaldi')?.path).toBe(join(bin, 'vivaldi'));
     expect(finder.find('firefox')?.engine).toBe('gecko');

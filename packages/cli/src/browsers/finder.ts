@@ -22,6 +22,13 @@ export function firefoxCacheDir(env: Readonly<Record<string, string | undefined>
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'tabctl', 'firefox');
 }
 
+/**
+ * How to install a Chrome for Testing that {@link SystemBrowserFinder} finds. `@puppeteer/browsers`
+ * installs into the current directory unless given `--path`.
+ */
+export const INSTALL_CHROME =
+  'npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer (or npx playwright install chromium)';
+
 /** Browser families `tabctl launch --browser` understands. */
 export const BROWSER_KINDS = ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'opera', 'firefox'] as const;
 export type BrowserKind = (typeof BROWSER_KINDS)[number];

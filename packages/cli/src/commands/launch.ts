@@ -10,6 +10,7 @@ import {
   type BrowserFinder,
   type BrowserKind,
   FIREFOX_ENV,
+  INSTALL_CHROME,
   snapName,
   which,
 } from '../browsers/finder.js';
@@ -198,7 +199,7 @@ export class LaunchCommand implements CliCommandHandler {
     const binary = this.#binary(kind, stringFlag(invocation, 'executable'));
     if (!binary.loadsUnpacked) {
       this.#printer.note(
-        `warning: ${binary.name} (${binary.path}) may ignore --load-extension (Chrome 137+). Prefer Chrome for Testing or Chromium: npx @puppeteer/browsers install chrome@stable`,
+        `warning: ${binary.name} (${binary.path}) may ignore --load-extension (Chrome 137+). Prefer Chrome for Testing or Chromium: ${INSTALL_CHROME}`,
       );
     }
     const client = await this.#connector.connect();
@@ -293,7 +294,7 @@ export class LaunchCommand implements CliCommandHandler {
     const install =
       kind === 'firefox'
         ? `Install Firefox (Linux, no root: \`pnpm setup:firefox\` in the tabctl repo) or pass --executable <path> / set ${FIREFOX_ENV}.`
-        : 'Install Chrome for Testing (npx @puppeteer/browsers install chrome@stable, or npx playwright install chromium) or pass --executable <path> / set TABCTL_CHROME.';
+        : `Install Chrome for Testing: ${INSTALL_CHROME}; or pass --executable <path> / set TABCTL_CHROME.`;
     throw new TabctlError('E_UNSUPPORTED', `No ${kind} browser found`, {
       hint:
         available.length > 0

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { InstanceInfo } from '@tabctl/protocol';
 import { TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
 import type { CliInvocation } from '../argv/parser.js';
-import type { BrowserFinder } from '../browsers/finder.js';
+import { type BrowserFinder, INSTALL_CHROME } from '../browsers/finder.js';
 import type { DaemonConnector } from '../connector.js';
 import type { Io } from '../io.js';
 import { EXTENSION_TARGETS, type Locations } from '../locations.js';
@@ -195,7 +195,7 @@ export class DoctorCommand implements CliCommandHandler {
         name: 'browser binaries',
         status: 'warn',
         detail: 'none found',
-        fix: 'npx @puppeteer/browsers install chrome@stable (or npx playwright install chromium), or set TABCTL_CHROME.',
+        fix: `${INSTALL_CHROME}, or set TABCTL_CHROME.`,
       };
     }
     const launchable = all.filter((b) => b.loadsUnpacked);

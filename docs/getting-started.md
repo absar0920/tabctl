@@ -41,8 +41,10 @@ tabctl launch --browser firefox --headless
 loads the extension with the pairing token already set, and waits until the extension connects. It
 then prints `{pid, instance, …}`, and the browser keeps running after the command exits.
 `--browser` picks `chrome` (Chrome for Testing if installed, else Chromium, else Google Chrome),
-`chromium`, `edge`, `brave`, `vivaldi`, `opera` or `firefox`. Firefox needs no root:
-`pnpm setup:firefox` downloads it (see [headless-servers.md](headless-servers.md)).
+`chromium`, `edge`, `brave`, `vivaldi`, `opera` or `firefox`. No browser installed yet? Chrome for
+Testing needs no root: `npx playwright install chromium` or
+`npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer` (both locations are searched).
+Firefox: `pnpm setup:firefox` downloads it (see [headless-servers.md](headless-servers.md)).
 
 ### Option B: your own browser
 

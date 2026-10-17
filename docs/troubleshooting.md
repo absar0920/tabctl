@@ -32,7 +32,8 @@ candidates in `data.candidates`) or pin one with `tabctl browser use`.
   new token.
 - *the daemon could not prove it knows the pairing token*: the extension reached something that is
   not your daemon, or the token in the options is wrong.
-- The extension redials with back-off. **Reconnect** in the popup forces it.
+- The extension redials with back-off (at most every 2 s for a local daemon, 30 s for a remote one).
+  **Reconnect** in the popup forces it.
 
 **Firefox never connects.** Check that the build is current: older builds let Firefox upgrade
 `ws://127.0.0.1` to `wss://`. Rebuild, then `tabctl launch --browser firefox` (it clears the cached
@@ -56,7 +57,8 @@ already (`tabctl browsers`). For a second browser pass its own `--profile <dir>`
 **Snap browsers (Ubuntu's `chromium`, `firefox`).** Snap confinement hides `~/.config` and the host's
 `/tmp` from the browser, so `launch` keeps a snap's profile under `~/snap/<snap>/common/tabctl/`.
 `tabctl doctor` marks snap browsers with `[snap]`. In containers where snaps cannot run at all ("not a
-snap cgroup"), install Chrome for Testing (`npx @puppeteer/browsers install chrome@stable`).
+snap cgroup"), install Chrome for Testing
+(`npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer`).
 
 **Wrong `--browser`.** When `-b` matches no connected instance, the error's hint lists the connected
 ones (label, browser, instanceId).

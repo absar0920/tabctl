@@ -25,6 +25,7 @@ You need Node ≥ 22.12 and pnpm.
 git clone <this repo> tabctl && cd tabctl
 pnpm install && pnpm build
 ln -s "$PWD/packages/cli/dist/tabctl.mjs" ~/.local/bin/tabctl   # or anywhere on your PATH
+npx playwright install chromium   # only if you have no Chrome for Testing/Chromium yet (no root needed)
 
 tabctl launch --headless          # starts the daemon and a headless browser with the extension
                                   # (Chrome for Testing/Chromium; --browser firefox for Firefox)
