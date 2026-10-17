@@ -31,6 +31,7 @@ and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the ma
 - [Schema](#schema) (1)
 - [Tool export](#tools) (1)
 - [CLI-only commands](#cli-only-commands)
+- [Command index](#command-index)
 - [Exit codes](#exit-codes)
 
 ## Global flags
@@ -51,9 +52,133 @@ and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the ma
 | `--help` / `-h` | boolean | Show help for the command. |
 | `--version` / `-V` | boolean | Print the tabctl version. |
 
+## Command index
+
+| Command | Shortcut | Method | Summary |
+|---|---|---|---|
+| [`status`](#cmd-status) | `daemon status` | `daemon.status` | Show daemon version, uptime, port, pid and connected browser instances. |
+| [`daemon stop`](#cmd-daemon-stop) |  | `daemon.stop` | Stop the daemon (connected extensions reconnect when it comes back). |
+| [`browser list`](#cmd-browser-list) | `browsers` | `browser.list` | List connected browser instances (one per extension install per browser profile). |
+| [`browser use`](#cmd-browser-use) |  | `browser.use` | Pin the default browser instance used when --browser is not given. |
+| [`events`](#cmd-events) | `events subscribe` | `events.subscribe` | Stream browser events (tab, navigation, console, network, dialog, download) as NDJSON. |
+| [`group create`](#cmd-group-create) |  | `group.create` | Create an agent tab group (the only tabs tabctl may control). |
+| [`group list`](#cmd-group-list) | `groups` | `group.list` | List agent-controlled tab groups and their tabs. |
+| [`group adopt`](#cmd-group-adopt) |  | `group.adopt` | Take control of an existing (user-created) tab group by id. |
+| [`group adopt-by-title`](#cmd-group-adopt-by-title) |  | `group.adoptByTitle` | Take control of an existing tab group by its title. |
+| [`group release`](#cmd-group-release) |  | `group.release` | Stop controlling a group; its tabs stay open for the user. |
+| [`group close`](#cmd-group-close) |  | `group.close` | Close all tabs of an agent group. |
+| [`group update`](#cmd-group-update) |  | `group.update` | Rename, recolor, or collapse/expand an agent group. |
+| [`tab list`](#cmd-tab-list) | `tabs` | `tab.list` | List controlled tabs (only tabs inside agent groups). |
+| [`tab open`](#cmd-tab-open) | `open` | `tab.open` | Open a new tab in the agent group and make it current. |
+| [`tab close`](#cmd-tab-close) |  | `tab.close` | Close a controlled tab (default: the current tab). |
+| [`tab select`](#cmd-tab-select) | `use-tab` | `tab.select` | Make a controlled tab the current tab for subsequent commands. |
+| [`tab activate`](#cmd-tab-activate) |  | `tab.activate` | Focus a controlled tab in the browser window (bring it to front). |
+| [`tab navigate`](#cmd-tab-navigate) | `goto`, `navigate` | `tab.navigate` | Navigate the tab to a URL and wait for it to load. |
+| [`tab back`](#cmd-tab-back) | `back` | `tab.back` | Go back in the tab history. |
+| [`tab forward`](#cmd-tab-forward) | `forward` | `tab.forward` | Go forward in the tab history. |
+| [`tab reload`](#cmd-tab-reload) | `reload` | `tab.reload` | Reload the tab. |
+| [`tab info`](#cmd-tab-info) |  | `tab.info` | Show details of a controlled tab. |
+| [`tab duplicate`](#cmd-tab-duplicate) |  | `tab.duplicate` | Duplicate a controlled tab (the copy joins the same agent group). |
+| [`tab wait`](#cmd-tab-wait) |  | `tab.wait` | Wait until the tab reaches a load state and/or URL. |
+| [`tab pin`](#cmd-tab-pin) |  | `tab.pin` | Pin or unpin a controlled tab. |
+| [`tab mute`](#cmd-tab-mute) |  | `tab.mute` | Mute or unmute a controlled tab. |
+| [`tab zoom`](#cmd-tab-zoom) |  | `tab.zoom` | Set the browser zoom factor of a tab. |
+| [`page map`](#cmd-page-map) | `map` | `page.map` | Map the page: list visible interactive/meaningful elements with refs (e1k3f, e2k3f...) for other commands. |
+| [`page text`](#cmd-page-text) | `text` | `page.text` | Get the visible text of the page or an element (whitespace-normalized). |
+| [`page html`](#cmd-page-html) | `html` | `page.html` | Get the HTML of the page or an element. |
+| [`page markdown`](#cmd-page-markdown) | `markdown`, `md` | `page.markdown` | Convert the main content (or an element) to Markdown. |
+| [`page links`](#cmd-page-links) | `links` | `page.links` | List links on the page (text and absolute href). |
+| [`page forms`](#cmd-page-forms) | `forms` | `page.forms` | List forms and their fields with labels, current values and refs. |
+| [`page find`](#cmd-page-find) | `find` | `page.find` | Find elements containing text (or matching a regex) and return refs. |
+| [`page query`](#cmd-page-query) | `query` | `page.query` | Extract structured data with a CSS selector (text plus chosen attributes). |
+| [`page info`](#cmd-page-info) |  | `page.info` | Get page details: URL, title, readyState, viewport, scroll position, document size, frames. |
+| [`page accessibility`](#cmd-page-accessibility) | `a11y` | `page.accessibility` | Get the compacted accessibility tree (roles, names, states) via the debugger. |
+| [`el click`](#cmd-el-click) | `click` | `el.click` | Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view). |
+| [`el dblclick`](#cmd-el-dblclick) | `dblclick` | `el.dblclick` | Double-click an element. |
+| [`el hover`](#cmd-el-hover) | `hover` | `el.hover` | Move the mouse over an element (reveals hover menus and tooltips). |
+| [`el type`](#cmd-el-type) | `type` | `el.type` | Type text key by key into an element (or the focused element). |
+| [`el fill`](#cmd-el-fill) | `fill` | `el.fill` | Set the value of an input, textarea, select or contenteditable (fires input and change). |
+| [`el clear`](#cmd-el-clear) |  | `el.clear` | Clear the value of an input, textarea or contenteditable. |
+| [`el select`](#cmd-el-select) | `select` | `el.select` | Select option(s) in a <select> by value or visible label. |
+| [`el check`](#cmd-el-check) | `check` | `el.check` | Check a checkbox or radio button (no-op if already checked). |
+| [`el uncheck`](#cmd-el-uncheck) | `uncheck` | `el.uncheck` | Uncheck a checkbox (no-op if already unchecked). |
+| [`el focus`](#cmd-el-focus) | `focus` | `el.focus` | Focus an element. |
+| [`el scroll-into-view`](#cmd-el-scroll-into-view) |  | `el.scrollIntoView` | Scroll an element into view (centered). |
+| [`el upload`](#cmd-el-upload) | `upload` | `el.upload` | Set files on an <input type=file>. |
+| [`el drag`](#cmd-el-drag) | `drag` | `el.drag` | Drag one element onto another. |
+| [`el info`](#cmd-el-info) | `inspect` | `el.info` | Inspect an element: rect, visibility, enabled, attributes, computed role and name. |
+| [`input press`](#cmd-input-press) | `press` | `input.press` | Press keys or shortcuts (e.g. Enter, Tab, Escape, Control+A, Shift+Tab). |
+| [`input scroll`](#cmd-input-scroll) | `scroll` | `input.scroll` | Scroll the page or an element by pixels, or to the top/bottom. |
+| [`input mouse`](#cmd-input-mouse) | `mouse` | `input.mouse` | Low-level mouse action at viewport coordinates (move, down, up, click). |
+| [`wait selector`](#cmd-wait-selector) | `wait-for` | `wait.selector` | Wait for an element to be attached, visible, hidden or detached. |
+| [`wait text`](#cmd-wait-text) |  | `wait.text` | Wait until text appears on the page (or disappears with gone=true). |
+| [`wait url`](#cmd-wait-url) |  | `wait.url` | Wait until the tab URL matches a pattern. |
+| [`wait idle`](#cmd-wait-idle) |  | `wait.idle` | Wait for network idle (no requests for idleMs). |
+| [`wait function`](#cmd-wait-function) |  | `wait.function` | Wait until a JavaScript expression evaluates truthy in the page. |
+| [`wait time`](#cmd-wait-time) | `sleep` | `wait.time` | Sleep for a fixed number of milliseconds. |
+| [`js eval`](#cmd-js-eval) | `eval` | `js.eval` | Evaluate a JavaScript expression in the page and return its JSON value. |
+| [`js run`](#cmd-js-run) |  | `js.run` | Run a multi-statement script (function body); `return` gives the result, `args` holds arguments. |
+| [`js inject`](#cmd-js-inject) |  | `js.inject` | Register an init script that runs at document start on every navigation of the tab. |
+| [`js uninject`](#cmd-js-uninject) |  | `js.uninject` | Remove init scripts registered with js.inject (one by id, or all for the tab). |
+| [`script save`](#cmd-script-save) |  | `script.save` | Save a reusable JavaScript snippet to the script library. |
+| [`script list`](#cmd-script-list) | `scripts` | `script.list` | List saved scripts with their descriptions. |
+| [`script get`](#cmd-script-get) |  | `script.get` | Print the source of a saved script. |
+| [`script delete`](#cmd-script-delete) | `script rm` | `script.delete` | Delete a saved script. |
+| [`script exec`](#cmd-script-exec) | `run` | `script.exec` | Run a saved script in a tab (like js.run) and return its result. |
+| [`capture screenshot`](#cmd-capture-screenshot) | `screenshot`, `shot` | `capture.screenshot` | Take a screenshot of the viewport, full page, an element, or a clip rectangle. |
+| [`capture pdf`](#cmd-capture-pdf) | `pdf` | `capture.pdf` | Print the page to PDF (Chromium debugger). |
+| [`capture snapshot`](#cmd-capture-snapshot) | `mhtml` | `capture.snapshot` | Save the page as a single-file MHTML archive. |
+| [`console start`](#cmd-console-start) |  | `console.start` | Start capturing console messages and uncaught errors of a tab. |
+| [`console read`](#cmd-console-read) | `console` | `console.read` | Read buffered console messages (starts capture implicitly if needed). |
+| [`console stop`](#cmd-console-stop) |  | `console.stop` | Stop console capture for a tab and drop its buffer. |
+| [`network start`](#cmd-network-start) |  | `network.start` | Start recording network requests of a tab. |
+| [`network read`](#cmd-network-read) | `requests` | `network.read` | Read recorded requests, optionally filtered. |
+| [`network body`](#cmd-network-body) |  | `network.body` | Read the response body of one recorded request (e.g. the JSON an API call returned). |
+| [`network har`](#cmd-network-har) |  | `network.har` | Export recorded requests as a HAR 1.2 file (debugger). |
+| [`network stop`](#cmd-network-stop) |  | `network.stop` | Stop recording network requests and drop the log. |
+| [`network block`](#cmd-network-block) | `block` | `network.block` | Block requests matching URL patterns in a tab (ads, trackers, heavy media). |
+| [`network unblock`](#cmd-network-unblock) | `unblock` | `network.unblock` | Remove blocking rules from a tab (some patterns, or all). |
+| [`cookies get`](#cmd-cookies-get) | `cookies` | `cookies.get` | Read cookies for the current tab URL (or a given URL), optionally by name. |
+| [`cookies set`](#cmd-cookies-set) |  | `cookies.set` | Set a cookie for the current tab URL (or a given URL). |
+| [`cookies clear`](#cmd-cookies-clear) |  | `cookies.clear` | Delete cookies for the current tab URL (all, or one by name). |
+| [`storage get`](#cmd-storage-get) |  | `storage.get` | Read the page's localStorage or sessionStorage (all keys, or one). |
+| [`storage set`](#cmd-storage-set) |  | `storage.set` | Set a key in the page's localStorage or sessionStorage. |
+| [`storage clear`](#cmd-storage-clear) |  | `storage.clear` | Clear the page's localStorage or sessionStorage (all, or one key). |
+| [`emulate viewport`](#cmd-emulate-viewport) | `viewport` | `emulate.viewport` | Emulate a viewport size, device pixel ratio and mobile mode (debugger). |
+| [`emulate user-agent`](#cmd-emulate-user-agent) |  | `emulate.userAgent` | Override the User-Agent string for a tab (debugger). |
+| [`emulate device`](#cmd-emulate-device) | `device` | `emulate.device` | Emulate a device preset (viewport, DPR, touch, mobile, user agent). |
+| [`emulate media`](#cmd-emulate-media) |  | `emulate.media` | Emulate CSS media features: color scheme, print/screen, reduced motion (debugger). |
+| [`emulate geolocation`](#cmd-emulate-geolocation) |  | `emulate.geolocation` | Override the geolocation reported to the page (debugger). |
+| [`emulate timezone`](#cmd-emulate-timezone) |  | `emulate.timezone` | Override the timezone of a tab (debugger). |
+| [`emulate offline`](#cmd-emulate-offline) |  | `emulate.offline` | Simulate going offline (or back online) in a tab (debugger). |
+| [`emulate reset`](#cmd-emulate-reset) |  | `emulate.reset` | Clear all emulation overrides of a tab. |
+| [`dialog policy`](#cmd-dialog-policy) |  | `dialog.policy` | Choose how alert/confirm/prompt/beforeunload dialogs are handled in a tab. |
+| [`dialog list`](#cmd-dialog-list) | `dialogs` | `dialog.list` | List dialogs seen in a tab (type, message, how they were handled) and the open one. |
+| [`dialog accept`](#cmd-dialog-accept) |  | `dialog.accept` | Accept (OK) the JavaScript dialog that is open in the tab. |
+| [`dialog dismiss`](#cmd-dialog-dismiss) |  | `dialog.dismiss` | Dismiss (Cancel) the JavaScript dialog that is open in the tab. |
+| [`download url`](#cmd-download-url) | `download` | `download.url` | Download a URL with the browser (uses its cookies/session). |
+| [`download list`](#cmd-download-list) | `downloads` | `download.list` | List downloads started from controlled tabs or by download.url. |
+| [`download wait`](#cmd-download-wait) |  | `download.wait` | Wait for a download (e.g. one a click started) to finish; returns its local file. |
+| [`batch`](#cmd-batch) |  | `batch` | Run many commands in one round trip (sequentially, in the same browser). |
+| [`schema`](#cmd-schema) |  | `schema` | Show the JSON schema of every command (or one command). |
+| [`tools`](#cmd-tools) |  | `tools` | Export tool definitions for an LLM framework (OpenAI, Anthropic, Gemini, MCP, JSON schema). |
+| [`help`](#cmd-help) | | (CLI only) | Show help for tabctl, a namespace, or one command. |
+| [`daemon start`](#cmd-daemon-start) | | (CLI only) | Start the daemon (detached by default). |
+| [`daemon logs`](#cmd-daemon-logs) | | (CLI only) | Print the daemon log file. |
+| [`doctor`](#cmd-doctor) | | (CLI only) | Diagnose the setup: daemon, token, connected browsers, extension build, browser binaries. |
+| [`config get`](#cmd-config-get) | | (CLI only) | Show CLI/daemon configuration (all keys or one). |
+| [`config set`](#cmd-config-set) | | (CLI only) | Set a configuration key. |
+| [`config unset`](#cmd-config-unset) | | (CLI only) | Remove a configuration key (back to its default). |
+| [`completion`](#cmd-completion) | | (CLI only) | Print a shell completion script. |
+| [`mcp`](#cmd-mcp) | | (CLI only) | Run an MCP (Model Context Protocol) server on stdio exposing every command as a tool. |
+| [`launch`](#cmd-launch) | | (CLI only) | Launch a browser with the tabctl extension loaded (works headless on servers). |
+| [`extension path`](#cmd-extension-path) | | (CLI only) | Print the directory of the built extension (for "Load unpacked"). |
+
 <a id="daemon"></a>
 
 ## Daemon
+
+<a id="cmd-status"></a>
 
 ### `tabctl status`
 
@@ -73,6 +198,8 @@ Cheap health check. Use it first to verify a browser is connected before driving
 tabctl status
 tabctl status --json
 ```
+
+<a id="cmd-daemon-stop"></a>
 
 ### `tabctl daemon stop`
 
@@ -96,6 +223,8 @@ tabctl daemon stop
 
 ## Browsers
 
+<a id="cmd-browser-list"></a>
+
 ### `tabctl browser list`
 
 List connected browser instances (one per extension install per browser profile).
@@ -114,6 +243,8 @@ Each instance has an instanceId, a label (set in the extension options), browser
 tabctl browsers
 tabctl browser list --json
 ```
+
+<a id="cmd-browser-use"></a>
 
 ### `tabctl browser use`
 
@@ -142,6 +273,8 @@ tabctl browser use auto
 <a id="events"></a>
 
 ## Events
+
+<a id="cmd-events"></a>
 
 ### `tabctl events`
 
@@ -172,6 +305,8 @@ tabctl events download.changed
 
 ## Agent tab groups
 
+<a id="cmd-group-create"></a>
+
 ### `tabctl group create`
 
 Create an agent tab group (the only tabs tabctl may control).
@@ -198,6 +333,8 @@ tabctl group create
 tabctl group create Research --color blue --url https://example.com
 ```
 
+<a id="cmd-group-list"></a>
+
 ### `tabctl group list`
 
 List agent-controlled tab groups and their tabs.
@@ -221,6 +358,8 @@ tabctl group list
 tabctl groups --all
 ```
 
+<a id="cmd-group-adopt"></a>
+
 ### `tabctl group adopt`
 
 Take control of an existing (user-created) tab group by id.
@@ -243,6 +382,8 @@ Lets the agent work in tabs the user grouped by hand. Find ids of uncontrolled g
 tabctl group adopt 1834729
 ```
 
+<a id="cmd-group-adopt-by-title"></a>
+
 ### `tabctl group adopt-by-title`
 
 Take control of an existing tab group by its title.
@@ -264,6 +405,8 @@ Matches the first group whose title equals `title` (case-insensitive). Fails wit
 ```sh
 tabctl group adopt-by-title "Shopping"
 ```
+
+<a id="cmd-group-release"></a>
 
 ### `tabctl group release`
 
@@ -288,6 +431,8 @@ tabctl group release
 tabctl group release --group-id 1834729
 ```
 
+<a id="cmd-group-close"></a>
+
 ### `tabctl group close`
 
 Close all tabs of an agent group.
@@ -309,6 +454,8 @@ Closes every tab in the group, which removes the group. Use group.release to kee
 ```sh
 tabctl group close
 ```
+
+<a id="cmd-group-update"></a>
 
 ### `tabctl group update`
 
@@ -339,6 +486,8 @@ tabctl group update --title "Checkout bot" --color green
 
 ## Tabs
 
+<a id="cmd-tab-list"></a>
+
 ### `tabctl tab list`
 
 List controlled tabs (only tabs inside agent groups).
@@ -361,6 +510,8 @@ Shows id, title, URL, load status and which tab is current (the default target o
 tabctl tab list
 tabctl tabs --json
 ```
+
+<a id="cmd-tab-open"></a>
 
 ### `tabctl tab open`
 
@@ -388,6 +539,8 @@ tabctl open https://example.com
 tabctl tab open https://news.ycombinator.com --wait none
 ```
 
+<a id="cmd-tab-close"></a>
+
 ### `tabctl tab close`
 
 Close a controlled tab (default: the current tab).
@@ -410,6 +563,8 @@ After closing, the previously current tab of the group becomes current again (el
 tabctl tab close
 tabctl tab close 812
 ```
+
+<a id="cmd-tab-select"></a>
 
 ### `tabctl tab select`
 
@@ -434,6 +589,8 @@ tabctl tab select 812
 tabctl use-tab 812
 ```
 
+<a id="cmd-tab-activate"></a>
+
 ### `tabctl tab activate`
 
 Focus a controlled tab in the browser window (bring it to front).
@@ -456,6 +613,8 @@ Needed for things that only work on the visible tab (e.g. captureVisibleTab scre
 tabctl tab activate
 tabctl tab activate 812
 ```
+
+<a id="cmd-tab-navigate"></a>
 
 ### `tabctl tab navigate`
 
@@ -482,6 +641,8 @@ tabctl goto https://example.com
 tabctl tab navigate https://example.com/login --wait networkidle
 ```
 
+<a id="cmd-tab-back"></a>
+
 ### `tabctl tab back`
 
 Go back in the tab history.
@@ -505,6 +666,8 @@ Like the browser back button. Returns the new URL; a no-op without a history ent
 tabctl back
 ```
 
+<a id="cmd-tab-forward"></a>
+
 ### `tabctl tab forward`
 
 Go forward in the tab history.
@@ -527,6 +690,8 @@ Like the browser forward button. A no-op without a history entry, then `navigate
 ```sh
 tabctl forward
 ```
+
+<a id="cmd-tab-reload"></a>
 
 ### `tabctl tab reload`
 
@@ -553,6 +718,8 @@ tabctl reload
 tabctl tab reload --hard
 ```
 
+<a id="cmd-tab-info"></a>
+
 ### `tabctl tab info`
 
 Show details of a controlled tab.
@@ -576,6 +743,8 @@ tabctl tab info
 tabctl tab info 812
 ```
 
+<a id="cmd-tab-duplicate"></a>
+
 ### `tabctl tab duplicate`
 
 Duplicate a controlled tab (the copy joins the same agent group).
@@ -597,6 +766,8 @@ The duplicate becomes the current tab.
 ```sh
 tabctl tab duplicate
 ```
+
+<a id="cmd-tab-wait"></a>
 
 ### `tabctl tab wait`
 
@@ -624,6 +795,8 @@ tabctl tab wait --state networkidle
 tabctl tab wait --url "*/dashboard*"
 ```
 
+<a id="cmd-tab-pin"></a>
+
 ### `tabctl tab pin`
 
 Pin or unpin a controlled tab.
@@ -648,6 +821,8 @@ tabctl tab pin
 tabctl tab pin --pinned false
 ```
 
+<a id="cmd-tab-mute"></a>
+
 ### `tabctl tab mute`
 
 Mute or unmute a controlled tab.
@@ -671,6 +846,8 @@ Silences audio/video playback in the tab.
 tabctl tab mute
 tabctl tab mute --muted false
 ```
+
+<a id="cmd-tab-zoom"></a>
 
 ### `tabctl tab zoom`
 
@@ -698,6 +875,8 @@ tabctl tab zoom 1.5
 <a id="page"></a>
 
 ## Page reading
+
+<a id="cmd-page-map"></a>
 
 ### `tabctl page map`
 
@@ -728,6 +907,8 @@ tabctl map --all --within "css=main"
 tabctl map --viewport-only --format json
 ```
 
+<a id="cmd-page-text"></a>
+
 ### `tabctl page text`
 
 Get the visible text of the page or an element (whitespace-normalized).
@@ -754,6 +935,8 @@ tabctl text
 tabctl text "css=article" --max-chars 4000
 tabctl text --max-chars 4000 --offset 4000
 ```
+
+<a id="cmd-page-html"></a>
 
 ### `tabctl page html`
 
@@ -782,6 +965,8 @@ tabctl html "#main" --outer false
 tabctl page html --max-chars 20000
 ```
 
+<a id="cmd-page-markdown"></a>
+
 ### `tabctl page markdown`
 
 Convert the main content (or an element) to Markdown.
@@ -809,6 +994,8 @@ tabctl markdown "css=#content"
 tabctl md --max-chars 8000 --offset 8000
 ```
 
+<a id="cmd-page-links"></a>
+
 ### `tabctl page links`
 
 List links on the page (text and absolute href).
@@ -834,6 +1021,8 @@ tabctl links
 tabctl links pricing
 ```
 
+<a id="cmd-page-forms"></a>
+
 ### `tabctl page forms`
 
 List forms and their fields with labels, current values and refs.
@@ -855,6 +1044,8 @@ Use it before filling a form: gives each field a ref, its label, type, value, re
 ```sh
 tabctl page forms
 ```
+
+<a id="cmd-page-find"></a>
 
 ### `tabctl page find`
 
@@ -882,6 +1073,8 @@ tabctl find "Add to cart"
 tabctl find "\$\d+\.\d{2}" --regex
 ```
 
+<a id="cmd-page-query"></a>
+
 ### `tabctl page query`
 
 Extract structured data with a CSS selector (text plus chosen attributes).
@@ -908,6 +1101,8 @@ tabctl query "a.product" href data-sku
 tabctl page query "table tr" --limit 20
 ```
 
+<a id="cmd-page-info"></a>
+
 ### `tabctl page info`
 
 Get page details: URL, title, readyState, viewport, scroll position, document size, frames.
@@ -929,6 +1124,8 @@ Runs in the page; use tab.info for browser-level tab data.
 ```sh
 tabctl page info
 ```
+
+<a id="cmd-page-accessibility"></a>
 
 ### `tabctl page accessibility`
 
@@ -960,6 +1157,8 @@ tabctl page accessibility --format json --max-depth 6
 
 ## Element interaction
 
+<a id="cmd-el-click"></a>
+
 ### `tabctl el click`
 
 Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
@@ -990,6 +1189,8 @@ tabctl click "text=Sign in"
 tabctl click "role=link[name=\"Docs\"]" --modifiers Control
 ```
 
+<a id="cmd-el-dblclick"></a>
+
 ### `tabctl el dblclick`
 
 Double-click an element.
@@ -1015,6 +1216,8 @@ Same actionability checks as el.click.
 tabctl dblclick e7k3f
 ```
 
+<a id="cmd-el-hover"></a>
+
 ### `tabctl el hover`
 
 Move the mouse over an element (reveals hover menus and tooltips).
@@ -1039,6 +1242,8 @@ Trusted hover requires the debugger; otherwise dispatches mouseover/mouseenter/m
 ```sh
 tabctl hover "css=nav .menu"
 ```
+
+<a id="cmd-el-type"></a>
 
 ### `tabctl el type`
 
@@ -1068,6 +1273,8 @@ tabctl type e3k3f "hello world"
 tabctl type "search terms" --delay-ms 30
 ```
 
+<a id="cmd-el-fill"></a>
+
 ### `tabctl el fill`
 
 Set the value of an input, textarea, select or contenteditable (fires input and change).
@@ -1094,6 +1301,8 @@ tabctl fill e3k3f alice@example.com
 tabctl fill "css=#password" "s3cret"
 ```
 
+<a id="cmd-el-clear"></a>
+
 ### `tabctl el clear`
 
 Clear the value of an input, textarea or contenteditable.
@@ -1117,6 +1326,8 @@ Fires input and change events.
 ```sh
 tabctl el clear e3k3f
 ```
+
+<a id="cmd-el-select"></a>
 
 ### `tabctl el select`
 
@@ -1144,6 +1355,8 @@ tabctl select e9k3f "United States"
 tabctl select "css=#sizes" S M
 ```
 
+<a id="cmd-el-check"></a>
+
 ### `tabctl el check`
 
 Check a checkbox or radio button (no-op if already checked).
@@ -1168,6 +1381,8 @@ Clicks the element (or its label) only when needed, then verifies the state.
 ```sh
 tabctl check e14k3f
 ```
+
+<a id="cmd-el-uncheck"></a>
 
 ### `tabctl el uncheck`
 
@@ -1194,6 +1409,8 @@ Clicks only when needed, then verifies the state.
 tabctl uncheck e14k3f
 ```
 
+<a id="cmd-el-focus"></a>
+
 ### `tabctl el focus`
 
 Focus an element.
@@ -1218,6 +1435,8 @@ Useful before input.press or el.type without a locator.
 tabctl focus e3k3f
 ```
 
+<a id="cmd-el-scroll-into-view"></a>
+
 ### `tabctl el scroll-into-view`
 
 Scroll an element into view (centered).
@@ -1241,6 +1460,8 @@ Interactions already scroll automatically; use this for screenshots or lazy-load
 ```sh
 tabctl el scroll-into-view e40k3f
 ```
+
+<a id="cmd-el-upload"></a>
 
 ### `tabctl el upload`
 
@@ -1267,6 +1488,8 @@ Paths must exist on the machine where the browser runs (same machine as the daem
 tabctl upload "css=input[type=file]" /home/me/report.pdf
 ```
 
+<a id="cmd-el-drag"></a>
+
 ### `tabctl el drag`
 
 Drag one element onto another.
@@ -1292,6 +1515,8 @@ Uses trusted mouse events via the debugger when available, otherwise synthesizes
 ```sh
 tabctl drag e5k3f e9k3f
 ```
+
+<a id="cmd-el-info"></a>
 
 ### `tabctl el info`
 
@@ -1321,6 +1546,8 @@ tabctl inspect "css=button.primary"
 
 ## Keyboard and mouse
 
+<a id="cmd-input-press"></a>
+
 ### `tabctl input press`
 
 Press keys or shortcuts (e.g. Enter, Tab, Escape, Control+A, Shift+Tab).
@@ -1348,6 +1575,8 @@ tabctl press Control+A Backspace
 tabctl press Tab --locator e3k3f
 ```
 
+<a id="cmd-input-scroll"></a>
+
 ### `tabctl input scroll`
 
 Scroll the page or an element by pixels, or to the top/bottom.
@@ -1374,6 +1603,8 @@ x/y are deltas in CSS pixels (positive = right/down). `to` jumps to top or botto
 tabctl scroll --y 800
 tabctl scroll --to bottom
 ```
+
+<a id="cmd-input-mouse"></a>
 
 ### `tabctl input mouse`
 
@@ -1406,6 +1637,8 @@ tabctl input mouse move 10 10
 
 ## Waiting
 
+<a id="cmd-wait-selector"></a>
+
 ### `tabctl wait selector`
 
 Wait for an element to be attached, visible, hidden or detached.
@@ -1431,6 +1664,8 @@ Default state is visible. Use after actions that render content asynchronously. 
 tabctl wait selector "css=.results"
 tabctl wait-for e5k3f --state hidden
 ```
+
+<a id="cmd-wait-text"></a>
 
 ### `tabctl wait text`
 
@@ -1458,6 +1693,8 @@ tabctl wait text "Order confirmed"
 tabctl wait text Loading --gone
 ```
 
+<a id="cmd-wait-url"></a>
+
 ### `tabctl wait url`
 
 Wait until the tab URL matches a pattern.
@@ -1482,6 +1719,8 @@ Pattern: substring, glob with * (e.g. "*/checkout/*"), or /regex/flags.
 tabctl wait url "/dashboard"
 tabctl wait url "/\/orders\/\d+/"
 ```
+
+<a id="cmd-wait-idle"></a>
 
 ### `tabctl wait idle`
 
@@ -1508,6 +1747,8 @@ tabctl wait idle
 tabctl wait idle --idle-ms 1000
 ```
 
+<a id="cmd-wait-function"></a>
+
 ### `tabctl wait function`
 
 Wait until a JavaScript expression evaluates truthy in the page.
@@ -1532,6 +1773,8 @@ The expression runs in the main world (page globals visible), polled every pollM
 ```sh
 tabctl wait function "document.querySelectorAll('.row').length > 10"
 ```
+
+<a id="cmd-wait-time"></a>
 
 ### `tabctl wait time`
 
@@ -1560,6 +1803,8 @@ tabctl sleep 500
 
 ## JavaScript
 
+<a id="cmd-js-eval"></a>
+
 ### `tabctl js eval`
 
 Evaluate a JavaScript expression in the page and return its JSON value.
@@ -1586,6 +1831,8 @@ Promises are awaited. The value must be JSON-serializable (DOM nodes become desc
 tabctl eval document.title
 tabctl eval "[...document.images].length" --raw
 ```
+
+<a id="cmd-js-run"></a>
 
 ### `tabctl js run`
 
@@ -1614,6 +1861,8 @@ tabctl js run "return [...document.querySelectorAll('h2')].map(h => h.textConten
 tabctl js run --file ./extract.js --params '{"args":[10]}'
 ```
 
+<a id="cmd-js-inject"></a>
+
 ### `tabctl js inject`
 
 Register an init script that runs at document start on every navigation of the tab.
@@ -1638,6 +1887,8 @@ Persistent until js.uninject or the tab closes. runAt=document_start (default) a
 ```sh
 tabctl js inject "window.__agent = true" --run-at now
 ```
+
+<a id="cmd-js-uninject"></a>
 
 ### `tabctl js uninject`
 
@@ -1667,6 +1918,8 @@ tabctl js uninject inj-1
 
 ## Script library
 
+<a id="cmd-script-save"></a>
+
 ### `tabctl script save`
 
 Save a reusable JavaScript snippet to the script library.
@@ -1693,6 +1946,8 @@ tabctl script save title "return document.title"
 tabctl script save scrape-prices --file ./prices.js --description "Extract product prices"
 ```
 
+<a id="cmd-script-list"></a>
+
 ### `tabctl script list`
 
 List saved scripts with their descriptions.
@@ -1710,6 +1965,8 @@ Shows the script library (~/.config/tabctl/scripts). Run one with `script exec <
 ```sh
 tabctl script list
 ```
+
+<a id="cmd-script-get"></a>
 
 ### `tabctl script get`
 
@@ -1733,6 +1990,8 @@ Returns the code and metadata of one library script.
 tabctl script get title --raw
 ```
 
+<a id="cmd-script-delete"></a>
+
 ### `tabctl script delete`
 
 Delete a saved script.
@@ -1754,6 +2013,8 @@ Removes <name>.js from the script library. Fails with E_INVALID_PARAMS if it doe
 ```sh
 tabctl script delete title
 ```
+
+<a id="cmd-script-exec"></a>
 
 ### `tabctl script exec`
 
@@ -1784,6 +2045,8 @@ tabctl run scrape-prices 10 EUR
 <a id="capture"></a>
 
 ## Capture
+
+<a id="cmd-capture-screenshot"></a>
 
 ### `tabctl capture screenshot`
 
@@ -1817,6 +2080,8 @@ tabctl screenshot page.png --full-page
 tabctl shot --locator e4k3f --format jpeg
 ```
 
+<a id="cmd-capture-pdf"></a>
+
 ### `tabctl capture pdf`
 
 Print the page to PDF (Chromium debugger).
@@ -1847,6 +2112,8 @@ tabctl pdf report.pdf
 tabctl capture pdf --landscape --paper-format Letter
 ```
 
+<a id="cmd-capture-snapshot"></a>
+
 ### `tabctl capture snapshot`
 
 Save the page as a single-file MHTML archive.
@@ -1875,6 +2142,8 @@ tabctl mhtml archive.mhtml
 
 ## Console
 
+<a id="cmd-console-start"></a>
+
 ### `tabctl console start`
 
 Start capturing console messages and uncaught errors of a tab.
@@ -1896,6 +2165,8 @@ Messages are buffered per tab (last 1000) until read. Uses the debugger when ava
 ```sh
 tabctl console start
 ```
+
+<a id="cmd-console-read"></a>
 
 ### `tabctl console read`
 
@@ -1923,6 +2194,8 @@ tabctl console read
 tabctl console --level error --clear
 ```
 
+<a id="cmd-console-stop"></a>
+
 ### `tabctl console stop`
 
 Stop console capture for a tab and drop its buffer.
@@ -1949,6 +2222,8 @@ tabctl console stop
 
 ## Network
 
+<a id="cmd-network-start"></a>
+
 ### `tabctl network start`
 
 Start recording network requests of a tab.
@@ -1971,6 +2246,8 @@ Records url, method, status, resource type, timing and size (last 2000 requests)
 ```sh
 tabctl network start
 ```
+
+<a id="cmd-network-read"></a>
 
 ### `tabctl network read`
 
@@ -2000,6 +2277,8 @@ tabctl network read api/
 tabctl requests --type fetch --failed
 ```
 
+<a id="cmd-network-body"></a>
+
 ### `tabctl network body`
 
 Read the response body of one recorded request (e.g. the JSON an API call returned).
@@ -2026,6 +2305,8 @@ tabctl network body 1234.56
 tabctl network body 1234.56 --raw > orders.json
 ```
 
+<a id="cmd-network-har"></a>
+
 ### `tabctl network har`
 
 Export recorded requests as a HAR 1.2 file (debugger).
@@ -2049,6 +2330,8 @@ Start recording with network.start first (with captureBodies for content). The C
 tabctl network har session.har
 ```
 
+<a id="cmd-network-stop"></a>
+
 ### `tabctl network stop`
 
 Stop recording network requests and drop the log.
@@ -2070,6 +2353,8 @@ Blocking rules (network.block) are not affected.
 ```sh
 tabctl network stop
 ```
+
+<a id="cmd-network-block"></a>
 
 ### `tabctl network block`
 
@@ -2093,6 +2378,8 @@ Patterns use declarativeNetRequest urlFilter syntax: `*` wildcard, `||` domain a
 ```sh
 tabctl block "||googletagmanager.com^" "*.woff2"
 ```
+
+<a id="cmd-network-unblock"></a>
 
 ### `tabctl network unblock`
 
@@ -2121,6 +2408,8 @@ tabctl unblock
 
 ## Cookies
 
+<a id="cmd-cookies-get"></a>
+
 ### `tabctl cookies get`
 
 Read cookies for the current tab URL (or a given URL), optionally by name.
@@ -2146,6 +2435,8 @@ Includes httpOnly cookies. Scoped to URLs open in controlled tabs unless anyUrl=
 tabctl cookies
 tabctl cookies get session_id
 ```
+
+<a id="cmd-cookies-set"></a>
 
 ### `tabctl cookies set`
 
@@ -2180,6 +2471,8 @@ tabctl cookies set theme dark
 tabctl cookies set token abc --http-only --secure
 ```
 
+<a id="cmd-cookies-clear"></a>
+
 ### `tabctl cookies clear`
 
 Delete cookies for the current tab URL (all, or one by name).
@@ -2210,6 +2503,8 @@ tabctl cookies clear session_id
 
 ## Web storage
 
+<a id="cmd-storage-get"></a>
+
 ### `tabctl storage get`
 
 Read the page's localStorage or sessionStorage (all keys, or one).
@@ -2234,6 +2529,8 @@ Values are strings as stored by the page (often JSON).
 tabctl storage get
 tabctl storage get authState --area session
 ```
+
+<a id="cmd-storage-set"></a>
 
 ### `tabctl storage set`
 
@@ -2260,6 +2557,8 @@ Value must be a string; JSON-encode objects yourself.
 tabctl storage set featureFlag on
 tabctl storage set cart '{"items":[]}' --area session
 ```
+
+<a id="cmd-storage-clear"></a>
 
 ### `tabctl storage clear`
 
@@ -2290,6 +2589,8 @@ tabctl storage clear token
 
 ## Emulation
 
+<a id="cmd-emulate-viewport"></a>
+
 ### `tabctl emulate viewport`
 
 Emulate a viewport size, device pixel ratio and mobile mode (debugger).
@@ -2316,6 +2617,8 @@ Lasts until emulate.reset or the debugger detaches. Responsive layouts re-render
 tabctl viewport 390 844 --mobile --device-scale-factor 3
 ```
 
+<a id="cmd-emulate-user-agent"></a>
+
 ### `tabctl emulate user-agent`
 
 Override the User-Agent string for a tab (debugger).
@@ -2338,6 +2641,8 @@ Applies to subsequent requests and navigator.userAgent.
 ```sh
 tabctl emulate user-agent "Mozilla/5.0 (X11; Linux x86_64) MyBot/1.0"
 ```
+
+<a id="cmd-emulate-device"></a>
 
 ### `tabctl emulate device`
 
@@ -2362,6 +2667,8 @@ Presets: iPhone SE, iPhone 15, iPhone 15 Pro Max, iPad Mini, iPad Pro 11, Pixel 
 tabctl device "iPhone 15"
 tabctl emulate device "Pixel 8"
 ```
+
+<a id="cmd-emulate-media"></a>
 
 ### `tabctl emulate media`
 
@@ -2389,6 +2696,8 @@ tabctl emulate media --color-scheme dark
 tabctl emulate media --media print
 ```
 
+<a id="cmd-emulate-geolocation"></a>
+
 ### `tabctl emulate geolocation`
 
 Override the geolocation reported to the page (debugger).
@@ -2414,6 +2723,8 @@ Also allows the location permission for the tab's origin where possible (Chromiu
 tabctl emulate geolocation 48.8584 2.2945
 ```
 
+<a id="cmd-emulate-timezone"></a>
+
 ### `tabctl emulate timezone`
 
 Override the timezone of a tab (debugger).
@@ -2436,6 +2747,8 @@ IANA timezone id; affects Date and Intl in the page.
 ```sh
 tabctl emulate timezone Asia/Tokyo
 ```
+
+<a id="cmd-emulate-offline"></a>
 
 ### `tabctl emulate offline`
 
@@ -2460,6 +2773,8 @@ Network requests fail and navigator.onLine is false while offline.
 tabctl emulate offline
 tabctl emulate offline --offline false
 ```
+
+<a id="cmd-emulate-reset"></a>
 
 ### `tabctl emulate reset`
 
@@ -2487,6 +2802,8 @@ tabctl emulate reset
 
 ## Dialogs
 
+<a id="cmd-dialog-policy"></a>
+
 ### `tabctl dialog policy`
 
 Choose how alert/confirm/prompt/beforeunload dialogs are handled in a tab.
@@ -2512,6 +2829,8 @@ tabctl dialog policy accept
 tabctl dialog policy accept --prompt-text "yes"
 ```
 
+<a id="cmd-dialog-list"></a>
+
 ### `tabctl dialog list`
 
 List dialogs seen in a tab (type, message, how they were handled) and the open one.
@@ -2534,6 +2853,8 @@ Check it after an action when the page seems stuck. `pending` is the dialog that
 ```sh
 tabctl dialog list
 ```
+
+<a id="cmd-dialog-accept"></a>
 
 ### `tabctl dialog accept`
 
@@ -2558,6 +2879,8 @@ Closes an alert/confirm/prompt/beforeunload dialog that no policy handled (comma
 tabctl dialog accept
 tabctl dialog accept --prompt-text "Ada"
 ```
+
+<a id="cmd-dialog-dismiss"></a>
 
 ### `tabctl dialog dismiss`
 
@@ -2585,6 +2908,8 @@ tabctl dialog dismiss
 
 ## Downloads
 
+<a id="cmd-download-url"></a>
+
 ### `tabctl download url`
 
 Download a URL with the browser (uses its cookies/session).
@@ -2610,6 +2935,8 @@ tabctl download https://example.com/file.pdf
 tabctl download https://x.test/a.zip a.zip --wait
 ```
 
+<a id="cmd-download-list"></a>
+
 ### `tabctl download list`
 
 List downloads started from controlled tabs or by download.url.
@@ -2631,6 +2958,8 @@ Newest first, with state (in_progress, complete, interrupted), bytes and local f
 ```sh
 tabctl downloads
 ```
+
+<a id="cmd-download-wait"></a>
 
 ### `tabctl download wait`
 
@@ -2661,6 +2990,8 @@ tabctl download wait 12 --timeout-ms 120000
 
 ## Batch
 
+<a id="cmd-batch"></a>
+
 ### `tabctl batch`
 
 Run many commands in one round trip (sequentially, in the same browser).
@@ -2690,6 +3021,8 @@ tabctl batch < steps.json
 
 ## Schema
 
+<a id="cmd-schema"></a>
+
 ### `tabctl schema`
 
 Show the JSON schema of every command (or one command).
@@ -2717,6 +3050,8 @@ tabctl schema el.click
 
 ## Tool export
 
+<a id="cmd-tools"></a>
+
 ### `tabctl tools`
 
 Export tool definitions for an LLM framework (OpenAI, Anthropic, Gemini, MCP, JSON schema).
@@ -2743,6 +3078,8 @@ tabctl tools --format anthropic tab. page. el.
 
 ## CLI-only commands
 
+<a id="cmd-help"></a>
+
 ### `tabctl help`
 
 Show help for tabctl, a namespace, or one command.
@@ -2758,6 +3095,8 @@ tabctl help
 tabctl help tab
 tabctl help tab open
 ```
+
+<a id="cmd-daemon-start"></a>
 
 ### `tabctl daemon start`
 
@@ -2783,6 +3122,8 @@ tabctl daemon start --foreground --port 47400
 tabctl daemon start --port 0
 ```
 
+<a id="cmd-daemon-logs"></a>
+
 ### `tabctl daemon logs`
 
 Print the daemon log file.
@@ -2803,6 +3144,8 @@ tabctl daemon logs -f
 tabctl daemon logs -n 20 --json
 ```
 
+<a id="cmd-doctor"></a>
+
 ### `tabctl doctor`
 
 Diagnose the setup: daemon, token, connected browsers, extension build, browser binaries.
@@ -2817,6 +3160,8 @@ Prints each check with a fix when it fails. Every connected browser gets one rou
 tabctl doctor
 tabctl doctor --json
 ```
+
+<a id="cmd-config-get"></a>
 
 ### `tabctl config get`
 
@@ -2833,6 +3178,8 @@ tabctl config get
 tabctl config get port
 ```
 
+<a id="cmd-config-set"></a>
+
 ### `tabctl config set`
 
 Set a configuration key.
@@ -2848,6 +3195,8 @@ tabctl config set port 47400
 tabctl config set logLevel debug
 ```
 
+<a id="cmd-config-unset"></a>
+
 ### `tabctl config unset`
 
 Remove a configuration key (back to its default).
@@ -2861,6 +3210,8 @@ Deletes the key from ~/.config/tabctl/config.json.
 ```sh
 tabctl config unset defaultInstance
 ```
+
+<a id="cmd-completion"></a>
 
 ### `tabctl completion`
 
@@ -2878,6 +3229,8 @@ tabctl completion zsh > ~/.zfunc/_tabctl
 tabctl completion fish > ~/.config/fish/completions/tabctl.fish
 ```
 
+<a id="cmd-mcp"></a>
+
 ### `tabctl mcp`
 
 Run an MCP (Model Context Protocol) server on stdio exposing every command as a tool.
@@ -2893,12 +3246,14 @@ tabctl mcp
 claude mcp add tabctl -- tabctl mcp
 ```
 
+<a id="cmd-launch"></a>
+
 ### `tabctl launch`
 
 Launch a browser with the tabctl extension loaded (works headless on servers).
 
 ```
-tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox] [--headless] [--profile <dir>] [--open <url>] [--detach false]
+tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox] [--headless] [--profile <dir>] [--executable <path>] [--open <url>] [--label <name>] [--arg <browser-arg>]... [--detach false] [--timeout <ms>]
 ```
 
 Starts Chrome for Testing/Chromium/Edge/Brave/Vivaldi (or Firefox via web-ext) with a dedicated persistent profile and the built extension, waits until the extension connects to the daemon and prints the browser pid and instance. The browser keeps running after tabctl exits unless --detach false is given. Branded Google Chrome 137+ ignores --load-extension: prefer Chrome for Testing or Chromium.
@@ -2908,16 +3263,18 @@ Starts Chrome for Testing/Chromium/Edge/Brave/Vivaldi (or Firefox via web-ext) w
 | `--browser` / `-b` | string | chrome (default: Chrome for Testing, else Chromium/Chrome), chromium, edge, brave, vivaldi, opera or firefox. |
 | `--headless` | boolean | Run without a display (--headless=new). The default on Linux when $DISPLAY and $WAYLAND_DISPLAY are unset; --headless false there fails (use xvfb-run). |
 | `--profile` | string | User data dir (default ~/.config/tabctl/profiles/<browser>). |
-| `--executable` | string | Browser binary path (env TABCTL_CHROME). |
+| `--executable` | string | Browser binary path (env TABCTL_CHROME, or TABCTL_FIREFOX for --browser firefox). |
 | `--open` | string | Open this URL in an agent group after launch. |
 | `--label` | string | Instance label for --browser selection. |
 | `--detach` | boolean | Leave the browser running when tabctl exits (default true; false stays attached until Ctrl-C). |
-| `--arg` | string | Extra browser command-line argument, e.g. --arg=--window-size=1280,800. |
+| `--arg` | string (repeatable) | Extra browser command-line argument, e.g. --arg=--window-size=1280,800. |
 
 ```sh
 tabctl launch --headless
 tabctl launch --browser chromium --profile ~/agent-profile --open https://example.com
 ```
+
+<a id="cmd-extension-path"></a>
 
 ### `tabctl extension path`
 
@@ -2941,27 +3298,30 @@ tabctl extension path --target firefox
 
 ## Exit codes
 
-| Code | Exit status |
-|---|---|
-| success | 0 |
-| `E_INTERNAL` | 1 |
-| `E_BAD_REQUEST` | 2 |
-| `E_UNKNOWN_METHOD` | 2 |
-| `E_INVALID_PARAMS` | 2 |
-| `E_UNAUTHORIZED` | 3 |
-| `E_NO_BROWSER` | 4 |
-| `E_AMBIGUOUS_BROWSER` | 4 |
-| `E_BROWSER_DISCONNECTED` | 4 |
-| `E_NO_GROUP` | 5 |
-| `E_TAB_NOT_CONTROLLED` | 5 |
-| `E_TAB_NOT_FOUND` | 5 |
-| `E_REF_NOT_FOUND` | 6 |
-| `E_ELEMENT_NOT_FOUND` | 6 |
-| `E_ELEMENT_NOT_INTERACTABLE` | 6 |
-| `E_TIMEOUT` | 7 |
-| `E_NAVIGATION` | 8 |
-| `E_SCRIPT_ERROR` | 9 |
-| `E_UNSUPPORTED` | 10 |
-| `E_PERMISSION` | 11 |
-| `E_DAEMON_UNAVAILABLE` | 12 |
-| `E_DIALOG_OPEN` | 13 |
+Errors print `{"ok":false,"error":{code,message,hint?}}` in JSON mode, else `error: <message> [<code>]` and
+`hint:` on stderr. The exit status follows the code. `batch` exits with the status of its first failed step.
+
+| Code | Exit status | Meaning |
+|---|---|---|
+| success | 0 | |
+| `E_INTERNAL` | 1 | Unexpected failure (a bug, or a browser error tabctl cannot classify). |
+| `E_BAD_REQUEST` | 2 | The request is malformed or not allowed in this state. |
+| `E_UNKNOWN_METHOD` | 2 | No such command (the hint suggests the closest one). |
+| `E_INVALID_PARAMS` | 2 | Missing, unknown or mistyped parameters or flags. |
+| `E_UNAUTHORIZED` | 3 | Missing or wrong token. |
+| `E_NO_BROWSER` | 4 | No browser instance is connected, or none matches `--browser`. |
+| `E_AMBIGUOUS_BROWSER` | 4 | Several instances match; pick one with `--browser` (`data.candidates`). |
+| `E_BROWSER_DISCONNECTED` | 4 | The instance went away while the request was pending. |
+| `E_NO_GROUP` | 5 | There is no agent tab group (and auto-create is off). |
+| `E_TAB_NOT_CONTROLLED` | 5 | The tab is not inside an agent tab group. |
+| `E_TAB_NOT_FOUND` | 5 | No tab with that id. |
+| `E_REF_NOT_FOUND` | 6 | The ref is from an earlier page; run `tabctl map` again. |
+| `E_ELEMENT_NOT_FOUND` | 6 | Nothing matched the locator within the auto-wait. |
+| `E_ELEMENT_NOT_INTERACTABLE` | 6 | The element is hidden, disabled, moving, covered or not editable. |
+| `E_TIMEOUT` | 7 | The deadline passed. |
+| `E_NAVIGATION` | 8 | The navigation failed (DNS, refused connection, certificate, ...). |
+| `E_SCRIPT_ERROR` | 9 | Page JavaScript threw (`data.stack`). |
+| `E_UNSUPPORTED` | 10 | This browser or its settings lack a capability the command needs. |
+| `E_PERMISSION` | 11 | Agent control is paused, the URL is privileged, or another debugger is attached. |
+| `E_DAEMON_UNAVAILABLE` | 12 | The client cannot reach the daemon. |
+| `E_DIALOG_OPEN` | 13 | A JavaScript dialog blocks the page; `tabctl dialog accept\|dismiss`. |

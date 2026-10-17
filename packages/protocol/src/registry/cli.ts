@@ -148,7 +148,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     description:
       'Starts Chrome for Testing/Chromium/Edge/Brave/Vivaldi (or Firefox via web-ext) with a dedicated persistent profile and the built extension, waits until the extension connects to the daemon and prints the browser pid and instance. The browser keeps running after tabctl exits unless --detach false is given. Branded Google Chrome 137+ ignores --load-extension: prefer Chrome for Testing or Chromium.',
     usage:
-      'tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox] [--headless] [--profile <dir>] [--open <url>] [--detach false]',
+      'tabctl launch [--browser chrome|chromium|edge|brave|vivaldi|opera|firefox] [--headless] [--profile <dir>] [--executable <path>] [--open <url>] [--label <name>] [--arg <browser-arg>]... [--detach false] [--timeout <ms>]',
     flags: [
       {
         name: 'browser',
@@ -168,7 +168,11 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
         type: 'string',
         description: 'User data dir (default ~/.config/tabctl/profiles/<browser>).',
       },
-      { name: 'executable', type: 'string', description: 'Browser binary path (env TABCTL_CHROME).' },
+      {
+        name: 'executable',
+        type: 'string',
+        description: 'Browser binary path (env TABCTL_CHROME, or TABCTL_FIREFOX for --browser firefox).',
+      },
       { name: 'open', type: 'string', description: 'Open this URL in an agent group after launch.' },
       { name: 'label', type: 'string', description: 'Instance label for --browser selection.' },
       {
