@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { unpackedExtensionId } from './harness/cdp.js';
 import { cliFor, fixtureUrl } from './harness/context.js';
 import { type CreatedGroup, closeGroup, createGroup, listGroups, type TabInfo } from './harness/fixtures.js';
 
@@ -258,7 +258,5 @@ async function extensionId(): Promise<string> {
       // not written yet: compute it below
     }
   }
-  // Unpacked extension ids are the first 128 bits of sha256(path), hex digits mapped to a-p.
-  const hex = createHash('sha256').update(extensionDir).digest('hex').slice(0, 32);
-  return [...hex].map((c) => String.fromCharCode(97 + Number.parseInt(c, 16))).join('');
+  return unpackedExtensionId(extensionDir);
 }

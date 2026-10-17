@@ -9,6 +9,8 @@ export interface BrowserHandle {
   readonly process: ManagedProcess;
   readonly label: string;
   readonly profile: string;
+  /** The extension copy the browser loaded (its id derives from this path). */
+  readonly extension: string;
   readonly logFile: string;
   /** Download directory configured in the profile preferences. */
   readonly downloadDir: string;
@@ -25,6 +27,8 @@ export interface LaunchOptions {
   label: string;
   /** How long to wait for the extension to connect. */
   timeoutMs?: number;
+  /** More browser switches (e.g. `--remote-debugging-port=0`). */
+  extraArgs?: readonly string[];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -77,6 +81,7 @@ export async function launchChrome(
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
       '--window-size=1280,720',
+      ...(options.extraArgs ?? []),
       'about:blank',
     ],
     { logFile },
@@ -89,7 +94,9 @@ export async function launchChrome(
     }
     const list = await cli.ok<{ instances: InstanceInfo[] }>(['browsers']).catch(() => undefined);
     const instance = list?.instances.find((i) => i.label === options.label);
-    if (instance) return { process: proc, label: options.label, profile, logFile, downloadDir, instance };
+    if (instance) {
+      return { process: proc, label: options.label, profile, extension, logFile, downloadDir, instance };
+    }
     await sleep(150);
   }
   await processes.kill(proc);
