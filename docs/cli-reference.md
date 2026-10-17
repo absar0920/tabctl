@@ -2811,7 +2811,7 @@ Diagnose the setup: daemon, token, connected browsers, extension build, browser 
 tabctl doctor
 ```
 
-Prints each check with a fix when it fails. Start here when something does not work. Exits 1 when a check fails.
+Prints each check with a fix when it fails. Every connected browser gets one round trip, which shows a paused or unresponsive extension. Start here when something does not work. Exits 1 when a check fails.
 
 ```sh
 tabctl doctor

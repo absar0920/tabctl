@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import type { TabctlClient } from '@tabctl/client';
 import type { InstanceInfo } from '@tabctl/protocol';
 import { TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
 import type { CliInvocation } from '../argv/parser.js';
@@ -20,6 +21,8 @@ export interface Check {
 }
 
 const MIN_NODE = [22, 12] as const;
+/** Budget of the per-instance round trip. */
+const PROBE_TIMEOUT_MS = 3_000;
 
 /** `tabctl doctor`: one line per check with a fix for anything that is not OK. Exits 1 on failures. */
 export class DoctorCommand implements CliCommandHandler {
@@ -115,8 +118,9 @@ export class DoctorCommand implements CliCommandHandler {
     const endpoint = await this.#connector.endpoint();
     const address = `ws://${endpoint.host}:${endpoint.port}`;
     let status: { version: string; pid: number; instances: InstanceInfo[]; defaultInstance?: string };
+    let client: TabctlClient;
     try {
-      const client = await this.#connector.connect();
+      client = await this.#connector.connect();
       status = (await client.call('daemon.status')) as typeof status;
     } catch (error) {
       const e = TabctlError.from(error);
@@ -155,6 +159,7 @@ export class DoctorCommand implements CliCommandHandler {
         .map((i) => `${i.label} [${i.browser.name} ${i.browser.version}, ${i.instanceId}]`)
         .join(', ');
       checks.push({ name: 'browsers', status: 'ok', detail: `${instances.length} connected: ${list}` });
+      checks.push(...(await Promise.all(instances.map((i) => this.#probe(client, i)))));
       const missingCdp = instances.filter(
         (i) => i.browser.engine === 'chromium' && !i.capabilities.includes('debugger'),
       );
@@ -168,6 +173,44 @@ export class DoctorCommand implements CliCommandHandler {
       }
     }
     return checks;
+  }
+
+  /**
+   * One cheap round trip through each instance: a connected extension can still be unable to work
+   * (paused from its popup, a stuck background).
+   */
+  async #probe(client: TabctlClient, instance: InstanceInfo): Promise<Check> {
+    const name = `browser ${instance.label}`;
+    try {
+      const result = (await client.call(
+        'group.list',
+        {},
+        { target: instance.instanceId, timeoutMs: PROBE_TIMEOUT_MS },
+      )) as { groups?: { tabs?: unknown[] }[] } | null;
+      const groups = result?.groups ?? [];
+      const tabs = groups.reduce((n, g) => n + (g.tabs?.length ?? 0), 0);
+      return {
+        name,
+        status: 'ok',
+        detail: `answers; ${groups.length} agent group(s), ${tabs} tab(s)`,
+      };
+    } catch (error) {
+      const e = TabctlError.from(error);
+      if (e.code === 'E_PERMISSION') {
+        return {
+          name,
+          status: 'warn',
+          detail: 'agent control is paused in its popup: every command is refused',
+          fix: 'Click "Resume agent control" in the tabctl extension popup of that browser.',
+        };
+      }
+      return {
+        name,
+        status: 'warn',
+        detail: `does not answer: ${e.message}`,
+        fix: e.code === 'E_TIMEOUT' ? 'Reload the extension or restart the browser.' : e.hint,
+      };
+    }
   }
 
   #extension(): Check[] {

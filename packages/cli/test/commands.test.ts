@@ -341,10 +341,41 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
   });
 
   it('runs doctor checks', async () => {
+    ext.handler = (req) =>
+      req.method === 'group.list'
+        ? { groups: [{ groupId: 1, native: true, tabs: [TAB, TAB] }] }
+        : { ok: true };
     const { io } = await env.run(['doctor', '--json']);
-    const result = io.json().result as { checks: { name: string; status: string }[] };
+    const result = io.json().result as { checks: { name: string; status: string; detail: string }[] };
     const byName = Object.fromEntries(result.checks.map((c) => [c.name, c.status]));
     expect(byName).toMatchObject({ node: 'ok', token: 'ok', daemon: 'ok', browsers: 'ok' });
+    // Every connected instance gets one round trip.
+    const probe = result.checks.find((c) => c.name.startsWith('browser '));
+    expect(probe).toMatchObject({ status: 'ok', detail: 'answers; 1 agent group(s), 2 tab(s)' });
+    expect(ext.requests.map((r) => r.method)).toEqual(['group.list']);
+  });
+
+  it('doctor warns about a paused or unresponsive browser', async () => {
+    ext.handler = () => {
+      throw new TabctlError('E_PERMISSION', 'Agent control is paused in the tabctl extension.');
+    };
+    const paused = await env.run(['doctor', '--json']);
+    expect(paused.code).toBe(0);
+    const checks = (paused.io.json().result as { checks: { name: string; status: string; fix?: string }[] })
+      .checks;
+    expect(checks.find((c) => c.name.startsWith('browser '))).toMatchObject({
+      status: 'warn',
+      fix: expect.stringContaining('Resume agent control'),
+    });
+
+    ext.handler = () => {
+      throw new TabctlError('E_INTERNAL', 'background crashed');
+    };
+    const broken = await env.run(['doctor', '--json']);
+    const check = (
+      broken.io.json().result as { checks: { name: string; status: string; detail: string }[] }
+    ).checks.find((c) => c.name.startsWith('browser '));
+    expect(check).toMatchObject({ status: 'warn', detail: 'does not answer: background crashed' });
   });
 });
 

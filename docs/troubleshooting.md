@@ -3,7 +3,7 @@
 Start with:
 
 ```sh
-tabctl doctor          # checks node, config dir, token, daemon, browsers, extension builds, binaries, display
+tabctl doctor          # node, config dir, token, daemon, browsers (each one probed: paused?), builds, binaries, display
 tabctl status          # daemon pid/port and connected instances (with capabilities)
 tabctl daemon logs -n 50
 ```

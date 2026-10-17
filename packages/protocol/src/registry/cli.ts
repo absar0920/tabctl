@@ -90,7 +90,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     path: ['doctor'],
     summary: 'Diagnose the setup: daemon, token, connected browsers, extension build, browser binaries.',
     description:
-      'Prints each check with a fix when it fails. Start here when something does not work. Exits 1 when a check fails.',
+      'Prints each check with a fix when it fails. Every connected browser gets one round trip, which shows a paused or unresponsive extension. Start here when something does not work. Exits 1 when a check fails.',
     usage: 'tabctl doctor',
     flags: [],
     examples: ['tabctl doctor', 'tabctl doctor --json'],

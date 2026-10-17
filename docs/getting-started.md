@@ -55,7 +55,7 @@ Load the unpacked extension (`tabctl extension path`), open its options and past
 ### Check
 
 ```sh
-tabctl doctor     # node, config dir, token, daemon, connected browsers, extension builds, binaries
+tabctl doctor     # node, config dir, token, daemon, connected browsers (probed), extension builds, binaries
 tabctl status     # daemon version, pid, port and connected instances
 ```
 
