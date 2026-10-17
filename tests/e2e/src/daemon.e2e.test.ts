@@ -69,14 +69,22 @@ describe('daemon', () => {
   });
 
   it('daemon logs reads the JSON-lines log', async () => {
-    const logs = await cli.ok<{ path: string; lines: { level: string; msg: string }[] }>([
-      'daemon',
-      'logs',
-      '-n',
-      '500',
-    ]);
-    expect(logs.path).toBe(ctx.daemonLog);
-    expect(logs.lines.some((l) => l.msg === 'browser instance connected')).toBe(true);
+    // The daemon is shared by every e2e file and logs at debug level. Vitest orders files by its
+    // cache of earlier runs, so in a fresh clone other files may run first and push an early line
+    // such as "browser instance connected" out of any fixed tail. Make a request this test can
+    // recognise and look for it at the end of the log instead.
+    const marker = `logs-probe-${process.pid}-${Date.now()}`;
+    expect((await cli.run(['tabs', '--browser', marker])).exitCode).not.toBe(0);
+    type Line = { level: string; msg: string; target?: string };
+    let logs: { path: string; lines: Line[] } | undefined;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      logs = await cli.ok<{ path: string; lines: Line[] }>(['daemon', 'logs', '-n', '500']);
+      if (logs.lines.some((l) => l.msg === 'request' && l.target === marker)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(logs?.path).toBe(ctx.daemonLog);
+    expect(logs?.lines.every((l) => typeof l.level === 'string' && typeof l.msg === 'string')).toBe(true);
+    expect(logs?.lines.some((l) => l.msg === 'request' && l.target === marker)).toBe(true);
   });
 
   it('wait.time runs in the daemon', async () => {
