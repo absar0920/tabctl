@@ -10,7 +10,7 @@ export const EVENTS = {
   'tab.created': 'A tab joined an agent group (data: {tabId, ...tab info}).',
   'tab.updated': 'A controlled tab changed title, status or URL (data: {tabId, ...tab info}).',
   'tab.navigated': 'A controlled tab committed a navigation (data: {tabId, url}).',
-  'tab.removed': 'A controlled tab was closed or left the group (data: {tabId}).',
+  'tab.removed': 'A controlled tab was closed or left the group (data: {tabId, groupId}).',
   'console.message': 'Console message from a tab with console capture on (data: {tabId, level, text, ts}).',
   'network.request': 'Finished request from a tab with network capture on (data: request log entry).',
   'dialog.opened': 'A JavaScript dialog opened (data: {tabId, type, message, handled}).',
