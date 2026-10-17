@@ -1,7 +1,7 @@
 import { nativeBrowserApi } from '../background/browser/api.js';
 import type { ConnectionStatus } from '../background/connection/connection.js';
 import type { UiStatus } from '../shared/messages.js';
-import { byId, sendUi } from '../shared/ui-client.js';
+import { byId, sendUi, UNVERIFIED } from '../shared/ui-client.js';
 
 const api = nativeBrowserApi();
 const REFRESH_MS = 1000;
@@ -44,7 +44,10 @@ let last: UiStatus | undefined;
 function describeConnection(c: ConnectionStatus): { label: string; detail: string } {
   switch (c.state) {
     case 'connected':
-      return { label: 'Connected', detail: `${c.url} · daemon ${c.daemonVersion ?? '?'}` };
+      return {
+        label: 'Connected',
+        detail: `${c.url} · daemon ${c.daemonVersion ?? '?'}${c.daemonVerified === false ? ` · ${UNVERIFIED}` : ''}`,
+      };
     case 'connecting':
       return { label: 'Connecting…', detail: c.url };
     case 'waiting': {

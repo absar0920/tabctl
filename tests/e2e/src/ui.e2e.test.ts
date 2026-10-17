@@ -1,9 +1,11 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { InstanceInfo } from '@tabctl/protocol';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { type BrowserHandle, launchChrome } from './harness/browser.js';
 import { CdpBrowser, type CdpPage, devToolsPort, unpackedExtensionId } from './harness/cdp.js';
 import { cliFor, fixtureUrl } from './harness/context.js';
+import { startDaemon } from './harness/daemon.js';
 import type { GroupInfo } from './harness/fixtures.js';
 import { ProcessManager } from './harness/processes.js';
 
@@ -179,6 +181,37 @@ describe('extension options page', () => {
       return input.checkValidity();
     })()`);
     expect(valid).toBe(false);
+    await options.close();
+  });
+
+  it('without a pairing token, popup and options say the daemon is unverified', async () => {
+    // A second daemon that lets extensions connect without pairing (loopback only).
+    const configDir = join(ctx.root, 'daemon-unpaired');
+    await mkdir(configDir, { recursive: true, mode: 0o700 });
+    await writeFile(join(configDir, 'config.json'), JSON.stringify({ requireExtensionToken: false }));
+    const unpaired = await startDaemon(processes, configDir);
+
+    const options = await openPage('options/options.html');
+    // The paired connection to the main daemon is verified.
+    expect(await options.evaluate<string>(`document.getElementById('detail').textContent`)).not.toContain(
+      'unverified',
+    );
+    await options.evaluate(`(() => {
+      document.getElementById('daemonUrl').value = ${JSON.stringify(`${unpaired.url}/ext`)};
+      document.getElementById('token').value = '';
+      document.getElementById('form').requestSubmit();
+    })()`);
+    await options.waitFor(
+      `document.getElementById('state').textContent.startsWith('Connected') && document.getElementById('detail').textContent.includes(${JSON.stringify(unpaired.url)})`,
+    );
+    expect(await options.evaluate<string>(`document.getElementById('detail').textContent`)).toContain(
+      'unverified daemon: no pairing token',
+    );
+    const popup = await openPage('popup/popup.html');
+    expect(await popup.evaluate<string>('document.body.innerText')).toMatch(
+      /Connected\s+ws:\/\/127\.0\.0\.1:\d+\/ext · daemon \d\S* · unverified daemon: no pairing token/,
+    );
+    await popup.close();
     await options.close();
   });
 });

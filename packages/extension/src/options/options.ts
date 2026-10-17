@@ -3,7 +3,7 @@ import { nativeBrowserApi } from '../background/browser/api.js';
 import type { UiStatus } from '../shared/messages.js';
 import { DEFAULT_SETTINGS, type DebuggerMode, isValidDaemonUrl, type Settings } from '../shared/settings.js';
 import { StorageSettingsStore } from '../shared/settings-store.js';
-import { byId, sendUi } from '../shared/ui-client.js';
+import { byId, sendUi, UNVERIFIED } from '../shared/ui-client.js';
 
 const api = nativeBrowserApi();
 const store = new StorageSettingsStore(api.storage);
@@ -76,7 +76,12 @@ async function refreshStatus(): Promise<void> {
     byId('dot').className = `dot ${c.state}`;
     byId('state').textContent =
       c.state === 'connected' ? `Connected (daemon ${c.daemonVersion ?? '?'})` : `Not connected (${c.state})`;
-    byId('detail').textContent = c.lastError && c.state !== 'connected' ? `${c.url} · ${c.lastError}` : c.url;
+    byId('detail').textContent =
+      c.lastError && c.state !== 'connected'
+        ? `${c.url} · ${c.lastError}`
+        : c.state === 'connected' && c.daemonVerified === false
+          ? `${c.url} · ${UNVERIFIED}`
+          : c.url;
     const rows: [string, string][] = [
       ['Instance id', status.instance.instanceId],
       ['Label', status.instance.label],

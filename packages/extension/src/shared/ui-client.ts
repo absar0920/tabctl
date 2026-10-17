@@ -10,6 +10,12 @@ export async function sendUi<T>(api: BrowserApi, request: UiRequest): Promise<T>
   return response.result;
 }
 
+/**
+ * Shown next to a connection whose daemon was not verified: the extension has no pairing token, so
+ * it connected to whatever answered (the daemon has `requireExtensionToken: false`).
+ */
+export const UNVERIFIED = 'unverified daemon: no pairing token';
+
 /** Small DOM helper: `byId<HTMLButtonElement>('x')`, throwing when the element is missing. */
 export function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
