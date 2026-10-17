@@ -174,6 +174,8 @@ export interface TestEnv {
       stdin?: string;
       cwd?: string;
       home?: string;
+      /** Extra environment variables for this run. */
+      env?: Record<string, string>;
       onIo?: (io: MemoryIo) => void;
     } & Pick<MainOptions, 'configure'>,
   ): Promise<{ code: number; io: MemoryIo }>;
@@ -183,7 +185,14 @@ export interface TestEnv {
 /** A real daemon on a random port with an isolated config dir. */
 export async function startEnv(): Promise<TestEnv> {
   const dir = await mkdtemp(join(tmpdir(), 'tabctl-cli-test-'));
-  const daemon = await createDaemon({ port: 0, env: {}, logLevel: 'debug', configDir: dir });
+  const daemon = await createDaemon({
+    port: 0,
+    env: {},
+    logLevel: 'debug',
+    configDir: dir,
+    // E_NO_BROWSER at once instead of waiting for a browser to connect to the fresh daemon.
+    reconnectGraceMs: 0,
+  });
   const env = {
     TABCTL_CONFIG_DIR: dir,
     TABCTL_URL: daemon.url,
@@ -195,7 +204,7 @@ export async function startEnv(): Promise<TestEnv> {
     dir,
     env,
     async run(argv, options = {}) {
-      const io = new MemoryIo({ ...options, env: { ...env } });
+      const io = new MemoryIo({ ...options, env: { ...env, ...options.env } });
       options.onIo?.(io);
       const mainOptions: MainOptions = { io };
       if (options.configure) mainOptions.configure = options.configure;

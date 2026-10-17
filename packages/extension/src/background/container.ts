@@ -86,6 +86,11 @@ export interface BackgroundOptions {
 }
 
 /** The composition root of the background service worker: every service is wired here and only here. */
+/** A cheap extension API call: each one resets the MV3 service worker's idle timer. */
+const keepWorkerAlive = (runtime: BrowserApi['runtime']) => (): void => {
+  void runtime.getPlatformInfo?.().catch(() => undefined);
+};
+
 export function createBackgroundContainer(options: BackgroundOptions): Container {
   const c = new Container();
   const T = TOKENS;
@@ -290,6 +295,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
         r.resolve(T.socketFactory),
         r.resolve(T.logger),
         new Backoff(),
+        { keepAlive: keepWorkerAlive(r.resolve(T.browser).runtime) },
       ),
   });
   c.register(T.watchdog, {

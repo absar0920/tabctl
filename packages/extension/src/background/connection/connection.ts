@@ -6,6 +6,7 @@ import {
   extensionProofInput,
   type Frame,
   type HelloFrame,
+  isLoopbackHost,
   isPairingNonce,
   PING_INTERVAL_MS,
   type RequestFrame,
@@ -77,11 +78,32 @@ export interface Connection extends EventSink {
 export interface ConnectionOptions {
   pingIntervalMs?: number;
   handshakeTimeoutMs?: number;
+  /**
+   * Called while waiting to re-dial a daemon on this machine: a cheap extension API call that resets
+   * the MV3 service worker's idle timer. Without it the worker is terminated ~30 s into an outage
+   * (timers die with it) and only the 30 s watchdog alarm dials again.
+   */
+  keepAlive?: () => void;
 }
 
 const OPEN = 1;
 /** Settings whose change requires a fresh handshake. */
 const RECONNECT_ON: readonly (keyof Settings)[] = ['daemonUrl', 'token', 'label'];
+
+/**
+ * Longest wait between dials of a daemon on this machine. A refused loopback connect costs nothing,
+ * and a daemon that was just (auto)started should see its browsers within moments, not after the
+ * 30 s back-off a long outage builds up. Remote daemons keep the full back-off.
+ */
+export const LOOPBACK_RETRY_MAX_MS = 2_000;
+
+const isLoopbackUrl = (url: string): boolean => {
+  try {
+    return isLoopbackHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
 
 /** The handshake of the current socket (SPEC §3 mutual authentication). */
 interface Handshake {
@@ -114,6 +136,7 @@ export class DaemonConnection implements Connection {
   readonly #statusEvents = new Emitter<ConnectionStatus>();
   readonly #pingIntervalMs: number;
   readonly #handshakeTimeoutMs: number;
+  readonly #keepAlive: (() => void) | undefined;
   #unsubscribeSettings: (() => void) | undefined;
 
   constructor(
@@ -127,6 +150,7 @@ export class DaemonConnection implements Connection {
   ) {
     this.#pingIntervalMs = options.pingIntervalMs ?? PING_INTERVAL_MS;
     this.#handshakeTimeoutMs = options.handshakeTimeoutMs ?? 10_000;
+    this.#keepAlive = options.keepAlive;
     this.#status = { state: 'idle', url: settings.get().daemonUrl, since: Date.now(), attempt: 0 };
   }
 
@@ -344,7 +368,9 @@ export class DaemonConnection implements Connection {
 
   #scheduleRetry(reason: string): void {
     if (this.#status.state === 'stopped') return;
-    const delay = this.backoff.next();
+    const local = isLoopbackUrl(this.#status.url);
+    const delay = this.backoff.next(local ? LOOPBACK_RETRY_MAX_MS : undefined);
+    if (local) this.#keepAlive?.();
     this.#clearRetry();
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = undefined;

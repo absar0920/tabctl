@@ -27,7 +27,15 @@ export interface TestDaemon {
 
 export async function startTestDaemon(options: DaemonOptions = {}): Promise<TestDaemon> {
   const dir = options.configDir ?? (await mkdtemp(join(tmpdir(), 'tabctld-test-')));
-  const daemon = await createDaemon({ port: 0, env: {}, logLevel: 'debug', ...options, configDir: dir });
+  const daemon = await createDaemon({
+    port: 0,
+    env: {},
+    logLevel: 'debug',
+    // Fresh test daemons answer E_NO_BROWSER at once; the reconnect grace has tests of its own.
+    reconnectGraceMs: 0,
+    ...options,
+    configDir: dir,
+  });
   const clients: TabctlClient[] = [];
   return {
     daemon,

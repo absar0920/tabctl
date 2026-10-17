@@ -20,6 +20,8 @@ export interface InstanceRegistry {
   pinned(): string | undefined;
   /** Pins (or with `undefined`, clears) the default selector. */
   pin(selector: string | undefined): Promise<void>;
+  /** Calls `listener` after every {@link add}; returns the unsubscribe function. */
+  onAdded(listener: (session: ExtensionSession) => void): () => void;
 }
 
 const describe = (s: ExtensionSession) => ({
@@ -35,6 +37,7 @@ const MIN_PREFIX = 4;
 export class DefaultInstanceRegistry implements InstanceRegistry {
   readonly #byId = new Map<string, ExtensionSession>();
   readonly #config: ConfigStore;
+  readonly #addedListeners = new Set<(session: ExtensionSession) => void>();
 
   constructor(config: ConfigStore) {
     this.#config = config;
@@ -47,6 +50,7 @@ export class DefaultInstanceRegistry implements InstanceRegistry {
   add(session: ExtensionSession): ExtensionSession | undefined {
     const previous = this.#byId.get(session.info.instanceId);
     this.#byId.set(session.info.instanceId, session);
+    for (const listener of [...this.#addedListeners]) listener(session);
     return previous === session ? undefined : previous;
   }
 
@@ -96,6 +100,11 @@ export class DefaultInstanceRegistry implements InstanceRegistry {
 
   async pin(selector: string | undefined): Promise<void> {
     await this.#config.update({ defaultInstance: selector });
+  }
+
+  onAdded(listener: (session: ExtensionSession) => void): () => void {
+    this.#addedListeners.add(listener);
+    return () => this.#addedListeners.delete(listener);
   }
 
   #match(selector: string): ExtensionSession {

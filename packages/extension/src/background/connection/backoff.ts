@@ -32,8 +32,10 @@ export class Backoff {
     return this.#attempt;
   }
 
-  next(): number {
-    const ceiling = Math.min(this.#max, this.#base * this.#factor ** this.#attempt);
+  /** The next delay; `capMs` lowers the configured maximum for this one (e.g. for a local daemon). */
+  next(capMs?: number): number {
+    const max = capMs === undefined ? this.#max : Math.min(this.#max, capMs);
+    const ceiling = Math.min(max, this.#base * this.#factor ** this.#attempt);
     this.#attempt++;
     const half = ceiling / 2;
     return Math.round(half + this.random() * half);

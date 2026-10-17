@@ -7,7 +7,11 @@ import {
 } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Backoff } from '../src/background/connection/backoff.js';
-import { DaemonConnection, type SocketLike } from '../src/background/connection/connection.js';
+import {
+  DaemonConnection,
+  LOOPBACK_RETRY_MAX_MS,
+  type SocketLike,
+} from '../src/background/connection/connection.js';
 import { ConnectionWatchdog, WATCHDOG_ALARM } from '../src/background/connection/watchdog.js';
 import type { SettingsStore } from '../src/shared/settings-store.js';
 import { FakeBrowser } from './fakes/fake-browser.js';
@@ -305,6 +309,49 @@ describe('DaemonConnection', () => {
     socket().drop(1001, 'going away');
     expect(conn.status()).toMatchObject({ state: 'waiting', lastError: 'closed (1001): going away' });
     expect((conn.status().nextRetryAt ?? 0) - Date.now()).toBe(100);
+  });
+
+  it('caps the back-off for a daemon on this machine, not for a remote one', async () => {
+    let keepAlives = 0;
+    const delaysFor = async (daemonUrl: string): Promise<number[]> => {
+      const store = await settingsFor(new FakeBrowser());
+      await store.update({ daemonUrl });
+      const made: FakeSocket[] = [];
+      const c = new DaemonConnection(
+        store,
+        { get: async () => INSTANCE },
+        { handle: async (req) => ({ t: 'res', id: req.id, ok: true, result: null }) },
+        (url) => {
+          const s = new FakeSocket(url);
+          made.push(s);
+          return s;
+        },
+        silentLogger,
+        new Backoff({ baseMs: 500, maxMs: 30_000 }, () => 1),
+        { keepAlive: () => keepAlives++ },
+      );
+      c.start();
+      await flush();
+      const delays: number[] = [];
+      for (let i = 0; i < 8; i++) {
+        made.at(-1)?.drop(1006);
+        const status = c.status();
+        delays.push((status.nextRetryAt ?? 0) - Date.now());
+        await vi.advanceTimersByTimeAsync(Math.max(0, (status.nextRetryAt ?? 0) - Date.now()));
+      }
+      c.dispose();
+      return delays;
+    };
+    expect(LOOPBACK_RETRY_MAX_MS).toBe(2000);
+    for (const url of ['ws://127.0.0.1:47321/ext', 'ws://localhost:47321/ext', 'ws://[::1]:47321/ext']) {
+      expect(await delaysFor(url), url).toEqual([500, 1000, 2000, 2000, 2000, 2000, 2000, 2000]);
+    }
+    // Every wait for a local daemon keeps the service worker alive (one API call per retry).
+    expect(keepAlives).toBe(24);
+    expect(await delaysFor('wss://tabctl.example.com/ext')).toEqual([
+      500, 1000, 2000, 4000, 8000, 16000, 30000, 30000,
+    ]);
+    expect(keepAlives).toBe(24);
   });
 
   it('closes a socket that never completes the handshake', async () => {

@@ -25,6 +25,11 @@ update this file in the same commit.
 * Browser extensions cannot listen on sockets, so the **daemon** is the rendezvous point. Every
   extension instance dials *out* to the daemon over WebSocket and keeps the connection alive
   (reconnect with exponential back-off, 20 s app-level ping — this also keeps the MV3 service worker alive).
+  For a loopback daemon URL the back-off is capped at 2 s (`LOOPBACK_RETRY_MAX_MS`) and every retry makes
+  a cheap extension API call (`runtime.getPlatformInfo`), which keeps the service worker alive through a
+  daemon outage, so a restarted daemon sees its local browsers within seconds (Chromium adds its own 1–5 s
+  throttle to repeatedly failing WebSocket connects; remote daemons: 30 s cap,
+  plus the 30 s watchdog alarm).
 * The CLI is a thin, fast client. If the daemon is not running, the CLI **auto-spawns it detached**
   (unless `--no-autostart`) and waits for it to be ready (≤ 3 s).
 * The daemon routes each request to exactly one **browser instance** (one extension install in one
@@ -127,6 +132,11 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   `timeoutMs` = the request budget. Unknown methods → `E_UNKNOWN_METHOD` with a "did you mean"
   hint (tool names like `tab_open` are recognised). Commands whose registry entry has `requires` fail
   with `E_UNSUPPORTED` before forwarding when the instance lacks the capability.
+* **Reconnect grace.** For `RECONNECT_GRACE_MS` (8 s, option `reconnectGraceMs`, 0 = off) after the
+  daemon starts, a request (or batch/script step) whose browser selection fails with `E_NO_BROWSER` waits
+  for an instance to connect instead of failing: it is routed when a matching instance registers (behind
+  its `welcome`), and answered with the selection error when the grace or its own budget ends. A freshly
+  autostarted daemon thus serves the first command once the extensions have redialled.
 * **Timeouts.** An explicit `timeoutMs` wins. Otherwise the budget is
   `max(default 30 s, params.timeoutMs|params.ms + 1 s)` so a command's own wait fails with its own error;
   for `batch` the second term is the sum of that over its steps (with their defaults applied, e.g. the 5 s
@@ -672,7 +682,9 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
   `TABCTL_*` variables are dropped) and `--json`. Every process gets its own process group and is killed
   (SIGTERM, then SIGKILL) at teardown or on runner exit; `TABCTL_E2E_KEEP=1` keeps the temp dir. One
   browser is shared by all files (they run serially, each in its own agent group); files needing more
-  browsers launch them (`instances.e2e.test.ts` also exercises `tabctl launch`). The browser profile sets
+  browsers launch them (`instances.e2e.test.ts` also exercises `tabctl launch`; `ui.e2e.test.ts` starts one
+  with `--remote-debugging-port=0` and drives the popup and options pages over CDP (`harness/cdp.ts`):
+  creating and releasing groups, the pause switch, saving options). The browser profile sets
   its download directory to `<run>/browser-main/downloads` (`downloadDir` in the provided context). Extra
   fixtures: `interact.html` (every `el.*`/`input.*`/`wait.*` target), `big.html` (5 000 elements), route
   `/headers` (echoes request headers). `streams.e2e.test.ts` drives `tabctl events` as a live NDJSON stream

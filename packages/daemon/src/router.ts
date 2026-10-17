@@ -35,8 +35,20 @@ const RES_PREFIX = '{"t":"res","id":"';
 
 const METHOD_NAMES = COMMANDS.map((c) => c.method);
 
+/**
+ * How long after the daemon starts a request that finds no matching browser waits for one to connect.
+ * A freshly (auto)started daemon has no browsers yet: extensions find it on their next dial (every
+ * ≤ 2 s for a local daemon, plus up to 5 s Chromium throttling of failing WebSocket connects), so the
+ * first command after a restart works instead of failing with E_NO_BROWSER.
+ */
+export const RECONNECT_GRACE_MS = 8_000;
+
 export interface RouterOptions {
   defaultTimeoutMs: number;
+  /** When the daemon started (epoch ms); the reconnect grace counts from here. Default: construction. */
+  startedAt?: number;
+  /** Default {@link RECONNECT_GRACE_MS}; 0 disables the wait. */
+  reconnectGraceMs?: number;
 }
 
 /** Where the response of a forwarded request goes. */
@@ -78,6 +90,7 @@ export class DefaultRouter implements Router {
   readonly #handlers: HandlerTable;
   readonly #log: Logger;
   readonly #defaultTimeoutMs: number;
+  readonly #graceEndsAt: number;
   #seq = 0;
 
   constructor(instances: InstanceRegistry, handlers: HandlerTable, log: Logger, options: RouterOptions) {
@@ -85,6 +98,7 @@ export class DefaultRouter implements Router {
     this.#handlers = handlers;
     this.#log = log;
     this.#defaultTimeoutMs = options.defaultTimeoutMs;
+    this.#graceEndsAt = (options.startedAt ?? Date.now()) + (options.reconnectGraceMs ?? RECONNECT_GRACE_MS);
   }
 
   get pendingCount(): number {
@@ -109,7 +123,14 @@ export class DefaultRouter implements Router {
       params = this.#validate(spec, frame.params);
       timeoutMs = this.#timeoutFor(spec, params, frame.timeoutMs);
       if (spec.executor === 'extension') {
-        const ext = this.#selectFor(spec, frame.target);
+        let ext: ExtensionSession;
+        try {
+          ext = this.#selectFor(spec, frame.target);
+        } catch (error) {
+          if (!this.#mayWait(error)) throw error;
+          this.#parkUntilInstance(session, clientId, spec, params, frame.target, timeoutMs);
+          return;
+        }
         this.#forward(ext, spec.method, params, timeoutMs, { kind: 'client', session, clientId });
         return;
       }
@@ -118,6 +139,71 @@ export class DefaultRouter implements Router {
       return;
     }
     this.#runClientJob(session, clientId, spec, params, frame.target, timeoutMs);
+  }
+
+  /** E_NO_BROWSER while the daemon is young: the browser is probably about to (re)connect. */
+  #mayWait(error: unknown): boolean {
+    return error instanceof TabctlError && error.code === 'E_NO_BROWSER' && Date.now() < this.#graceEndsAt;
+  }
+
+  /**
+   * Holds an extension request that found no browser until a matching instance connects, the reconnect
+   * grace ends or its own budget runs out, then routes it (or answers with the selection error).
+   */
+  #parkUntilInstance(
+    session: ClientSession,
+    clientId: string,
+    spec: CommandSpec,
+    params: Record<string, unknown>,
+    target: string | undefined,
+    timeoutMs: number,
+  ): void {
+    const deadline = Date.now() + timeoutMs;
+    let timer: NodeJS.Timeout | undefined;
+    let unsubscribe = () => {};
+    const finish = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      session.inflight.delete(job);
+      this.#jobs.delete(job);
+    };
+    const job: Job = {
+      cancel: finish,
+      fail: (error) => {
+        finish();
+        session.conn.send(encodeFrame(errorResponse(clientId, error.toWire())));
+      },
+    };
+    const attempt = (final: boolean) => {
+      let ext: ExtensionSession;
+      try {
+        ext = this.#selectFor(spec, target);
+      } catch (error) {
+        if (!final && this.#mayWait(error)) return; // not the instance this request wants: keep waiting
+        finish();
+        session.conn.send(encodeFrame(errorResponse(clientId, this.#toWire(error, spec.method))));
+        return;
+      }
+      finish();
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        session.conn.send(
+          encodeFrame(
+            errorResponse(clientId, new TabctlError('E_TIMEOUT', `${spec.method} timed out`).toWire()),
+          ),
+        );
+        return;
+      }
+      this.#forward(ext, spec.method, params, left, { kind: 'client', session, clientId });
+    };
+    // The hub sends `welcome` after registering an instance: route on the next turn, behind it.
+    unsubscribe = this.#instances.onAdded(() => setImmediate(() => this.#jobs.has(job) && attempt(false)));
+    timer = setTimeout(() => attempt(true), Math.max(0, Math.min(this.#graceEndsAt, deadline) - Date.now()));
+    session.inflight.add(job);
+    this.#jobs.add(job);
+    if (this.#log.enabled('debug')) {
+      this.#log.debug('waiting for a browser to connect', { id: clientId, method: spec.method, target });
+    }
   }
 
   handleExtensionResponse(session: ExtensionSession, text: string): void {
@@ -220,6 +306,29 @@ export class DefaultRouter implements Router {
       total += ownBudget(checked.ok ? checked.value : (raw as Record<string, unknown>));
     }
     return total;
+  }
+
+  /** {@link #selectFor} for daemon-side calls, waiting out the reconnect grace like client requests. */
+  async #selectWaiting(spec: CommandSpec, ctx: CommandContext): Promise<ExtensionSession> {
+    for (;;) {
+      try {
+        return this.#selectFor(spec, ctx.target);
+      } catch (error) {
+        const waitMs = Math.min(this.#graceEndsAt, ctx.deadline) - Date.now();
+        if (!this.#mayWait(error) || waitMs <= 0 || ctx.signal.aborted) throw error;
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            unsubscribe();
+            ctx.signal.removeEventListener('abort', done);
+            resolve();
+          };
+          const timer = setTimeout(done, waitMs);
+          const unsubscribe = this.#instances.onAdded(() => setImmediate(done));
+          ctx.signal.addEventListener('abort', done, { once: true });
+        });
+      }
+    }
   }
 
   #selectFor(spec: CommandSpec, target: string | undefined): ExtensionSession {
@@ -378,7 +487,7 @@ export class DefaultRouter implements Router {
     const remaining = ctx.deadline - Date.now();
     if (remaining <= 0) throw new TabctlError('E_TIMEOUT', `${method}: request deadline exceeded`);
     if (spec.executor === 'daemon') return this.#runHandler(spec, params, ctx);
-    const ext = this.#selectFor(spec, ctx.target);
+    const ext = await this.#selectWaiting(spec, ctx);
     return new Promise((resolve, reject) => {
       const onAbort = () => {
         if (this.#release(entry)) reject(TabctlError.from(ctx.signal.reason));

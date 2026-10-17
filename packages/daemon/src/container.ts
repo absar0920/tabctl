@@ -88,6 +88,8 @@ export function buildContainer(options: ResolvedOptions): Container {
     useFactory: (r) =>
       new DefaultRouter(r.resolve(INSTANCES), r.resolve(HANDLER_TABLE), r.resolve(LOGGER), {
         defaultTimeoutMs: r.resolve(OPTIONS).defaultTimeoutMs,
+        startedAt: r.resolve(RUNTIME).startedAt,
+        reconnectGraceMs: r.resolve(OPTIONS).reconnectGraceMs,
       }),
   });
   c.register(HUB, {

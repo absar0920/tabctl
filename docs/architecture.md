@@ -15,8 +15,10 @@
 
 Browser extensions cannot listen on sockets, so something else has to be the meeting point. The
 daemon `tabctld` is a small broker. Every extension instance dials *out* to it over WebSocket and
-keeps the connection open. It reconnects with exponential back-off and pings every 20 s, which also
-keeps the MV3 service worker alive. The CLI is a thin client: it connects, sends one request, prints
+keeps the connection open. It reconnects with exponential back-off (capped at 2 s for a daemon on the
+same machine, and keeping the service worker awake meanwhile) and pings every 20 s, which also keeps the
+MV3 service worker alive. A daemon that just started holds requests for up to 8 s while no matching
+browser is connected yet, so the first command after an autostart does not fail with `E_NO_BROWSER`. The CLI is a thin client: it connects, sends one request, prints
 the answer and exits. If no daemon is running, the CLI starts one detached and waits (at most 3 s)
 for it to be ready.
 

@@ -766,3 +766,89 @@ describe('TabctlClient against a real daemon', () => {
     expect(error.code).toBe('E_DAEMON_UNAVAILABLE');
   });
 });
+
+describe('tabctld (reconnect grace after start)', () => {
+  let t: TestDaemon | undefined;
+  const exts: FakeExtension[] = [];
+  const ext = async (daemon: TestDaemon, info?: InstanceInfo) => {
+    const e = await FakeExtension.connect(daemon.daemon.url, info, { token: daemon.daemon.token });
+    exts.push(e);
+    return e;
+  };
+  afterEach(async () => {
+    for (const e of exts.splice(0)) e.socket.terminate();
+    await t?.cleanup();
+    t = undefined;
+  });
+
+  it('holds a request until a browser connects to the freshly started daemon', async () => {
+    t = await startTestDaemon({ reconnectGraceMs: 5_000 });
+    const client = await t.client();
+    const started = Date.now();
+    const pending = client.call('tab.list');
+    await new Promise((r) => setTimeout(r, 150));
+    const e = await ext(t, instanceInfo({ instanceId: 'late-1111' }));
+    expect(await pending).toEqual({ ok: true });
+    expect(e.requests.map((r) => r.method)).toEqual(['tab.list']);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('keeps waiting for the selected instance while others connect, then routes to it', async () => {
+    t = await startTestDaemon({ reconnectGraceMs: 5_000 });
+    const client = await t.client();
+    const pending = client.call('tab.list', {}, { target: 'second' });
+    const first = await ext(t, instanceInfo({ instanceId: 'first-1111', label: 'first' }));
+    await new Promise((r) => setTimeout(r, 100));
+    const second = await ext(t, instanceInfo({ instanceId: 'second-2222', label: 'second' }));
+    expect(await pending).toEqual({ ok: true });
+    expect(second.requests.map((r) => r.method)).toEqual(['tab.list']);
+    expect(first.requests).toHaveLength(0);
+  });
+
+  it('answers E_NO_BROWSER when the grace ends without a browser, and at once afterwards', async () => {
+    t = await startTestDaemon({ reconnectGraceMs: 400 });
+    const client = await t.client();
+    const started = Date.now();
+    const error = await rejection(client.call('tab.list'));
+    expect(error.code).toBe('E_NO_BROWSER');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    const again = Date.now();
+    expect((await rejection(client.call('tab.list'))).code).toBe('E_NO_BROWSER');
+    expect(Date.now() - again).toBeLessThan(200);
+  });
+
+  it('a request budget shorter than the grace ends the wait with E_NO_BROWSER', async () => {
+    t = await startTestDaemon({ reconnectGraceMs: 10_000 });
+    const client = await t.client();
+    const started = Date.now();
+    const error = await rejection(client.call('tab.list', {}, { timeoutMs: 300 }));
+    expect(error.code).toBe('E_NO_BROWSER');
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('batch steps wait for the browser too', async () => {
+    t = await startTestDaemon({ reconnectGraceMs: 5_000 });
+    const client = await t.client();
+    const pending = client.call<{ completed: number; results: { ok: boolean; result?: unknown }[] }>(
+      'batch',
+      {
+        steps: [{ method: 'tab.list' }],
+      },
+    );
+    await new Promise((r) => setTimeout(r, 150));
+    const e = await ext(t);
+    const result = await pending;
+    expect(result.completed).toBe(1);
+    expect(result.results[0]).toMatchObject({ ok: true, result: { ok: true } });
+    expect(e.requests.map((r) => r.method)).toEqual(['tab.list']);
+  });
+
+  it('a daemon stop fails a waiting request instead of leaving it hanging', async () => {
+    t = await startTestDaemon({ reconnectGraceMs: 10_000 });
+    const client = await t.client();
+    const pending = rejection(client.call('tab.list'));
+    await new Promise((r) => setTimeout(r, 100));
+    await t.daemon.stop();
+    expect(['E_BROWSER_DISCONNECTED', 'E_DAEMON_UNAVAILABLE']).toContain((await pending).code);
+  });
+});

@@ -37,6 +37,11 @@ export interface DaemonOptions {
   logToStderr?: boolean;
   /** Default per-request timeout in ms (default 30 000). */
   defaultTimeoutMs?: number;
+  /**
+   * How long after start a request that finds no matching browser waits for one to connect
+   * (default 8 000, `RECONNECT_GRACE_MS`; 0 answers E_NO_BROWSER at once).
+   */
+  reconnectGraceMs?: number;
   /** WebSocket ping interval used to reap dead connections (default 20 000). */
   pingIntervalMs?: number;
   /** Time a new connection has to send `hello` (default 5 000). */
@@ -62,6 +67,7 @@ export interface ResolvedOptions {
   logToStderr: boolean;
   defaultTimeoutMs: number;
   pingIntervalMs: number;
+  reconnectGraceMs: number | undefined;
   handshakeTimeoutMs: number;
   pidFile: boolean;
   handleSignals: boolean;
@@ -107,6 +113,7 @@ export function resolveOptions(options: DaemonOptions, config: DaemonConfig): Re
     logToStderr: options.logToStderr ?? false,
     defaultTimeoutMs: options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS,
     pingIntervalMs: options.pingIntervalMs ?? PING_INTERVAL_MS,
+    reconnectGraceMs: options.reconnectGraceMs,
     handshakeTimeoutMs: options.handshakeTimeoutMs ?? 5_000,
     pidFile: options.pidFile ?? true,
     handleSignals: options.handleSignals ?? false,
