@@ -128,7 +128,12 @@ export class DefaultInstanceRegistry implements InstanceRegistry {
       all.length === 0
         ? `No browser instance is connected (wanted "${selector}")`
         : `No connected browser instance matches "${selector}"`,
-      { data: { candidates: all.map(describe) } },
+      all.length === 0
+        ? { data: { candidates: [] } }
+        : {
+            hint: `Connected: ${all.map((s) => `"${s.info.label}" (${s.info.browser.name}, ${s.info.instanceId})`).join(', ')}. Select one by instanceId, label, browser name or an id prefix of 4+ characters.`,
+            data: { candidates: all.map(describe) },
+          },
     );
   }
 }

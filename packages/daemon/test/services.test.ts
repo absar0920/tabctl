@@ -284,6 +284,10 @@ describe('instance registry', () => {
     expect(registry.select('Firefox')).toBe(b);
     expect(registry.select('bbbb')).toBe(b);
     expect(() => registry.select('bbb')).toThrow(/No connected browser instance matches/);
+    // The hint names what is connected instead of claiming that nothing is.
+    expect(() => registry.select('bbb')).toThrow(
+      expect.objectContaining({ hint: expect.stringContaining('Connected: "Work" (chrome, aaaa-1111)') }),
+    );
     await registry.pin('firefox');
     expect(registry.select()).toBe(b);
     expect(registry.select('auto')).toBe(b);
