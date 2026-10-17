@@ -3261,7 +3261,7 @@ Starts Chrome for Testing/Chromium/Edge/Brave/Vivaldi (or Firefox via web-ext) w
 | Flag | Type | Description |
 |---|---|---|
 | `--browser` / `-b` | string | chrome (default: Chrome for Testing, else Chromium/Chrome), chromium, edge, brave, vivaldi, opera or firefox. |
-| `--headless` | boolean | Run without a display (--headless=new). The default on Linux when $DISPLAY and $WAYLAND_DISPLAY are unset; --headless false there fails (use xvfb-run). |
+| `--headless` | boolean | Run without a display (--headless=new). The default on Linux when $DISPLAY and $WAYLAND_DISPLAY are unset; --headless false there fails (start Xvfb and set DISPLAY instead). |
 | `--profile` | string | User data dir (default ~/.config/tabctl/profiles/<browser>). |
 | `--executable` | string | Browser binary path (env TABCTL_CHROME, or TABCTL_FIREFOX for --browser firefox). |
 | `--open` | string | Open this URL in an agent group after launch. |

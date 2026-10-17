@@ -161,7 +161,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
         name: 'headless',
         type: 'boolean',
         description:
-          'Run without a display (--headless=new). The default on Linux when $DISPLAY and $WAYLAND_DISPLAY are unset; --headless false there fails (use xvfb-run).',
+          'Run without a display (--headless=new). The default on Linux when $DISPLAY and $WAYLAND_DISPLAY are unset; --headless false there fails (start Xvfb and set DISPLAY instead).',
       },
       {
         name: 'profile',

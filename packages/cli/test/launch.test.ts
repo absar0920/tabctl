@@ -468,7 +468,7 @@ describe('tabctl launch', () => {
     expect(refused.code).toBe(2);
     expect(refused.io.json().error).toMatchObject({
       code: 'E_BAD_REQUEST',
-      hint: expect.stringContaining('xvfb-run'),
+      hint: expect.stringContaining('xvfb-run -a tabctl launch --headless false --detach false'),
     });
     expect(runner.spawned).toHaveLength(0);
   });
@@ -488,7 +488,9 @@ describe('tabctl launch', () => {
       env: { DISPLAY: ':99' },
     });
     expect(code).toBe(4);
-    expect((io.json().error as { hint: string }).hint).toContain('use --headless or xvfb-run');
+    expect((io.json().error as { hint: string }).hint).toContain(
+      'use --headless, or start Xvfb and set DISPLAY',
+    );
   }, 15_000);
 
   it('rejects Chromium profile paths with a comma (--load-extension splits on commas)', async () => {

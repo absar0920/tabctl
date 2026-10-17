@@ -261,7 +261,8 @@ export class DoctorCommand implements CliCommandHandler {
       : {
           name: 'display',
           status: 'ok',
-          detail: 'no display (headless server): use `tabctl launch --headless` or xvfb-run',
+          detail:
+            'no display (headless server): `tabctl launch` runs headless, or start Xvfb and set DISPLAY',
         };
   }
 }

@@ -452,7 +452,7 @@ export class LaunchCommand implements CliCommandHandler {
         'E_BAD_REQUEST',
         'No display: a headed browser cannot start here ($DISPLAY and $WAYLAND_DISPLAY are unset)',
         {
-          hint: 'Use --headless, or run a virtual display: xvfb-run -a tabctl launch --headless false (see docs/headless-servers.md).',
+          hint: 'Use --headless, or a virtual display: start `Xvfb :99 &` and set DISPLAY=:99, or `xvfb-run -a tabctl launch --headless false --detach false` (xvfb-run ends the display when launch returns; see docs/headless-servers.md).',
         },
       );
     }
@@ -529,7 +529,7 @@ export class LaunchCommand implements CliCommandHandler {
           const tail = await this.#tail(log);
           const text = tail.join('\n');
           const why = /Missing X server|cannot open display|no DISPLAY environment/i.test(text)
-            ? ' It found no display: use --headless or xvfb-run.'
+            ? ' It found no display: use --headless, or start Xvfb and set DISPLAY.'
             : /SingletonLock|ProcessSingleton|already running/i.test(text)
               ? ' Another browser holds the profile: pass another --profile.'
               : '';
