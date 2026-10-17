@@ -187,6 +187,17 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
     expect(ext.requests.map((r) => r.method)).toEqual(['tab.reload', 'tab.back', 'el.click']);
   });
 
+  it('decodes JSON-string step params, as a Gemini tool call sends them', async () => {
+    ext.handler = () => ({ ok: true });
+    const args = { steps: [{ method: 'el_click', params: '{"locator":"e1","tab":"3"}' }] };
+    const run = await env.run(['batch', '--params', JSON.stringify(args)]);
+    expect(run.code).toBe(0);
+    expect(ext.requests[0]).toMatchObject({ method: 'el.click', params: { locator: 'e1', tab: 3 } });
+    const bad = await env.run(['batch', '--params', '{"steps":[{"method":"tab.reload","params":"[1]"}]}']);
+    expect(bad.code).toBe(2);
+    expect(bad.io.json().error?.message).toBe('steps[0].params must be an object');
+  });
+
   it('reads a {steps, stopOnError} document from stdin whatever its key order', async () => {
     ext.handler = (req) => {
       if (req.method === 'tab.reload') throw new TabctlError('E_TIMEOUT', 'slow');

@@ -593,6 +593,26 @@ describe('tabctld (integration)', () => {
       });
     });
 
+    it('accepts step params as a JSON-encoded object (the Gemini tool export sends those)', async () => {
+      const e = await ext();
+      e.handler = (req) => req.method;
+      const client = await t.client();
+      const result = await client.call<{ results: { ok: boolean; error?: { code: string } }[] }>('batch', {
+        steps: [
+          { method: 'tab_navigate', params: '{"url":"https://a.test"}' },
+          { method: 'tab.list', params: '[1]' },
+          { method: 'tab.list', params: '{oops' },
+        ],
+        stopOnError: false,
+      });
+      expect(result.results.map((r) => (r.ok ? 'ok' : r.error?.code))).toEqual([
+        'ok',
+        'E_INVALID_PARAMS',
+        'E_INVALID_PARAMS',
+      ]);
+      expect(e.requests[0]).toMatchObject({ method: 'tab.navigate', params: { url: 'https://a.test' } });
+    });
+
     it('routes all steps to the batch target', async () => {
       const a = await ext(instanceInfo({ instanceId: 'aaaa-1', label: 'a' }));
       const b = await ext(instanceInfo({ instanceId: 'bbbb-2', label: 'b' }));

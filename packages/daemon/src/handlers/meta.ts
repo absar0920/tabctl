@@ -1,4 +1,5 @@
 import {
+  batchStepParams,
   COMMANDS,
   canonicalMethod,
   getCommand,
@@ -11,7 +12,8 @@ import type { CommandContext, DaemonHandler, HandlerModule } from './types.js';
 
 interface BatchStep {
   method: string;
-  params?: Record<string, unknown>;
+  /** An object, or a JSON-encoded object string (the Gemini tool export sends those). */
+  params?: Record<string, unknown> | string;
 }
 
 type StepResult =
@@ -68,14 +70,15 @@ export class MetaHandlers implements HandlerModule {
   ): Promise<{ results: StepResult[]; completed: number; failed: number }> {
     const results: StepResult[] = [];
     let failed = 0;
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
       // Steps may name tool names (`tab_navigate`): MCP and tool-export users only ever see those.
       const method = canonicalMethod(step.method);
       try {
         if (NOT_IN_BATCH.has(method)) {
           throw new TabctlError('E_BAD_REQUEST', `${method} cannot be used as a batch step`);
         }
-        const result = await ctx.call(method, step.params, { inBatch: true });
+        const params = batchStepParams(step.params, `steps[${i}].params`);
+        const result = await ctx.call(method, params, { inBatch: true });
         results.push({ method, ok: true, result });
       } catch (error) {
         failed++;

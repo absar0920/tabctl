@@ -198,7 +198,11 @@ export const metaCommands = [
               minLength: 1,
               description: 'Wire method or tool name, e.g. tab.navigate or tab_navigate.',
             },
-            params: { type: 'object', description: 'Params for that method.' },
+            params: {
+              type: ['object', 'string'],
+              description:
+                'Params for that method: an object, or the same object as a JSON string (for function-calling APIs such as Gemini that cannot declare a free-form object).',
+            },
           },
           required: ['method'],
           additionalProperties: false,

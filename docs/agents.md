@@ -281,7 +281,11 @@ def run_tool(name: str, arguments: str) -> str:
 - **GPT (OpenAI API, Responses or Chat Completions):** `--format openai`. The schemas are plain JSON
   Schema objects. If you use strict mode, check that your SDK accepts optional parameters.
 - **Gemini:** `--format gemini`. Types are upper-cased (`STRING`, `OBJECT`) and one
-  `functionDeclarations` block holds every tool.
+  `functionDeclarations` block holds every tool. Gemini rejects an `OBJECT` with no properties, so
+  tools without arguments (`daemon_status`, `browser_list`, …) have no `parameters`, `batch` declares
+  each step's `params` as a JSON-encoded object string (the daemon decodes it), and the script
+  `args` of `js_eval`, `js_run` and `script_exec` take strings, numbers and booleans only (pass an
+  object as a JSON string and `JSON.parse` it in the script).
 - **Local models (Ollama, llama.cpp, vLLM, LM Studio):** their OpenAI-compatible endpoints take
   `--format openai`. Small models do better with a short tool list, for example
   `tab.open tab.navigate page.map page.text el.click el.fill input.press`. Models without

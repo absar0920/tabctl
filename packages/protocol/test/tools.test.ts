@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  batchStepParams,
   COMMANDS,
+  type GeminiSchema,
   methodFromToolName,
   selectToolCommands,
   TOOL_FORMATS,
@@ -58,6 +60,32 @@ describe('toToolDefinitions', () => {
     expect(text).not.toMatch(/"type":"(string|object|integer|array|boolean|number)"/);
   });
 
+  it('declares no OBJECT without properties (Gemini rejects the whole request for one)', () => {
+    const [tool] = toToolDefinitions('gemini', { includeAll: true });
+    const empty: string[] = [];
+    const walk = (node: GeminiSchema, path: string): void => {
+      if (node.type === 'OBJECT' && Object.keys(node.properties ?? {}).length === 0) empty.push(path);
+      for (const [k, v] of Object.entries(node.properties ?? {})) walk(v, `${path}.${k}`);
+      if (node.items) walk(node.items, `${path}[]`);
+      for (const [i, b] of (node.anyOf ?? []).entries()) walk(b, `${path}|${i}`);
+    };
+    for (const f of tool?.functionDeclarations ?? []) if (f.parameters) walk(f.parameters, f.name);
+    expect(empty).toEqual([]);
+  });
+
+  it('leaves out Gemini parameters for commands without params', () => {
+    const [tool] = toToolDefinitions('gemini', { methods: ['daemon.status', 'tab.open'] });
+    const byName = new Map(tool?.functionDeclarations.map((f) => [f.name, f]));
+    expect(byName.get('daemon_status')).not.toHaveProperty('parameters');
+    expect(byName.get('tab_open')?.parameters?.type).toBe('OBJECT');
+  });
+
+  it('types batch step params as a JSON string for Gemini', () => {
+    const [tool] = toToolDefinitions('gemini', { methods: ['batch'] });
+    const step = tool?.functionDeclarations[0]?.parameters?.properties?.steps?.items;
+    expect(step?.properties?.params).toMatchObject({ type: 'STRING' });
+  });
+
   it('marks MCP annotations from registry flags', () => {
     const byName = new Map(toToolDefinitions('mcp').map((t) => [t.name, t]));
     expect(byName.get('page_map')?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
@@ -83,7 +111,16 @@ describe('toGeminiSchema', () => {
     expect(toGeminiSchema({ type: ['string', 'number'] })).toEqual({
       anyOf: [{ type: 'STRING' }, { type: 'NUMBER' }],
     });
-    expect(toGeminiSchema({ description: 'any' }).anyOf).toHaveLength(4);
+    expect(toGeminiSchema({ description: 'any' })).toEqual({
+      anyOf: [{ type: 'STRING' }, { type: 'NUMBER' }, { type: 'BOOLEAN' }],
+      description: 'any',
+    });
+    expect(toGeminiSchema({ type: ['object', 'string'] })).toEqual({ type: 'STRING' });
+    expect(toGeminiSchema({ type: ['object', 'null'], properties: { a: { type: 'string' } } })).toEqual({
+      type: 'OBJECT',
+      nullable: true,
+      properties: { a: { type: 'STRING' } },
+    });
     expect(toGeminiSchema({ type: 'integer', enum: [1, 2] })).toEqual({ type: 'INTEGER' });
   });
 });
@@ -93,5 +130,24 @@ describe('tool names', () => {
     for (const c of COMMANDS) expect(methodFromToolName(toolName(c.method))).toBe(c.method);
     expect(methodFromToolName('el_scrollIntoView')).toBe('el.scrollIntoView');
     expect(methodFromToolName('nope')).toBeUndefined();
+  });
+});
+
+describe('batchStepParams', () => {
+  it('accepts objects and JSON-encoded object strings', () => {
+    expect(batchStepParams({ url: 'a' })).toEqual({ url: 'a' });
+    expect(batchStepParams('{"url":"a"}')).toEqual({ url: 'a' });
+    expect(batchStepParams(undefined)).toBeUndefined();
+  });
+
+  it('rejects anything else with E_INVALID_PARAMS', () => {
+    for (const bad of ['{nope', '[1]', '"x"', 3, null, [1]]) {
+      expect(() => batchStepParams(bad, 'steps[0].params')).toThrow(
+        expect.objectContaining({
+          code: 'E_INVALID_PARAMS',
+          message: expect.stringContaining('steps[0].params'),
+        }),
+      );
+    }
   });
 });

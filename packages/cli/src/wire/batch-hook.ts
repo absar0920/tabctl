@@ -1,5 +1,5 @@
 import type { BatchResult, BatchStep } from '@tabctl/client';
-import { exitCodeFor, getCommand, methodFromToolName, TabctlError } from '@tabctl/protocol';
+import { batchStepParams, exitCodeFor, getCommand, methodFromToolName, TabctlError } from '@tabctl/protocol';
 import { parseArgv } from '../argv/parser.js';
 import { shellSplit } from '../argv/shell-split.js';
 import type { Io } from '../io.js';
@@ -139,12 +139,10 @@ export class BatchHook implements CommandHook {
       const method = getCommand(name) ? name : (methodFromToolName(name) ?? name);
       const command = getCommand(method);
       // Unknown methods are left to the daemon, which answers with a "did you mean" hint.
-      if (!command) return { step: { method, params: (params ?? {}) as Record<string, unknown> } };
+      const decoded = batchStepParams(params, `steps[${i}].params`) ?? {};
+      if (!command) return { step: { method, params: decoded } };
       if (NOT_IN_BATCH.has(method)) throw invalid(`${method} cannot be a batch step`);
-      if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) {
-        throw invalid(`steps[${i}].params must be an object`);
-      }
-      return { step: { method, params: validateParams(command, (params ?? {}) as Record<string, unknown>) } };
+      return { step: { method, params: validateParams(command, decoded) } };
     });
   }
 

@@ -1,3 +1,4 @@
+import { TabctlError } from './errors.js';
 import { COMMANDS, getCommand } from './registry/index.js';
 import type { CommandSpec } from './registry/types.js';
 import { cloneJson, type JsonSchema, type ObjectSchema } from './schema.js';
@@ -43,7 +44,8 @@ export interface GeminiSchema {
 export interface GeminiFunctionDeclaration {
   name: string;
   description: string;
-  parameters: GeminiSchema;
+  /** Left out for commands without parameters: Gemini rejects an OBJECT with no properties. */
+  parameters?: GeminiSchema;
 }
 
 /** One Gemini `Tool` holding every function declaration. */
@@ -106,6 +108,31 @@ export function canonicalMethod(name: string): string {
   return getCommand(name) ? name : (methodFromToolName(name) ?? name);
 }
 
+/**
+ * A batch step's `params` as the method's params object. Steps may carry them as a JSON-encoded
+ * object string: Gemini function declarations cannot declare a free-form object, so the Gemini
+ * export types `steps[].params` as a STRING (SPEC §2). Throws E_INVALID_PARAMS for anything else.
+ */
+export function batchStepParams(params: unknown, where = 'params'): Record<string, unknown> | undefined {
+  let value = params;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch (error) {
+      throw new TabctlError('E_INVALID_PARAMS', `${where} is not valid JSON: ${(error as Error).message}`, {
+        hint: 'Give params as an object, or as a JSON-encoded object string.',
+      });
+    }
+  }
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new TabctlError('E_INVALID_PARAMS', `${where} must be an object`, {
+      hint: 'Give params as an object, or as a JSON-encoded object string.',
+    });
+  }
+  return value as Record<string, unknown>;
+}
+
 /** Commands selected by the export options, in registry order. */
 export function selectToolCommands(options: ToolExportOptions = {}): CommandSpec[] {
   const { methods, includeAll = false } = options;
@@ -137,21 +164,31 @@ const GEMINI_TYPES = {
   array: 'ARRAY',
 } as const;
 
-/** Converts a JSON schema to Gemini's OpenAPI-subset `Schema`. */
+/** A bare OBJECT (no properties): Gemini rejects it with "properties: should be non-empty for OBJECT type". */
+const isEmptyGeminiObject = (s: GeminiSchema): boolean =>
+  s.type === 'OBJECT' && Object.keys(s.properties ?? {}).length === 0;
+
+/**
+ * Converts a JSON schema to Gemini's OpenAPI-subset `Schema`. Gemini cannot declare a free-form
+ * object, so an untyped value becomes STRING | NUMBER | BOOLEAN, and the free-form object branch of a
+ * union is dropped (`batch` takes `steps[].params` as a JSON string for exactly this reason).
+ */
 export function toGeminiSchema(schema: JsonSchema): GeminiSchema {
   const out: GeminiSchema = {};
   const types =
     schema.type === undefined ? [] : typeof schema.type === 'string' ? [schema.type] : [...schema.type];
   const nonNull = types.filter((t) => t !== 'null');
   if (types.includes('null')) out.nullable = true;
-  if (nonNull.length === 0) {
-    // Untyped (any JSON value): Gemini needs explicit alternatives.
-    out.anyOf = [{ type: 'STRING' }, { type: 'NUMBER' }, { type: 'BOOLEAN' }, { type: 'OBJECT' }];
-  } else if (nonNull.length === 1) {
-    out.type = GEMINI_TYPES[nonNull[0] as keyof typeof GEMINI_TYPES];
-  } else {
-    out.anyOf = nonNull.map((t) => ({ type: GEMINI_TYPES[t as keyof typeof GEMINI_TYPES] }));
-  }
+  const branches: GeminiSchema[] =
+    nonNull.length === 0
+      ? // Untyped (any JSON value): Gemini needs explicit alternatives.
+        [{ type: 'STRING' }, { type: 'NUMBER' }, { type: 'BOOLEAN' }]
+      : nonNull.map((t) => ({ type: GEMINI_TYPES[t as keyof typeof GEMINI_TYPES] }));
+  // In a union, a bare object branch can only be free-form: drop it (it has no properties to keep).
+  const kept =
+    branches.length > 1 && !schema.properties ? branches.filter((b) => !isEmptyGeminiObject(b)) : branches;
+  if (kept.length === 1) out.type = kept[0]?.type;
+  else out.anyOf = kept;
   if (schema.description !== undefined) out.description = schema.description;
   if (schema.enum?.every((v) => typeof v === 'string')) out.enum = [...(schema.enum as string[])];
   if (schema.default !== undefined) out.default = schema.default;
@@ -193,7 +230,7 @@ export function toToolDefinitions<F extends ToolFormat>(
         functionDeclarations: commands.map((c) => ({
           name: toolName(c.method),
           description: toolDescription(c),
-          parameters: toGeminiSchema(c.params),
+          ...(Object.keys(c.params.properties).length > 0 && { parameters: toGeminiSchema(c.params) }),
         })),
       },
     ],

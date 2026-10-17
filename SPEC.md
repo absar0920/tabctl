@@ -145,7 +145,9 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   serialized once per fan-out; subscribers with > 8 MiB unsent data miss events.
 * **Batch.** Steps run sequentially through the same validation/routing, all against the batch's
   `target`, sharing the batch's time budget. A step's `method` may be a tool name (`tab_navigate`; MCP and
-  tool-export users only see those); results report the wire method. `batch`, `events.subscribe` and `daemon.stop` are not
+  tool-export users only see those); results report the wire method. A step's `params` may also be a
+  JSON-encoded object string (the Gemini tool export declares it so, since Gemini cannot declare a
+  free-form object); a string that is not a JSON object fails that step with `E_INVALID_PARAMS`. `batch`, `events.subscribe` and `daemon.stop` are not
   allowed as steps (`E_BAD_REQUEST`). Result: `completed` = steps executed, `failed` = failed steps. A
   batch that runs out of time still answers with this result: the step that was running (or could not
   start) fails with `E_TIMEOUT` and no further step runs, whatever `stopOnError` says.
@@ -524,7 +526,7 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
   that `download.url` did not start, else the next one; result as a `download.list` entry).
 
 **meta** [D]
-- `batch {steps: [{method, params}], stopOnError?=true}` (CLI: `tabctl batch < steps.json` or `tabctl batch -e "goto https://x" -e "map"`). One round-trip for many steps.
+- `batch {steps: [{method, params (object or JSON-object string)}], stopOnError?=true}` (CLI: `tabctl batch < steps.json` or `tabctl batch -e "goto https://x" -e "map"`). One round-trip for many steps.
 - `schema {method?}` (`tabctl schema`) — JSON-schema registry for agents.
 - `tools {format: 'openai'|'anthropic'|'gemini'|'mcp'|'json-schema'}` (`tabctl tools --format openai`) — export tool definitions so any LLM framework can call tabctl.
 

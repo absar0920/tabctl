@@ -129,8 +129,11 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
                 "type": "string",
               },
               "params": {
-                "description": "Params for that method.",
-                "type": "object",
+                "description": "Params for that method: an object, or the same object as a JSON string (for function-calling APIs such as Gemini that cannot declare a free-form object).",
+                "type": [
+                  "object",
+                  "string",
+                ],
               },
             },
             "required": [
@@ -286,8 +289,8 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
                     "type": "STRING",
                   },
                   "params": {
-                    "description": "Params for that method.",
-                    "type": "OBJECT",
+                    "description": "Params for that method: an object, or the same object as a JSON string (for function-calling APIs such as Gemini that cannot declare a free-form object).",
+                    "type": "STRING",
                   },
                 },
                 "required": [
@@ -442,8 +445,11 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
                 "type": "string",
               },
               "params": {
-                "description": "Params for that method.",
-                "type": "object",
+                "description": "Params for that method: an object, or the same object as a JSON string (for function-calling APIs such as Gemini that cannot declare a free-form object).",
+                "type": [
+                  "object",
+                  "string",
+                ],
               },
             },
             "required": [
@@ -626,8 +632,11 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
                 "type": "string",
               },
               "params": {
-                "description": "Params for that method.",
-                "type": "object",
+                "description": "Params for that method: an object, or the same object as a JSON string (for function-calling APIs such as Gemini that cannot declare a free-form object).",
+                "type": [
+                  "object",
+                  "string",
+                ],
               },
             },
             "required": [
@@ -793,8 +802,11 @@ Returns: {results: [{method, ok, result? | error?}], completed, failed}",
                   "type": "string",
                 },
                 "params": {
-                  "description": "Params for that method.",
-                  "type": "object",
+                  "description": "Params for that method: an object, or the same object as a JSON string (for function-calling APIs such as Gemini that cannot declare a free-form object).",
+                  "type": [
+                    "object",
+                    "string",
+                  ],
                 },
               },
               "required": [

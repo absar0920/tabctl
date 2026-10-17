@@ -1,4 +1,5 @@
 import {
+  batchStepParams,
   COMMANDS,
   type CommandSpec,
   canonicalMethod,
@@ -209,7 +210,12 @@ export class DefaultRouter implements Router {
     for (const step of steps as { method?: unknown; params?: unknown }[]) {
       const spec = typeof step?.method === 'string' ? getCommand(canonicalMethod(step.method)) : undefined;
       if (!spec) continue;
-      const raw = typeof step.params === 'object' && step.params !== null ? step.params : {};
+      let raw: object = {};
+      try {
+        raw = batchStepParams(step.params) ?? {};
+      } catch {
+        // A malformed step fails when it runs; it adds no budget.
+      }
       const checked = validate<Record<string, unknown>>(spec.params, raw);
       total += ownBudget(checked.ok ? checked.value : (raw as Record<string, unknown>));
     }

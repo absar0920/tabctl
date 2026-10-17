@@ -26,6 +26,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `tools --format gemini` no longer declares an `OBJECT` without properties, which Gemini rejects
+  for the whole request. Tools without arguments have no `parameters`, script `args` drop the
+  object alternative, and `batch` steps may give `params` as a JSON-encoded object string.
 - A download from the user's own tab on the same page as an agent tab is no longer attributed to the
   agent (its URL and local path were sent to clients).
 - `tabctl mcp` only runs the tools it lists (`daemon_stop` and `events_subscribe` were callable), and a
