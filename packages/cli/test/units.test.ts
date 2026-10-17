@@ -245,8 +245,13 @@ describe('SystemBrowserFinder', () => {
     chmodSync(plain, 0o755);
     expect(snapName(plain)).toBeUndefined();
     expect(snapName(join(bin, 'missing'))).toBeUndefined();
+    // Two ways to the same snap (both wrappers) are listed once.
+    const second = join(bin, 'chromium');
+    writeFileSync(second, '#!/bin/sh\nexec /snap/bin/chromium "$@"\n');
+    chmodSync(second, 0o755);
     const finder = new SystemBrowserFinder({ PATH: bin }, '/none');
-    expect(finder.find('chromium')).toMatchObject({ path: wrapper, snap: 'chromium' });
+    expect(finder.find('chromium')).toMatchObject({ path: second, snap: 'chromium' });
+    expect(finder.findAll().filter((b) => b.snap === 'chromium')).toHaveLength(1);
     expect(finder.find('vivaldi')?.snap).toBeUndefined();
   });
 });

@@ -301,13 +301,13 @@ export class SystemBrowserFinder implements BrowserFinder {
     const seen = new Set<string>();
     const add = (c: Omit<BrowserBinary, 'path'>, path: string) => {
       if (!executable(path)) return;
-      // /bin -> /usr/bin and similar symlinks would list one browser twice.
-      // Every /snap/bin entry is a symlink to /usr/bin/snap, which tells snaps apart by argv[0].
-      const resolved = realpathSync(path);
-      const real = resolved === SNAP_LAUNCHER ? path : resolved;
-      if (seen.has(real)) return;
-      seen.add(real);
+      // /bin -> /usr/bin and similar symlinks would list one browser twice, and so would a snap
+      // reached through /snap/bin and a wrapper script (every /snap/bin entry is a symlink to
+      // /usr/bin/snap, which tells snaps apart by argv[0]): one entry per real file or snap.
       const snap = snapName(path);
+      const key = snap ? `snap:${snap}` : realpathSync(path);
+      if (seen.has(key)) return;
+      seen.add(key);
       found.push(snap ? { ...c, path, snap } : { ...c, path });
     };
     const override = this.#env[ENV.chrome];
