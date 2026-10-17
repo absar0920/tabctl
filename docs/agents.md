@@ -6,11 +6,11 @@ browser. There are three ways in. Pick one per agent:
 | Your agent… | Use | Section |
 |---|---|---|
 | runs shell commands (Claude Code, Codex CLI, Aider, OpenHands, a custom loop) | the `tabctl` CLI | [Shell agents](#shell-agents) |
-| speaks MCP (Claude Desktop/Code, Cursor, Windsurf, Zed, Cline…) | `tabctl mcp` | [MCP](#mcp) |
+| speaks MCP (Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Codex, Gemini CLI, Zed, Cline…) | `tabctl mcp` | [MCP](#mcp) |
 | uses function calling through an API (OpenAI, Anthropic, Gemini, local models) | `tabctl tools` | [Tool export](#tool-export) |
 
 All three run the same commands from the same registry, with the same parameters and results.
-`docs/cli-reference.md` lists every one of them.
+[cli-reference.md](cli-reference.md) lists every one of them.
 
 Before an agent starts, a browser with the extension must be connected: `tabctl status` lists the
 connected instances. On a server, `tabctl launch --headless` starts one (see
@@ -38,8 +38,8 @@ Agents work best with this loop:
    Every action waits up to 5 s for the element to be visible, enabled, stable and not covered,
    and scrolls it into view first.
 4. **Map again** after anything that changes the page. Refs expire when the page navigates: an
-   old ref fails with `E_REF_NOT_FOUND` (exit code 6) and the hint "run tabctl map again". It never
-   silently hits a different element.
+   old ref fails with `E_REF_NOT_FOUND` (exit code 6) and the hint "Run `tabctl map` again to get
+   fresh refs.". It never silently hits a different element.
 
 Read content with `tabctl text --raw` (visible text) or `tabctl md --raw` (Markdown). Both return
 chunks: the JSON result has `length`, `offset`, `nextOffset` and `truncated`, and
@@ -172,6 +172,8 @@ You can control a real web browser with the `tabctl` command. Rules:
   `tabctl select e5g32 Pro`, `tabctl check e6g32`, `tabctl press Enter`, `tabctl scroll --to bottom`.
 - After a navigation or any big page change, run `tabctl map --raw` again: old refs stop working
   (E_REF_NOT_FOUND). Never guess refs.
+- A click that starts a navigation returns before the new page loads: run `tabctl wait url "<part of
+  the new URL>"` or `tabctl wait text "<text on the new page>"` before mapping again.
 - Read content with `tabctl text --raw` or `tabctl md --raw`. If the result is cut, continue with
   `--offset <n>`. Search with `tabctl find "<text>"`.
 - Navigation results include `httpStatus` (a 404 page is an error page, not content) and `navigated`
@@ -185,14 +187,59 @@ You can control a real web browser with the `tabctl` command. Rules:
 
 ## MCP
 
-`tabctl mcp` is an MCP server on stdio. It exposes every agent-facing command as a tool. Tool names
-are the method names with `_` in place of `.` (`tab_open`, `page_map`, `el_click`).
+`tabctl mcp` is an MCP server on stdio. It exposes every agent-facing command (103 of them) as a
+tool. Tool names are the method names with `_` in place of `.` (`tab_open`, `page_map`, `el_click`).
+Every client below starts it the same way: command `tabctl`, arguments `["mcp"]`.
+
+Two things to get right in every client:
+
+- **PATH.** GUI apps (Claude Desktop, Cursor, …) often do not see your shell's PATH. Use absolute
+  paths: `"command": "/usr/bin/node"` (or wherever `which node` points) and
+  `"args": ["/path/to/tabctl/packages/cli/dist/tabctl.mjs", "mcp"]`, or the absolute path of the
+  `tabctl` symlink if `node` is on the system PATH.
+- **Which browser.** With several browser instances connected, pin one: add `"--browser", "<label>"`
+  to the arguments, or set the environment variable `TABCTL_BROWSER`.
+
+**Claude Code**
 
 ```sh
-claude mcp add tabctl -- tabctl mcp
+claude mcp add tabctl -- tabctl mcp                       # this project only
+claude mcp add -s user tabctl -- tabctl mcp               # every project
+claude mcp add -s project tabctl -e TABCTL_BROWSER=work -- tabctl mcp   # shared via .mcp.json
 ```
 
-For clients configured through JSON (Claude Desktop, Cursor, Windsurf…):
+The last one writes this `.mcp.json` (Claude Code asks once before it starts a project server):
+
+```json
+{
+  "mcpServers": {
+    "tabctl": {
+      "type": "stdio",
+      "command": "tabctl",
+      "args": ["mcp"],
+      "env": { "TABCTL_BROWSER": "work" }
+    }
+  }
+}
+```
+
+**Claude Desktop** (`claude_desktop_config.json`: *Settings → Developer → Edit Config*; on macOS
+`~/Library/Application Support/Claude/`, on Windows `%APPDATA%\Claude\`):
+
+```json
+{
+  "mcpServers": {
+    "tabctl": {
+      "command": "/usr/local/bin/node",
+      "args": ["/Users/me/tabctl/packages/cli/dist/tabctl.mjs", "mcp"]
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project), **Windsurf**
+(`~/.codeium/windsurf/mcp_config.json`), **Gemini CLI** (`~/.gemini/settings.json`) and most other
+clients use the same `mcpServers` shape:
 
 ```json
 {
@@ -202,10 +249,33 @@ For clients configured through JSON (Claude Desktop, Cursor, Windsurf…):
 }
 ```
 
-Use the absolute path to the CLI if `tabctl` is not on the client's PATH
-(`/path/to/tabctl/packages/cli/dist/tabctl.mjs` is executable).
+**VS Code** (GitHub Copilot agent mode, `.vscode/mcp.json`):
 
-`tabctl mcp --browser <selector>` pins one browser instance when several are connected.
+```json
+{
+  "servers": {
+    "tabctl": { "type": "stdio", "command": "tabctl", "args": ["mcp"] }
+  }
+}
+```
+
+**Codex CLI** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.tabctl]
+command = "tabctl"
+args = ["mcp"]
+```
+
+Other clients (Zed, Cline, Continue, LibreChat, …): add a *stdio* server with command `tabctl` and
+argument `mcp` in their MCP settings. When the client and the browser are on different machines, run
+`tabctl --no-autostart mcp` where the client runs, with `TABCTL_URL` and `TABCTL_TOKEN` pointing at
+the daemon through an SSH tunnel ([headless-servers.md](headless-servers.md#remote-access)).
+
+The `claude mcp add` commands and the resulting `.mcp.json` above were checked with Claude Code. The
+server itself is covered by an end-to-end test that drives it through the MCP SDK client. The other
+file locations follow each client's documentation at the time of writing: if a client has moved its
+config file, the server entry stays the same.
 
 What MCP adds on top of the CLI:
 
@@ -290,6 +360,68 @@ def run_tool(name: str, arguments: str) -> str:
   `--format openai`. Small models do better with a short tool list, for example
   `tab.open tab.navigate page.map page.text el.click el.fill input.press`. Models without
   function calling can use the CLI as a shell agent with the system-prompt snippet above.
+
+## Best practices
+
+These hold whichever way the agent reaches tabctl.
+
+**The loop.**
+- Map, act, map again. Map after every navigation and after actions that change the page (opening a
+  dialog, adding rows). Do not map after every keystroke: a ref stays valid as long as its element
+  stays in the document, and an element keeps its ref across maps.
+- A click that navigates returns as soon as the click is done. Follow it with `wait url`, `wait text`
+  or `wait-for <locator>`, then map. `goto` and `open` wait for the load by themselves (`--wait`).
+- Never guess refs or reuse refs from an earlier page. On `E_REF_NOT_FOUND`, map again.
+
+**Tokens.**
+- Use `--raw` for `map`, `text` and `md` from a shell. MCP already returns them as plain text.
+- Narrow the map: `--within <ref|selector>` for one region, `--viewport-only` for what is on screen,
+  `--max <n>` to cap it. `map --all` adds text blocks and is much larger; prefer `text` or `md` for
+  reading.
+- Read long pages in chunks with `--max-chars` and `--offset`, or search with `find "<text>"`, which
+  returns refs.
+- Export only the tools an agent needs (`tabctl tools … tab. page. el. input. wait. batch`).
+
+**Locators.**
+- Refs are the most precise. For a scripted flow that must survive reloads, use `role=` locators:
+  `role=textbox[name="Email"]`, `role=button[name="Sign in"s]` (exact).
+- `text=` matches the smallest element containing the text, usually a label rather than the input
+  next to it. Do not `fill` a `text=` locator.
+- Treat a result's `warning` (the locator matched several elements) as a reason to map and use a ref.
+
+**Waits and timeouts.**
+- Element actions auto-wait up to 5 s (`--timeout-ms`). Slow pages: raise that, not `--timeout`
+  (the whole request's budget, which grows with `--timeout-ms` anyway).
+- `wait idle` and `--wait networkidle` never finish on pages with long polling or beacons: prefer
+  `wait text`, `wait-for` or `wait url` for the thing you actually need.
+- Before an action that opens `confirm()` or `prompt()`, set `dialog policy accept` (or `dismiss`).
+  Otherwise page commands fail with `E_DIALOG_OPEN` until `dialog accept` or `dialog dismiss`.
+
+**Screenshots.**
+- `map` and `text` are cheaper and more precise than an image. Take a screenshot when layout,
+  images or canvas content matter, or to confirm a visual result.
+- `screenshot --locator <ref>` captures one element. `--format jpeg --quality 60` makes the file
+  much smaller. `--full-page` needs Chromium (the debugger).
+- Through MCP, `capture_screenshot` returns an image block the model can see directly. From a shell,
+  the agent gets a file path, so pass the file to a vision-capable model.
+
+**Throughput.**
+- Batch sequences you already know: `batch -e "goto …" -e "wait text …" -e "map --max 60"` is one
+  round trip. Keep decisions (which ref to click) outside the batch.
+- Several agents at once: give each one its own browser instance (`tabctl launch --profile … --label
+  …` and `--browser <label>`), since commands without `--tab` act on the group's current tab.
+
+**Checking results.**
+- Navigation results carry `httpStatus` (a 404 page is still a page) and `navigated` (false = nothing
+  happened).
+- Act on exit codes: 4 means no browser (ask the human), 5 means the tab is not the agent's, 6 means
+  map again, 7 means wait longer or check the page, 13 means a dialog is open.
+
+**Logins and safety.**
+- Use a dedicated profile (what `tabctl launch` gives you) and let a human sign in there once:
+  sessions persist in the profile. Do not put tabs with sensitive sessions into an agent group.
+- The human can stop everything with **Pause agent control** in the extension popup. Commands then
+  fail with `E_PERMISSION`: stop and ask, do not retry in a loop.
 
 ## Node SDK
 

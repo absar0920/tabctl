@@ -37,7 +37,9 @@ The extension proves it knows the token without sending it, and so does the daem
 So a process that squats the daemon's port while tabctld is down gets neither the token nor the
 browser. Pairing is required by default (`requireExtensionToken`). A loopback daemon may turn it off
 (`tabctl config set requireExtensionToken false`), and then extensions without a token connect
-unverified. The popup shows that.
+unverified: the popup and the options page add *unverified daemon: no pairing token* to the
+connection state. A wrong proof is refused either way, and an extension `hello` that carries the raw
+token is refused too. A non-loopback daemon always requires pairing.
 
 `tabctl launch` writes the token into a per-profile copy of the extension (`bootstrap.json`).
 Treat browser profiles created by `launch` like the token file.

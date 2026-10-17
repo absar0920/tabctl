@@ -59,7 +59,7 @@ What `launch` does:
 - copies the extension into the profile with a `bootstrap.json` that holds the pairing token (plus
   the daemon URL when it is not the default, and `--label`);
 - Chromium: `--headless=new` with a 1280x960 window (the toolbar is laid out even headless, so pages get
-  a viewport of about 1280x760; override with `--arg=--window-size=W,H`), `--load-extension`, and
+  a viewport of about 1280x720 to 1280x760; override with `--arg=--window-size=W,H`), `--load-extension`, and
   `--no-sandbox` only when the sandbox cannot work
   (running as root, or unprivileged user namespaces disabled; it also retries once after a
   "No usable sandbox" crash);
@@ -90,9 +90,16 @@ export DISPLAY=:99
 tabctl launch                      # not headless
 ```
 
-Start Xvfb yourself rather than wrapping `tabctl launch` in `xvfb-run`: `launch` returns as soon
-as the browser is connected, and `xvfb-run` would then tear the display down. Use
-`xvfb-run -a tabctl launch --detach false` if you want both to end together.
+Start Xvfb yourself rather than wrapping a plain `tabctl launch` in `xvfb-run`: `launch` returns as
+soon as the browser is connected, and `xvfb-run` then tears the display down, taking the browser
+with it. If you want both to live and end together, keep `launch` attached:
+
+```sh
+xvfb-run -a tabctl launch --headless false --detach false   # Ctrl-C closes the browser and the display
+```
+
+On a machine without a display, `tabctl launch` alone goes headless, so `--headless false` is needed
+to get a headed browser under `xvfb-run`.
 
 `tabctl doctor` reports whether a display is available.
 
@@ -120,17 +127,74 @@ WantedBy=default.target
 
 The daemon speaks plain `ws://` and binds `127.0.0.1`. **Do not expose it on a public interface.**
 The client token and every page byte would cross the network unencrypted, which is why a
-non-loopback `--host` is refused unless you pass `--insecure-remote`. To drive the server's browser
-from your laptop, tunnel instead:
+non-loopback `--host` is refused unless you pass `--insecure-remote`. Keep the daemon on loopback and
+carry the connection over SSH instead. Both directions work.
+
+### Agent on your laptop, browser on the server
+
+The daemon and the browser run on the server. The CLI (or `tabctl mcp`) runs on your laptop and
+reaches the daemon through a local port forward:
 
 ```sh
-ssh -N -L 47321:127.0.0.1:47321 me@server &
+# laptop
+ssh -N -L 47321:127.0.0.1:47321 me@server &           # laptop:47321 -> server's daemon
 export TABCTL_TOKEN="$(ssh me@server cat ~/.config/tabctl/token)"
 tabctl --no-autostart status
 ```
 
-The other supported setup is a TLS-terminating reverse proxy (`wss://`) in front of the loopback
-daemon, with `--daemon-url wss://host/…` on clients. See [security.md](security.md).
+Always pass `--no-autostart` through a tunnel. A loopback address looks local to the CLI, so when
+nothing answers (the tunnel is down) it would start a daemon of its own on that port, which then
+blocks the tunnel. With the flag you get `E_DAEMON_UNAVAILABLE` (exit 12) instead. Without the token
+you get `E_UNAUTHORIZED` (exit 3): `Missing token`.
+
+If you also run a local daemon, forward another port and point the CLI at it:
+
+```sh
+ssh -N -L 47322:127.0.0.1:47321 me@server &
+export TABCTL_URL=ws://127.0.0.1:47322 TABCTL_TOKEN="$(ssh me@server cat ~/.config/tabctl/token)"
+tabctl --no-autostart status
+```
+
+### Browser on your desktop, daemon on the server
+
+Here the agent runs on the server (next to the daemon) but drives a browser on your desktop, for
+example one where you are signed in. The extension dials *out*, so forward a desktop port to the
+server's daemon, and point the extension at it:
+
+```sh
+# desktop
+ssh -N -L 47322:127.0.0.1:47321 me@server &
+```
+
+- **Your everyday browser:** in the extension options set **Daemon URL** to
+  `ws://127.0.0.1:47322/ext` and paste the *server's* token (`ssh me@server cat
+  ~/.config/tabctl/token`) as **Pairing token**.
+- **A separate browser started by `tabctl launch`** (needs the repository built on the desktop too):
+
+  ```sh
+  export TABCTL_URL=ws://127.0.0.1:47322 TABCTL_TOKEN="$(ssh me@server cat ~/.config/tabctl/token)"
+  tabctl --no-autostart launch --label desktop
+  ```
+
+  `launch` writes the URL it reached the daemon through (`ws://127.0.0.1:47322/ext`) and the token into
+  the profile's copy of the extension, so the browser dials the server through the same tunnel.
+
+On the server, the new instance shows up like a local one: `tabctl -b desktop open https://…`. When
+the tunnel drops, the instance disconnects; once it is back, the extension reconnects by itself
+(within a few seconds; **Reconnect** in the popup forces it). Keep the tunnel up with `autossh` or a
+systemd unit if you rely on it.
+
+This setup was checked with a TCP forwarder standing in for `ssh -L`: the launched browser connected
+through it, disappeared from `tabctl browsers` when the forwarder stopped, and was back about 8 s
+after it restarted.
+
+### TLS instead of SSH
+
+The other supported setup is a TLS-terminating reverse proxy (nginx, Caddy, …) in front of the
+loopback daemon. It forwards WebSocket upgrades for `/client` and `/ext` to `127.0.0.1:47321`.
+Clients use `--daemon-url wss://host/…` (or `TABCTL_URL`), extensions use `wss://host/…/ext` as
+**Daemon URL**. Pairing still applies, so a proxy exposed to the internet admits only clients that
+hold the token and extensions that prove they know it. See [security.md](security.md).
 
 ## Configuration and environment
 

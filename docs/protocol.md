@@ -1,7 +1,7 @@
 # Wire protocol (v1)
 
-You only need this page to write your own client or extension. Agents should use the CLI, MCP or
-tool export ([agents.md](agents.md)), and Node programs `@tabctl/client`. The binding definition is
+You only need this page to write your own client (in any language) or extension. Agents should use
+the CLI, MCP or tool export ([agents.md](agents.md)), and Node programs `@tabctl/client`. The binding definition is
 [SPEC.md §2](../SPEC.md#2-wire-protocol-v1). The types live in `packages/protocol/src/frames.ts`.
 
 ## Transport
@@ -85,7 +85,7 @@ data misses events.
 | `instance.connected` / `instance.disconnected` | `InstanceInfo` / `{instanceId}` |
 | `group.created` / `group.released` | `{groupId, title, color, windowId}` / `{groupId}` |
 | `tab.created`, `tab.updated` | `{tabId, …tab info}` |
-| `tab.navigated` / `tab.removed` | `{tabId, url}` / `{tabId}` |
+| `tab.navigated` / `tab.removed` | `{tabId, url}` / `{tabId, groupId}` |
 | `console.message` | `{tabId, level, text, ts}` (while console capture is on) |
 | `network.request` | a request log entry (while network capture is on) |
 | `dialog.opened` | `{tabId, type, message, handled}` |
@@ -111,6 +111,166 @@ The list is `EVENTS` in `packages/protocol/src/events.ts`.
 | `E_PERMISSION` | 11 | paused, privileged URL, or foreign debugger |
 | `E_DAEMON_UNAVAILABLE` | 12 | client cannot reach the daemon |
 | `E_DIALOG_OPEN` | 13 | a JavaScript dialog blocks the page |
+
+## Writing a client in any language
+
+Any language with a WebSocket library (or a TCP socket and the few lines of framing below) can talk
+to the daemon. The steps:
+
+1. **Find the daemon.** `ws://127.0.0.1:47321/client` by default. A client should honour `TABCTL_URL`,
+   or `TABCTL_HOST`/`TABCTL_PORT`, the way the CLI does.
+2. **Read the token** from `TABCTL_TOKEN`, else the token file `token` in the config dir
+   (`$TABCTL_CONFIG_DIR`, else `$XDG_CONFIG_HOME/tabctl`, else `~/.config/tabctl`). The daemon creates
+   it on its first start. Do not send an HTTP `Origin` header of a web page: those are refused.
+3. **Send `hello`** as the first frame and wait for `welcome`. A failed handshake answers
+   `{t:'res', id:'hello', ok:false, error}` and closes the connection (`4401` for a bad token).
+4. **Send `req` frames** with ids of your choice and match the `res` frames by id. Several requests may
+   be in flight on one connection. Pass `target` to pick a browser instance and `timeoutMs` to change
+   the budget.
+5. **Answer WebSocket pings** (most libraries do this for you). The daemon drops a connection that
+   stays silent for 20 s, so a long-lived client should have traffic or answer pings.
+
+`tabctl schema --raw` prints every method with its params schema, which is what you need to generate
+typed bindings.
+
+This is a real exchange (the token is shortened), with a request routed to one instance and one that
+fails:
+
+```
+→ {"t": "hello", "v": 1, "role": "client", "token": "<64 hex chars>", "client": {"name": "python-example", "version": "0.1"}}
+← {"t": "welcome", "v": 1, "daemonVersion": "0.1.0"}
+→ {"t": "req", "id": "1", "method": "tab.info", "params": {}, "target": "chromium-56b9"}
+← {"t": "res", "id": "1", "ok": true, "result": {"id": 889641874, "title": "Example Domain", "url": "https://example.com/", "active": false, "status": "complete", "groupId": 56667224, "windowId": 889641867, "pinned": false, "muted": false, "current": true}}
+→ {"t": "req", "id": "2", "method": "tab.nope", "params": {}}
+← {"t": "res", "id": "2", "ok": false, "error": {"code": "E_UNKNOWN_METHOD", "message": "Unknown method \"tab.nope\"", "hint": "Did you mean \"tab.open\"? See `tabctl schema`."}}
+```
+
+### A minimal Python client (standard library only)
+
+This client implements just enough of RFC 6455 to talk to a local daemon, with no third-party
+package. With the `websockets` package, the transport shrinks to a few lines, but the frames stay the
+same.
+
+```python
+"""Minimal tabctl client: Python standard library only (RFC 6455 WebSocket over a socket)."""
+import base64, json, os, socket, struct, sys
+
+def config_dir():
+    return os.environ.get("TABCTL_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tabctl")
+
+class Tabctl:
+    def __init__(self, host="127.0.0.1", port=int(os.environ.get("TABCTL_PORT", 47321)), token=None):
+        token = token or os.environ.get("TABCTL_TOKEN") or open(os.path.join(config_dir(), "token")).read().strip()
+        self.sock = socket.create_connection((host, port))
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET /client HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += self.sock.recv(1)
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise RuntimeError(head.decode())
+        self.next_id = 0
+        self.send({"t": "hello", "v": 1, "role": "client", "token": token,
+                   "client": {"name": "python-example", "version": "0.1"}})
+        welcome = self.recv()
+        if welcome.get("t") != "welcome":
+            raise RuntimeError(welcome["error"])  # {t:'res', id:'hello', ok:false, error}
+        self.daemon_version = welcome["daemonVersion"]
+
+    def send(self, frame):
+        data = json.dumps(frame).encode()
+        n = len(data)
+        header = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else
+                                  bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
+                                  bytes([0x80 | 127]) + struct.pack(">Q", n))
+        mask = os.urandom(4)  # clients must mask every frame
+        self.sock.sendall(header + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _read(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("daemon closed the connection")
+            buf += chunk
+        return buf
+
+    def recv(self):
+        message = b""
+        while True:
+            b0, b1 = self._read(2)
+            n = b1 & 0x7F
+            if n == 126: n = struct.unpack(">H", self._read(2))[0]
+            if n == 127: n = struct.unpack(">Q", self._read(8))[0]
+            payload = self._read(n)  # server frames are never masked
+            opcode = b0 & 0x0F
+            if opcode == 0x8: raise ConnectionError(f"closed: {payload[:2].hex()} {payload[2:].decode()}")
+            if opcode == 0x9:  # WebSocket ping: answer with a masked pong
+                mask = os.urandom(4)
+                self.sock.sendall(bytes([0x8A, 0x80 | n]) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+                continue
+            message += payload
+            if b0 & 0x80:  # FIN: the message is complete
+                return json.loads(message)
+
+    def call(self, method, params=None, target=None):
+        self.next_id += 1
+        req = {"t": "req", "id": str(self.next_id), "method": method, "params": params or {}}
+        if target: req["target"] = target
+        self.send(req)
+        while True:
+            frame = self.recv()
+            if frame.get("t") == "res" and frame["id"] == req["id"]:
+                if frame["ok"]: return frame["result"]
+                raise RuntimeError(f"{frame['error']['code']}: {frame['error']['message']}")
+
+if __name__ == "__main__":
+    tc = Tabctl()
+    print("daemon", tc.daemon_version)
+    tab = tc.call("tab.open", {"url": sys.argv[1] if len(sys.argv) > 1 else "https://example.com"})
+    print("opened tab", tab["id"], tab["title"])
+    print(tc.call("page.map")["text"])
+    try:
+        tc.call("el.click", {"locator": "e999zzz", "timeoutMs": 500})
+    except RuntimeError as e:
+        print("error:", e)
+    tc.call("tab.close", {"tab": tab["id"]})
+```
+
+Running it against a headless browser started with `tabctl launch --headless` and a local page:
+
+```console
+$ python3 tabctl_client.py http://localhost:8765/forms.html
+daemon 0.1.0
+opened tab 889641870 Forms
+# Forms — http://localhost:8765/forms.html  (viewport 1280x726, scroll 0/726)
+[e1sn5] heading "Sign up" level=1
+[e2sn5] textbox "Full name" value="" required
+[e3sn5] textbox "Email" type=email value="pre@example.com"
+[e4sn5] textbox "Password" type=password value="••••"
+[e5sn5] combobox "Plan" value="Pro"
+[e6sn5] checkbox "I accept the terms" unchecked
+[e7sn5] radio "Small" checked
+[e8sn5] radio "Large" unchecked
+[e9sn5] textbox "Bio" value="Hello"
+[e10sn5] button "Create account"
+[e11sn5] button "Disabled action" disabled
+[e12sn5] heading "Controlled input" level=2
+[e13sn5] textbox "Controlled" value="initial"
+error: E_REF_NOT_FOUND: Ref e999zzz is from another page: the tab navigated or reloaded since it was issued (refs on this page end in "sn5").
+```
+
+Note that params arrive at the daemon **without coercion**: send numbers as JSON numbers and arrays
+as arrays (`{"keys": ["Enter"]}`), not as strings. The CLI coerces; the wire does not.
+
+## Writing an extension
+
+The other side of the daemon, `/ext`, is documented in [SPEC.md §2 and §3](../SPEC.md#3-security):
+answer the daemon's `challenge` with a `hello` carrying `instance` (`InstanceInfo`) and the HMAC
+proof, verify the proof in `welcome`, then serve `req` frames and answer each with exactly one `res`.
+The reference implementation is `packages/extension/src/background/connection/`.
 
 ## Keepalive
 

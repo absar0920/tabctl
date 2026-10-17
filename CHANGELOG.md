@@ -5,61 +5,80 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
+Nothing yet.
 
-- Element actions (`el.*`) report `count`, the number of elements the locator matched. When the
-  locator was ambiguous, a `warning` says that the first visible match was used. `el.drag` reports
-  `fromRef`, `toRef`, `fromCount` and `toCount`.
-- `tab.navigate`, `tab.back`, `tab.forward` and `tab.reload` share one result,
-  `{tabId, url, title, status, navigated, httpStatus?}`. `navigated: false` reports a back/forward
-  without a history entry, and `httpStatus` is the main document's HTTP status.
-- `daemon.stop` answers with the stopped daemon's `pid`.
-- Documentation: getting started, agents (with a system-prompt snippet), extension,
-  headless servers, security, architecture, protocol, development and troubleshooting guides.
+## [0.1.0] - not yet published
 
-### Changed
+The first release: a complete implementation of [SPEC.md](SPEC.md). Control real browsers from the
+command line, built for AI agents.
 
-- `networkidle` waits are polled from the service worker against an in-page activity tracker, so
-  throttled background tabs no longer delay them past their deadline.
-- Registry result strings (and so the exported tool descriptions) match what the handlers return.
-  The `tab.pin` description now says that pinning fails on native tab groups.
+### Daemon (`tabctld`)
 
-### Fixed
+- WebSocket broker on `127.0.0.1:47321`, started on demand by the CLI. Browsers dial out to it, so
+  any number of browser instances (profiles, browsers, headless or not) can be connected at once.
+- Client authentication with a token file (`~/.config/tabctl/token`, 0600). Extensions pair through
+  a mutual HMAC challenge-response, so the token never crosses the wire and neither side talks to
+  an impostor. Web origins are refused. A non-loopback bind needs `--insecure-remote`; SSH tunnels
+  and TLS proxies are the supported remote paths.
+- Routing by instance id, label, browser name, profile or id prefix, with a pinnable default
+  (`browser use`). Params are validated against the registry with defaults applied. Every request
+  gets exactly one response: `E_TIMEOUT` at the deadline, `E_BROWSER_DISCONNECTED` when a browser
+  goes away. A freshly started daemon holds requests for up to 8 s while browsers reconnect.
+- Daemon-side commands: status, browser list/use, event fan-out (`events`), `batch` (many steps, one
+  round trip), a script library (`script save/list/get/delete/exec`), `wait.time`, `schema`, `tools`.
+- Pid lock (one daemon per config dir, stale files taken over safely), JSON-lines log with rotation.
 
-- `tools --format gemini` no longer declares an `OBJECT` without properties, which Gemini rejects
-  for the whole request. Tools without arguments have no `parameters`, script `args` drop the
-  object alternative, and `batch` steps may give `params` as a JSON-encoded object string.
-- A download from the user's own tab on the same page as an agent tab is no longer attributed to the
-  agent (its URL and local path were sent to clients).
-- `tabctl mcp` only runs the tools it lists (`daemon_stop` and `events_subscribe` were callable), and a
-  cancelled MCP request stops waiting.
-- `tabctl daemon stop` with `--daemon-url` reports the pid of the daemon it stopped, and only waits for
-  a local process.
-- `tabctl daemon logs -n 0` printed the last 64 KiB of the log.
-- Untyped CLI values (`js eval`/`js run`/`script exec` args) keep long digit strings and `1e999` as
-  strings instead of corrupting them.
-- The extension reconnects at once after a ping or handshake timeout, instead of waiting up to a
-  minute for the browser's closing handshake on a dead peer.
-- Stopping console or network capture while it was starting no longer leaks its debugger hold and
-  listeners.
+### CLI (`tabctl`)
 
-## [0.1.0] (not yet published)
+- 106 commands generated from one registry, with shortcuts (`open`, `goto`, `map`, `click`, `fill`,
+  `text`, `md`, `screenshot`, …), `--kebab-case` flags for every param, positionals, `--params` JSON,
+  "did you mean" hints, per-namespace help and shell completion (bash, zsh, fish).
+- Output: human text in a terminal, one JSON document when piped, `--raw` for the bare value. Exit
+  codes per error class (2 bad input … 13 dialog open).
+- `tabctl launch`: starts Chrome for Testing, Chromium, Edge, Brave, Vivaldi, Opera or Firefox with
+  the extension and the pairing token, headless or headed, in a persistent profile; headless by
+  itself on a machine without a display; handles snap browsers, busy profiles, sandbox-less
+  machines and rebuilt extensions; points the extension at the URL the CLI used, so a desktop
+  browser can join a server's daemon through an SSH tunnel.
+- `tabctl doctor` (probes every connected browser), `tabctl config`, `tabctl daemon start/stop/logs`,
+  `tabctl extension path`.
+- `tabctl mcp`: an MCP stdio server with 103 tools, text results returned verbatim, screenshots as
+  images, chunked page reads, reconnection after daemon restarts.
+- `tabctl tools --format openai|anthropic|gemini|mcp|json-schema`: tool definitions for any
+  function-calling API, filterable by method or namespace.
+- Fast: `tabctl --version` in about 45 ms and a warm `tabctl tab list` in under 90 ms on a small
+  VPS ([docs/performance.md](docs/performance.md)).
 
-The first complete implementation of [SPEC.md](SPEC.md):
+### Extension (Chromium ≥ 120, Firefox ≥ 140)
 
-- **Daemon** `tabctld`: WebSocket broker on loopback with token auth, mutual challenge-response
-  pairing with extensions, instance routing, timeouts, event fan-out, batch, script library, pid
-  lock and log file.
-- **CLI** `tabctl`: commands generated from the registry, human/JSON/raw output, exit codes by error
-  code, batch from `-e` or stdin, `tabctl launch` for Chromium browsers and Firefox (headless included),
-  `doctor`, `config`, shell completion, `tabctl mcp` (MCP stdio server) and `tabctl tools` (OpenAI,
-  Anthropic, Gemini, MCP, JSON-schema tool export).
-- **Extension** for Chromium browsers and Firefox: native or virtual agent tab groups, CDP and
-  scripting drivers, a page agent with refs tagged per document, auto-waiting actions, page reading
-  in chunks, JavaScript, screenshots/PDF/MHTML, console and network capture, request blocking,
-  cookies and storage, emulation, dialogs, downloads, a pause switch that tears down every agent
-  effect, and agent-control checks at every page step.
-- **Firefox**: connects over `ws://`, handles Gecko navigation aborts and silent history no-ops, and
-  installs without root with `pnpm setup:firefox`.
-- **Tests**: unit tests for every package and end-to-end suites against headless Chrome for Testing
-  and Firefox.
+- Acts only on tabs inside agent tab groups: native tab groups where the browser has the API,
+  virtual groups (with an "AI" badge) elsewhere. Agent control is checked at every page step, not
+  only at dispatch. Privileged pages (`chrome:`, extension pages, `file:`, `about:config`) are never
+  agent territory.
+- A popup with connection state, group actions and **Pause agent control**, a kill switch that
+  rejects commands, stops running ones and tears down everything the agent set up. An options page
+  for the daemon URL, pairing token, label, group defaults and debugger usage. Both show when a
+  daemon was not verified (no pairing token).
+- Two drivers: CDP (`chrome.debugger`, Chromium) for trusted input, full-page screenshots, PDF,
+  emulation, network bodies and dialogs; scripting for everything else and for Firefox.
+- The page agent: `map` with refs tagged per document (a stale ref fails, it never hits another
+  element), locators (`css=`, `text=`, `role=…[name=…]`, `xpath=`), auto-waiting actions with
+  hit-testing, shadow DOM and same-origin iframes, chunked text/Markdown/HTML reading, links, forms,
+  find and structured queries.
+- Element actions report how many elements the locator matched and warn when it was ambiguous.
+  Navigation commands report `navigated` and the document's `httpStatus`.
+- JavaScript (`eval`, `run`, persistent `inject`), screenshots, PDF, MHTML, console and network
+  capture with HAR export and response bodies, request blocking, cookies and web storage scoped to
+  the agent's sites, device/viewport/media/geolocation/timezone/offline emulation, dialog policies,
+  and downloads (only the agent's own).
+
+### Documentation and tests
+
+- README, getting started, agents (map/act loop, MCP setup for each client, tool export, prompt
+  snippet, best practices), extension, Firefox, headless servers (Xvfb, SSH tunnels in both
+  directions), security, performance, architecture, protocol (with a standard-library Python
+  client), troubleshooting and development guides. The CLI reference is generated from the
+  registry, and a test checks every relative link in the docs.
+- Unit tests for every package, and end-to-end suites that drive the real CLI and daemon against
+  headless Chrome for Testing and Firefox, including the popup and options pages.
+- `pnpm bench` latency benchmark, `pnpm setup:firefox` (Firefox without root).

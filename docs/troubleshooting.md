@@ -26,14 +26,25 @@ connected, the error says so: `tabctl browser use auto` clears the pin.
 **`E_AMBIGUOUS_BROWSER`:** several instances match. Pass `-b <id|label>` (the error lists the
 candidates in `data.candidates`) or pin one with `tabctl browser use`.
 
-**The popup says *waiting* or *unauthorized*.**
-- Is the daemon running and on the URL in the options (`ws://127.0.0.1:47321/ext`)?
+**The popup says *Daemon not reachable, retrying in Ns*.** The line below it shows the URL and the
+last error.
+- Is the daemon running and on the URL in the options (`ws://127.0.0.1:47321/ext`)? `tabctl status`
+  starts it.
 - Is the pairing token the current content of `~/.config/tabctl/token`? A deleted config dir means a
   new token.
 - *the daemon could not prove it knows the pairing token*: the extension reached something that is
   not your daemon, or the token in the options is wrong.
 - The extension redials with back-off (at most every 2 s for a local daemon, 30 s for a remote one).
   **Reconnect** in the popup forces it.
+
+**The popup says *unverified daemon: no pairing token*.** The extension has no token, and the daemon
+allows that (`requireExtensionToken: false`). Paste the token to have the daemon prove itself.
+
+**A browser on another machine, through an SSH tunnel, does not connect.** The extension's daemon URL
+must be the *local* end of the tunnel (`ws://127.0.0.1:<local port>/ext`) and the token the
+*server's*. See [headless-servers.md](headless-servers.md#browser-on-your-desktop-daemon-on-the-server).
+A CLI that talks through a tunnel should use `--no-autostart`: otherwise, while the tunnel is down,
+it starts a local daemon on the tunnel's port.
 
 **Firefox never connects.** Check that the build is current: older builds let Firefox upgrade
 `ws://127.0.0.1` to `wss://`. Rebuild, then `tabctl launch --browser firefox` (it clears the cached
@@ -67,8 +78,14 @@ ones (label, browser, instanceId).
 you loaded the extension into by hand needs **Reload** on its extensions page (`chrome://extensions`,
 `about:debugging` for Firefox).
 
-**Timed out waiting for the instance.** Read the browser log. On a server without a display, add
-`--headless` or start Xvfb (`DISPLAY` must be set without `--headless`).
+**Timed out waiting for the instance.** Read the browser log (its path is in the error). A slow
+machine may need more time: `tabctl launch --timeout 60000`.
+
+**"No display: a headed browser cannot start here".** You asked for `--headless false` on a machine
+without `$DISPLAY`. Drop it (launch goes headless by itself), or start Xvfb and set `DISPLAY`
+([headless-servers.md](headless-servers.md#xvfb-a-real-virtual-display)). A plain
+`xvfb-run tabctl launch` does not work: xvfb-run ends the display, and the browser, as soon as
+`launch` returns. Add `--detach false`.
 
 ## Tabs and elements
 
@@ -121,14 +138,14 @@ Set **Debugger usage** to `never` to avoid it. Debugger-only commands then fail 
 
 ## Firefox specifics
 
-- `js eval --world isolated` is refused (`E_UNSUPPORTED`): Firefox blocks string evaluation in the
-  extension's isolated world. Use the default `--world main`.
-- No debugger, so no PDF, full-page screenshots, emulation, accessibility tree or HAR.
-- `tabctl launch --browser firefox` does not set a download folder: downloads go to Firefox's default
-  (`~/Downloads`).
+Firefox has no debugger API for extensions, so some commands fail with `E_UNSUPPORTED` there (PDF,
+MHTML, full-page screenshots, emulation, accessibility tree, HAR, uploads, closing an open dialog),
+`js eval --world isolated` is refused, and dialogs need a policy set beforehand.
+[firefox.md](firefox.md) has the full list and the alternatives.
 
 ## Getting more detail
 
-- `--verbose` / `-v` logs diagnostics to stderr.
+- `--verbose` / `-v` adds an error's `data` to the human output, prints stacks of unexpected errors,
+  and shows the browser command line `tabctl launch` spawns.
 - `tabctl daemon start --foreground --log-level debug` runs the daemon in the terminal.
-- Inspect the extension background: [development.md](development.md#debugging-the-extension).
+- Inspect the extension background: [development.md](development.md#debugging).
