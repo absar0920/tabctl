@@ -444,7 +444,8 @@ scroll it into view.
   was a recent (60 s) top-frame navigation of a controlled tab — only when no tab outside the agent groups
   shares that referrer or navigation URL (such a download may be the user's: its URL and local path never
   reach the agent).
-* **Firefox manifest** declares `gecko_android.strict_min_version: 142.0` (data-collection key) and its own
+* **Firefox manifest** is desktop only (no `gecko_android`: the extension needs the daemon on the same
+  machine), declares `data_collection_permissions: {required: ['none']}` and its own
   `content_security_policy.extension_pages` (`script-src 'self'; object-src 'self'`): Firefox's MV3 default
   adds `upgrade-insecure-requests`, which would turn the daemon's `ws://127.0.0.1` into `wss://`.
   Every Firefox the manifest accepts (≥ 140) has `tabGroups`, so it uses `NativeGroupProvider`.

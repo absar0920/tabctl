@@ -1,13 +1,13 @@
 /**
  * Manifest generator: one shared MV3 manifest, with per-browser differences only.
  * - chrome (Chromium family: Chrome, Edge, Brave, Vivaldi, Opera): background service worker, debugger & pageCapture.
- * - firefox: background scripts (event page), gecko id, no debugger/pageCapture (not available).
+ * - firefox: background scripts (event page), gecko id, desktop only (no gecko_android), no
+ *   debugger/pageCapture (not available).
  */
 
 export const TARGETS = /** @type {const} */ (['chrome', 'firefox']);
 export const GECKO_ID = 'tabctl@tabctl.dev';
 export const FIREFOX_MIN_VERSION = '140.0';
-export const FIREFOX_ANDROID_MIN_VERSION = '142.0';
 export const CHROME_MIN_VERSION = '120';
 
 const COMMON_PERMISSIONS = [
@@ -69,8 +69,7 @@ export function createManifest(target, pkg) {
         strict_min_version: FIREFOX_MIN_VERSION,
         data_collection_permissions: { required: ['none'] },
       },
-      // data_collection_permissions needs Firefox for Android 142+.
-      gecko_android: { strict_min_version: FIREFOX_ANDROID_MIN_VERSION },
+      // No gecko_android: desktop only. The extension needs the tabctl daemon on the same machine.
     },
   };
 }

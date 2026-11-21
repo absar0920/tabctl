@@ -43,7 +43,8 @@ describe('manifest generator', () => {
     expect(m.permissions).not.toContain('contentSettings');
     expect(m.permissions).toContain('tabGroups');
     expect(m.permissions).toContain('webRequest');
-    expect(m.browser_specific_settings).toMatchObject({ gecko_android: { strict_min_version: '142.0' } });
+    // Desktop only: the extension needs the tabctl daemon on the same machine.
+    expect(m.browser_specific_settings).not.toHaveProperty('gecko_android');
     // No `upgrade-insecure-requests` (Firefox's MV3 default): it would turn ws://127.0.0.1 into wss://.
     const csp = (m.content_security_policy as { extension_pages: string }).extension_pages;
     expect(csp).toContain("script-src 'self'");
