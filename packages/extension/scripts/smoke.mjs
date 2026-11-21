@@ -319,7 +319,7 @@ async function main() {
       info.browser,
     );
     check('engine chromium', info.browser?.engine === 'chromium', info.browser);
-    check('extensionVersion', info.extensionVersion === '0.1.0', info.extensionVersion);
+    check('extensionVersion', info.extensionVersion === '0.1.1', info.extensionVersion);
     for (const cap of [
       'debugger',
       'tabGroups',

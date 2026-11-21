@@ -1,6 +1,6 @@
 {
   "name": "@tabctl/daemon",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "tabctld: the tabctl broker between CLI clients and browser extension instances.",
   "license": "MIT",
   "author": "Muhammad Absar",

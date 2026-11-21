@@ -204,7 +204,7 @@ describe('LiteChannel with the real daemon', () => {
       channelFactory: openLiteChannel,
     });
     const status = await client.call<{ version: string }>('daemon.status');
-    expect(status.version).toBe('0.1.0');
+    expect(status.version).toBe('0.1.1');
     await client.close();
   });
 

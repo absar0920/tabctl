@@ -1,4 +1,4 @@
-import { type Frame, type RequestFrame, TabctlError } from '@tabctl/protocol';
+import { type Frame, type RequestFrame, TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import type { Channel, ChannelHandlers } from '../src/channel.js';
 import { TabctlClient } from '../src/client.js';
@@ -61,7 +61,7 @@ describe('TabctlClient handshake', () => {
       v: 1,
       role: 'client',
       token: 'tok',
-      client: { name: 'test', version: '0.1.0' },
+      client: { name: 'test', version: TABCTL_VERSION },
     });
     expect(client.daemonVersion).toBe('9.9.9');
     expect(client.endpoint?.url).toBe('ws://127.0.0.1:1/client');

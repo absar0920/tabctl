@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openWebSocketChannel, TabctlClient } from '@tabctl/client';
-import { type EventFrame, type InstanceInfo, TabctlError } from '@tabctl/protocol';
+import { type EventFrame, type InstanceInfo, TABCTL_VERSION, TabctlError } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createDaemon, readPidFile } from '../src/index.js';
@@ -55,13 +55,13 @@ describe('tabctld (integration)', () => {
       const client = await t.client();
       const status = await client.call<Record<string, unknown>>('daemon.status');
       expect(status).toMatchObject({
-        version: '0.1.0',
+        version: TABCTL_VERSION,
         protocol: 1,
         pid: process.pid,
         port: t.daemon.port,
         instances: [],
       });
-      expect(client.daemonVersion).toBe('0.1.0');
+      expect(client.daemonVersion).toBe(TABCTL_VERSION);
     });
 
     it('refuses a second daemon on the same config directory', async () => {

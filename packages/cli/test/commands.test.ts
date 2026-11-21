@@ -298,7 +298,7 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
 
   it('reports daemon status and browsers', async () => {
     const status = await env.run(['status'], { tty: true });
-    expect(status.io.stdout).toContain('tabctld 0.1.0');
+    expect(status.io.stdout).toContain('tabctld 0.1.1');
     expect(status.io.stdout).toContain('inst-0001');
     const browsers = await env.run(['browsers']);
     expect((browsers.io.json().result as { instances: unknown[] }).instances).toHaveLength(1);
@@ -318,7 +318,7 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
 
   it('prints the version', async () => {
     const { io } = await env.run(['--version']);
-    expect(io.stdout).toBe('0.1.0\n');
+    expect(io.stdout).toBe('0.1.1\n');
   });
 
   it('gets and sets config keys', async () => {

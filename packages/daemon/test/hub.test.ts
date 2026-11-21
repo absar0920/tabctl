@@ -1,4 +1,4 @@
-import { daemonProofInput, encodeFrame, extensionProofInput } from '@tabctl/protocol';
+import { daemonProofInput, encodeFrame, extensionProofInput, TABCTL_VERSION } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TokenAuthenticator } from '../src/auth.js';
 import { CloseCode } from '../src/connection.js';
@@ -67,13 +67,13 @@ describe('DefaultConnectionHub', () => {
 
   it('welcomes clients and extensions', () => {
     const { connectClient, connectExt, instances } = setup();
-    expect(connectClient().last()).toEqual({ t: 'welcome', v: 1, daemonVersion: '0.1.0' });
+    expect(connectClient().last()).toEqual({ t: 'welcome', v: 1, daemonVersion: TABCTL_VERSION });
     const ext = connectExt('i-1');
     const challenge = ext.frames()[0] as { nonce: string };
     expect(ext.last()).toEqual({
       t: 'welcome',
       v: 1,
-      daemonVersion: '0.1.0',
+      daemonVersion: TABCTL_VERSION,
       instanceId: 'i-1',
       proof: hmacHex(TOKEN, daemonProofInput('e'.repeat(64), challenge.nonce)),
     });

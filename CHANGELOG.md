@@ -7,7 +7,31 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 Nothing yet.
 
-## [0.1.0] - not yet published
+## [0.1.1] - 2026-11-21
+
+### Added
+
+- **Named agent groups.** `--group <name>` (or `TABCTL_GROUP`) keeps a command in the agent group
+  titled `🤖 Agent · <name>`, with its own current tab and tab list, so several agents can share one
+  browser without acting on each other's tabs. `tabctl open` creates the group; `tabctl mcp --group`
+  applies it to a whole MCP session. The request frame has a new optional `group` field.
+- **Allow JavaScript evaluation** option (on by default). Off: `eval`, `js run`, `js inject`,
+  `script exec` and `wait function` fail with `E_PERMISSION`, and the popup says so.
+
+### Fixed
+
+- A click that navigates the page while it is being sent no longer fails with `E_INTERNAL`
+  ("Detached while handling command"): it succeeds with `navigated: true`.
+- The Firefox build is desktop only (no `gecko_android`): the extension needs the daemon on the same
+  machine.
+- Tests that only hold on Linux are skipped elsewhere, and a test server no longer crashes with EPIPE
+  on macOS.
+
+### Changed
+
+- Author and copyright: Muhammad Absar.
+
+## [0.1.0] - 2026-11-21 (submitted to addons.mozilla.org)
 
 The first release: a complete implementation of [SPEC.md](SPEC.md). Control real browsers from the
 command line, built for AI agents.

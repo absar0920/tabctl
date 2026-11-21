@@ -58,7 +58,7 @@ Requirements: Node ≥ 22.12 and pnpm. Install once:
 git clone <this repo> tabctl && cd tabctl
 pnpm install && pnpm build
 ln -s "$PWD/packages/cli/dist/tabctl.mjs" ~/.local/bin/tabctl   # any directory on your PATH
-tabctl --version                                                 # 0.1.0
+tabctl --version                                                 # 0.1.1
 ```
 
 ### On a desktop (your own browser)

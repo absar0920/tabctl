@@ -75,7 +75,7 @@ describe('bundled tabctl binary', () => {
     const started = performance.now();
     const r = await run(['--version']);
     const ms = performance.now() - started;
-    expect(r).toEqual({ code: 0, stdout: '0.1.0\n', stderr: '' });
+    expect(r).toEqual({ code: 0, stdout: '0.1.1\n', stderr: '' });
     // The budget is 80 ms (SPEC §8); CI machines are noisy, so only guard against regressions here.
     expect(ms).toBeLessThan(1_000);
   });

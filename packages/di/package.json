@@ -1,6 +1,6 @@
 {
   "name": "@tabctl/di",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tiny typed dependency-injection container (tokens, lifetimes, scopes, disposal). Zero dependencies.",
   "license": "MIT",
   "author": "Muhammad Absar",

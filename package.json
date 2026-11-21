@@ -1,6 +1,6 @@
 {
   "name": "tabctl-monorepo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Control real browsers (Chrome, Chromium, Edge, Brave, Vivaldi, Opera, Firefox) from a CLI so any AI agent can drive them.",
   "type": "module",
