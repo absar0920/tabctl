@@ -182,54 +182,58 @@ describe('SystemBrowserFinder', () => {
     chmodSync(path, 0o755);
   };
 
-  it('prefers Chrome for Testing, then PATH browsers, honours TABCTL_CHROME', () => {
-    const home = tmp('tabctl-home-');
-    const bin = tmp('tabctl-bin-');
-    exe(join(home, '.cache/ms-playwright/chromium-1100/chrome-linux64/chrome'));
-    exe(join(home, '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'));
-    exe(join(home, '.cache/ms-playwright/chromium_headless_shell-1248/chrome-linux/headless_shell'));
-    // `npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer` (INSTALL_CHROME).
-    exe(join(home, '.cache/puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome'));
-    exe(join(bin, 'google-chrome'));
-    exe(join(bin, 'vivaldi'));
-    exe(join(bin, 'firefox'));
-    writeFileSync(join(bin, 'brave'), 'not executable');
-    const finder = new SystemBrowserFinder({ PATH: bin }, home);
-    const all = finder.findAll();
-    expect(all[0]?.path).toBe(join(home, '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'));
-    expect(
-      all.some((b) => b.path.endsWith('puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome')),
-    ).toBe(true);
-    expect(finder.find('chrome')?.name).toBe('Chrome for Testing');
-    expect(finder.find('vivaldi')?.path).toBe(join(bin, 'vivaldi'));
-    expect(finder.find('firefox')?.engine).toBe('gecko');
-    expect(finder.find('brave')).toBeUndefined();
-    expect(all.find((b) => b.name === 'Google Chrome')?.loadsUnpacked).toBe(false);
-    expect(all.some((b) => b.path.includes('headless_shell'))).toBe(false);
+  // Linux layout: on macOS and Windows the real /Applications and Program Files installs are found too.
+  it.runIf(process.platform === 'linux')(
+    'prefers Chrome for Testing, then PATH browsers, honours TABCTL_CHROME',
+    () => {
+      const home = tmp('tabctl-home-');
+      const bin = tmp('tabctl-bin-');
+      exe(join(home, '.cache/ms-playwright/chromium-1100/chrome-linux64/chrome'));
+      exe(join(home, '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'));
+      exe(join(home, '.cache/ms-playwright/chromium_headless_shell-1248/chrome-linux/headless_shell'));
+      // `npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer` (INSTALL_CHROME).
+      exe(join(home, '.cache/puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome'));
+      exe(join(bin, 'google-chrome'));
+      exe(join(bin, 'vivaldi'));
+      exe(join(bin, 'firefox'));
+      writeFileSync(join(bin, 'brave'), 'not executable');
+      const finder = new SystemBrowserFinder({ PATH: bin }, home);
+      const all = finder.findAll();
+      expect(all[0]?.path).toBe(join(home, '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'));
+      expect(
+        all.some((b) => b.path.endsWith('puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome')),
+      ).toBe(true);
+      expect(finder.find('chrome')?.name).toBe('Chrome for Testing');
+      expect(finder.find('vivaldi')?.path).toBe(join(bin, 'vivaldi'));
+      expect(finder.find('firefox')?.engine).toBe('gecko');
+      expect(finder.find('brave')).toBeUndefined();
+      expect(all.find((b) => b.name === 'Google Chrome')?.loadsUnpacked).toBe(false);
+      expect(all.some((b) => b.path.includes('headless_shell'))).toBe(false);
 
-    const custom = join(bin, 'my-chrome');
-    exe(custom);
-    expect(new SystemBrowserFinder({ PATH: '', TABCTL_CHROME: custom }, '/none').find('chrome')?.path).toBe(
-      custom,
-    );
-    expect(new SystemBrowserFinder({ PATH: bin }, '/none').find('chrome')?.name).toBe('Google Chrome');
-    expect(which('vivaldi', { PATH: bin })).toBe(join(bin, 'vivaldi'));
+      const custom = join(bin, 'my-chrome');
+      exe(custom);
+      expect(new SystemBrowserFinder({ PATH: '', TABCTL_CHROME: custom }, '/none').find('chrome')?.path).toBe(
+        custom,
+      );
+      expect(new SystemBrowserFinder({ PATH: bin }, '/none').find('chrome')?.name).toBe('Google Chrome');
+      expect(which('vivaldi', { PATH: bin })).toBe(join(bin, 'vivaldi'));
 
-    // Firefox: TABCTL_FIREFOX, then the `pnpm setup:firefox` install, then PATH.
-    const cached = join(firefoxCacheDir({}, home), 'firefox');
-    exe(cached);
-    expect(firefoxCacheDir({}, home)).toBe(join(home, '.cache/tabctl/firefox'));
-    expect(firefoxCacheDir({ XDG_CACHE_HOME: '/xdg' }, home)).toBe('/xdg/tabctl/firefox');
-    expect(new SystemBrowserFinder({ PATH: bin }, home).find('firefox')?.path).toBe(cached);
-    const fx = join(bin, 'my-firefox');
-    exe(fx);
-    expect(new SystemBrowserFinder({ PATH: bin, [FIREFOX_ENV]: fx }, home).find('firefox')).toMatchObject({
-      path: fx,
-      engine: 'gecko',
-      kind: 'firefox',
-    });
-    expect(which('nope', { PATH: bin })).toBeUndefined();
-  });
+      // Firefox: TABCTL_FIREFOX, then the `pnpm setup:firefox` install, then PATH.
+      const cached = join(firefoxCacheDir({}, home), 'firefox');
+      exe(cached);
+      expect(firefoxCacheDir({}, home)).toBe(join(home, '.cache/tabctl/firefox'));
+      expect(firefoxCacheDir({ XDG_CACHE_HOME: '/xdg' }, home)).toBe('/xdg/tabctl/firefox');
+      expect(new SystemBrowserFinder({ PATH: bin }, home).find('firefox')?.path).toBe(cached);
+      const fx = join(bin, 'my-firefox');
+      exe(fx);
+      expect(new SystemBrowserFinder({ PATH: bin, [FIREFOX_ENV]: fx }, home).find('firefox')).toMatchObject({
+        path: fx,
+        engine: 'gecko',
+        kind: 'firefox',
+      });
+      expect(which('nope', { PATH: bin })).toBeUndefined();
+    },
+  );
 
   it('recognises snap browsers (Ubuntu) and their wrapper scripts', () => {
     const bin = tmp('tabctl-snapbin-');

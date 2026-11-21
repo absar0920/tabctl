@@ -504,40 +504,44 @@ describe('tabctl launch', () => {
 });
 
 describe('profile locks', () => {
-  it('names the live owner of a Chromium or Firefox profile, ignores stale and foreign locks', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'tabctl-lock-'));
-    const owner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', dir], { stdio: 'ignore' });
-    const dead = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' });
-    await new Promise((r) => dead.once('exit', r));
-    try {
-      const at = async (name: string, engine: 'chromium' | 'gecko', target: string) => {
-        const profile = await mkdtemp(join(dir, 'p-'));
-        await symlink(target, join(profile, name));
-        // The owner's command line names `dir`, a prefix of every profile here.
-        return profileOwner(profile, engine);
-      };
-      expect(await profileOwner(dir, 'chromium')).toBeUndefined();
-      const live = await mkdtemp(join(dir, 'live-'));
-      const liveOwner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', live], {
-        stdio: 'ignore',
-      });
+  // Reads /proc/<pid>/cmdline: elsewhere any live pid counts as the owner.
+  it.runIf(process.platform === 'linux')(
+    'names the live owner of a Chromium or Firefox profile, ignores stale and foreign locks',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'tabctl-lock-'));
+      const owner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', dir], { stdio: 'ignore' });
+      const dead = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' });
+      await new Promise((r) => dead.once('exit', r));
       try {
-        await symlink(`${hostname()}-${liveOwner.pid}`, join(live, 'SingletonLock'));
-        expect(await profileOwner(live, 'chromium')).toBe(liveOwner.pid);
-        const fx = await mkdtemp(join(dir, 'fx-'));
-        await symlink(`127.0.1.1:+${liveOwner.pid}`, join(fx, 'lock'));
-        // The pid is alive but its command line does not name this profile: a recycled pid.
-        expect(await profileOwner(fx, 'gecko')).toBeUndefined();
+        const at = async (name: string, engine: 'chromium' | 'gecko', target: string) => {
+          const profile = await mkdtemp(join(dir, 'p-'));
+          await symlink(target, join(profile, name));
+          // The owner's command line names `dir`, a prefix of every profile here.
+          return profileOwner(profile, engine);
+        };
+        expect(await profileOwner(dir, 'chromium')).toBeUndefined();
+        const live = await mkdtemp(join(dir, 'live-'));
+        const liveOwner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', live], {
+          stdio: 'ignore',
+        });
+        try {
+          await symlink(`${hostname()}-${liveOwner.pid}`, join(live, 'SingletonLock'));
+          expect(await profileOwner(live, 'chromium')).toBe(liveOwner.pid);
+          const fx = await mkdtemp(join(dir, 'fx-'));
+          await symlink(`127.0.1.1:+${liveOwner.pid}`, join(fx, 'lock'));
+          // The pid is alive but its command line does not name this profile: a recycled pid.
+          expect(await profileOwner(fx, 'gecko')).toBeUndefined();
+        } finally {
+          liveOwner.kill();
+        }
+        expect(await at('SingletonLock', 'chromium', `${hostname()}-${dead.pid}`)).toBeUndefined();
+        expect(await at('SingletonLock', 'chromium', `another-host-${owner.pid}`)).toBeUndefined();
+        expect(await at('lock', 'gecko', `127.0.1.1:+${dead.pid}`)).toBeUndefined();
       } finally {
-        liveOwner.kill();
+        owner.kill();
       }
-      expect(await at('SingletonLock', 'chromium', `${hostname()}-${dead.pid}`)).toBeUndefined();
-      expect(await at('SingletonLock', 'chromium', `another-host-${owner.pid}`)).toBeUndefined();
-      expect(await at('lock', 'gecko', `127.0.1.1:+${dead.pid}`)).toBeUndefined();
-    } finally {
-      owner.kill();
-    }
-  });
+    },
+  );
 
   it("drops Chromium's cached extension worker when the extension build changes", async () => {
     const profile = await mkdtemp(join(tmpdir(), 'tabctl-sw-'));

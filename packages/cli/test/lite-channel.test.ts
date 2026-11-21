@@ -118,6 +118,8 @@ describe('LiteChannel against hostile or odd servers', () => {
   it('rejects a bad Sec-WebSocket-Accept and handles byte-by-byte delivery', async () => {
     let mode: 'bad-accept' | 'trickle' = 'bad-accept';
     const server = createNetServer((socket) => {
+      // The client hangs up on a bad handshake while bytes are still trickling out (EPIPE on macOS).
+      socket.on('error', () => undefined);
       socket.once('data', (req) => {
         const key = /Sec-WebSocket-Key: (.+)\r\n/.exec(req.toString())?.[1] ?? '';
         const accept =
@@ -133,7 +135,7 @@ describe('LiteChannel against hostile or odd servers', () => {
         ]);
         let i = 0;
         const tick = () => {
-          if (i >= response.length) return;
+          if (i >= response.length || socket.destroyed) return;
           socket.write(response.subarray(i, i + 1));
           i++;
           setImmediate(tick);
