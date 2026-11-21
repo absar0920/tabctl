@@ -6,6 +6,7 @@ import type {
   EvalResult,
   EvaluateOptions,
   MouseInput,
+  MouseResult,
   Screenshot,
   ScreenshotOptions,
 } from './driver.js';
@@ -124,7 +125,7 @@ export class CdpDriver implements Driver {
     }
   }
 
-  async mouse(tabId: number, input: MouseInput): Promise<void> {
+  async mouse(tabId: number, input: MouseInput): Promise<MouseResult> {
     const button = BUTTONS[input.button ?? 'left'];
     const base = { x: input.x, y: input.y, modifiers: input.modifiers ?? 0 };
     const send = (type: string, extra: Record<string, unknown> = {}) =>
@@ -132,30 +133,40 @@ export class CdpDriver implements Driver {
     switch (input.action) {
       case 'move':
         await send('mouseMoved');
-        return;
+        break;
       case 'down':
         await send('mousePressed', {
           button,
           buttons: BUTTON_MASK[button],
           clickCount: input.clickCount ?? 1,
         });
-        return;
+        break;
       case 'up':
         await send('mouseReleased', { button, clickCount: input.clickCount ?? 1 });
-        return;
+        break;
       case 'wheel':
         await send('mouseWheel', { deltaX: input.deltaX ?? 0, deltaY: input.deltaY ?? 0 });
-        return;
+        break;
       case 'click': {
         const count = input.clickCount ?? 1;
         await send('mouseMoved');
-        for (let i = 1; i <= count; i++) {
-          await send('mousePressed', { button, buttons: BUTTON_MASK[button], clickCount: i });
-          await send('mouseReleased', { button, clickCount: i });
+        let pressed = false;
+        try {
+          for (let i = 1; i <= count; i++) {
+            pressed = true;
+            await send('mousePressed', { button, buttons: BUTTON_MASK[button], clickCount: i });
+            await send('mouseReleased', { button, clickCount: i });
+          }
+        } catch (error) {
+          // Once the press went out, a navigation that swaps the renderer drops the answer to the
+          // command in flight: the click happened, the old document is gone.
+          if (pressed && isNavigationDetach(error)) return { navigated: true };
+          throw error;
         }
-        return;
+        break;
       }
     }
+    return { navigated: false };
   }
 
   async press(tabId: number, chord: string): Promise<void> {
@@ -259,4 +270,10 @@ export class CdpDriver implements Driver {
     );
     return executionContextId;
   }
+}
+
+/** CDP errors for a command whose document went away under it (navigation or renderer swap). */
+function isNavigationDetach(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /Detached while handling command|Inspected target navigated or closed|Target closed/i.test(message);
 }

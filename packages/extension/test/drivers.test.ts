@@ -358,6 +358,37 @@ describe('CdpDriver', () => {
     await sessions.dispose();
   });
 
+  it('reports a click that navigates the page as done, not as an error', async () => {
+    const { browser, tabId, sessions } = await setup();
+    const driver = new CdpDriver(sessions);
+    expect(await driver.mouse(tabId, { action: 'click', x: 1, y: 1 })).toEqual({ navigated: false });
+    // The release starts a navigation that swaps the renderer: Chrome drops the command's answer.
+    browser.cdpHandler = (method, params) => {
+      if (method === 'Input.dispatchMouseEvent' && (params as { type: string }).type === 'mouseReleased') {
+        throw new Error('Detached while handling command.');
+      }
+      return {};
+    };
+    expect(await driver.mouse(tabId, { action: 'click', x: 1, y: 1 })).toEqual({ navigated: true });
+    // Before the press nothing happened yet: still an error.
+    browser.cdpHandler = (method) => {
+      if (method === 'Input.dispatchMouseEvent') throw new Error('Detached while handling command.');
+      return {};
+    };
+    await expect(driver.mouse(tabId, { action: 'click', x: 1, y: 1 })).rejects.toMatchObject({
+      code: 'E_INTERNAL',
+    });
+    // Other failures during the click stay errors.
+    browser.cdpHandler = (method, params) => {
+      if (method === 'Input.dispatchMouseEvent' && (params as { type: string }).type === 'mouseReleased') {
+        throw new Error('Something else broke.');
+      }
+      return {};
+    };
+    await expect(driver.mouse(tabId, { action: 'click', x: 1, y: 1 })).rejects.toThrow(/Something else/);
+    await sessions.dispose();
+  });
+
   it('captures full-page screenshots from layout metrics', async () => {
     const { browser, tabId, sessions } = await setup();
     browser.cdpHandler = (method) =>

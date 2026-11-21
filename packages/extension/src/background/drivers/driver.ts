@@ -18,6 +18,15 @@ export interface EvaluateOptions {
 
 export type MouseButton = 'left' | 'right' | 'middle';
 
+/** What a mouse action did beyond its events. */
+export interface MouseResult {
+  /**
+   * The page navigated away while the click was being sent (the debugger lost the old document), so
+   * its last events got no answer. The click itself happened.
+   */
+  navigated: boolean;
+}
+
 export interface MouseInput {
   action: 'move' | 'down' | 'up' | 'click' | 'wheel';
   /** CSS pixels relative to the viewport. */
@@ -61,7 +70,7 @@ export interface Driver {
   readonly kind: DriverKind;
   /** Evaluates an expression; exceptions become E_SCRIPT_ERROR (message, stack in `data`). */
   evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult>;
-  mouse(tabId: number, input: MouseInput): Promise<void>;
+  mouse(tabId: number, input: MouseInput): Promise<MouseResult>;
   /** Presses a key chord such as `Enter`, `Control+A` or `Shift+Tab` (down + up). */
   press(tabId: number, chord: string): Promise<void>;
   /** Inserts text at the focused element as if typed (no per-key events with CDP). */

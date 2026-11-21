@@ -9,6 +9,7 @@ import type {
   EvalResult,
   EvaluateOptions,
   MouseInput,
+  MouseResult,
   Screenshot,
   ScreenshotOptions,
 } from './driver.js';
@@ -78,7 +79,7 @@ export class ScriptingDriver implements Driver {
     return { value: JSON.parse(json), type };
   }
 
-  async mouse(tabId: number, input: MouseInput): Promise<void> {
+  async mouse(tabId: number, input: MouseInput): Promise<MouseResult> {
     const outcome = await this.scripts.run(tabId, pageMouse, [
       {
         action: input.action,
@@ -92,6 +93,7 @@ export class ScriptingDriver implements Driver {
       },
     ]);
     unwrap(outcome);
+    return { navigated: false };
   }
 
   async press(tabId: number, chord: string): Promise<void> {

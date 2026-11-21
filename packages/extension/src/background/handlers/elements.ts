@@ -312,14 +312,14 @@ export class ElementHandlers implements HandlerModule {
 
   async #click(p: Omit<ClickParams, 'clickCount'>, ctx: HandlerContext, clickCount: number) {
     const target = await this.#wait(ctx, p, { stable: true, hitTest: true, force: p.force });
-    const driver = await this.#clickTarget(
+    const { driver, navigated } = await this.#clickTarget(
       ctx.tabId,
       target,
       p.button,
       clickCount,
       modifierBits(p.modifiers),
     );
-    return this.#acted(p.locator, target, driver.kind);
+    return this.#acted(p.locator, target, driver.kind, navigated ? { navigated: true } : undefined);
   }
 
   async #clickTarget(
@@ -328,14 +328,20 @@ export class ElementHandlers implements HandlerModule {
     button: MouseButton,
     clickCount: number,
     modifiers: number,
-  ): Promise<Driver> {
+  ): Promise<{ driver: Driver; navigated: boolean }> {
     const driver = this.drivers.select('preferred');
     if (driver.kind === 'cdp') {
-      await driver.mouse(tabId, { action: 'click', ...target.point, button, clickCount, modifiers });
-    } else {
-      await this.agent.call(tabId, 'click', { ref: target.ref, button, clickCount, modifiers });
+      const { navigated } = await driver.mouse(tabId, {
+        action: 'click',
+        ...target.point,
+        button,
+        clickCount,
+        modifiers,
+      });
+      return { driver, navigated };
     }
-    return driver;
+    await this.agent.call(tabId, 'click', { ref: target.ref, button, clickCount, modifiers });
+    return { driver, navigated: false };
   }
 
   async #fill(p: LocatorParams, value: string, ctx: HandlerContext) {
@@ -363,7 +369,7 @@ export class ElementHandlers implements HandlerModule {
     const before = await this.agent.call(ctx.tabId, 'checkState', { ref: target.targetRef });
     if (before.checked === checked)
       return this.#acted(p.locator, target, 'scripting', { changed: false }, target.targetRef);
-    const driver = await this.#clickTarget(ctx.tabId, target, 'left', 1, 0);
+    const { driver } = await this.#clickTarget(ctx.tabId, target, 'left', 1, 0);
     const after = await this.agent.call(ctx.tabId, 'checkState', { ref: target.targetRef });
     if (after.checked !== checked) {
       throw new TabctlError(

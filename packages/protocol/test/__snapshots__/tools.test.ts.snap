@@ -44,9 +44,9 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
   {
     "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
 
-Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.
 
-Returns: {ok: true, locator, ref, count, driver, warning?}",
+Returns: {ok: true, locator, ref, count, driver, navigated?, warning?}",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -206,9 +206,9 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
       {
         "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
 
-Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.
 
-Returns: {ok: true, locator, ref, count, driver, warning?}",
+Returns: {ok: true, locator, ref, count, driver, navigated?, warning?}",
         "name": "el_click",
         "parameters": {
           "properties": {
@@ -361,7 +361,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
     "summary": "Open a new tab in the agent group and make it current.",
   },
   {
-    "description": "Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.",
+    "description": "Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -425,7 +425,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
     },
     "method": "el.click",
     "name": "el_click",
-    "result": "{ok: true, locator, ref, count, driver, warning?}",
+    "result": "{ok: true, locator, ref, count, driver, navigated?, warning?}",
     "summary": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).",
   },
   {
@@ -539,9 +539,9 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
     },
     "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
 
-Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.
 
-Returns: {ok: true, locator, ref, count, driver, warning?}",
+Returns: {ok: true, locator, ref, count, driver, navigated?, warning?}",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -713,9 +713,9 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
     "function": {
       "description": "Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).
 
-Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.
 
-Returns: {ok: true, locator, ref, count, driver, warning?}",
+Returns: {ok: true, locator, ref, count, driver, navigated?, warning?}",
       "name": "el_click",
       "parameters": {
         "additionalProperties": false,

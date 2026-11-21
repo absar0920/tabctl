@@ -20,6 +20,8 @@ const FORCE: JsonSchema = {
  * first visible one is used; above 1 `warning` says so).
  */
 const ACTION_RESULT = '{ok: true, locator, ref, count, driver, warning?}';
+/** Clicks: `navigated` is true when the click navigated the page away while it was being sent. */
+const CLICK_RESULT = '{ok: true, locator, ref, count, driver, navigated?, warning?}';
 const CHECK_RESULT = '{ok: true, locator, ref, count, changed, driver, warning?}';
 
 /**
@@ -52,7 +54,7 @@ export const elementCommands = [
     method: 'el.click',
     summary: 'Click an element (auto-waits until it is visible, enabled and stable, scrolls it into view).',
     description:
-      'Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.',
+      'Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.',
     params: {
       locator: LOCATOR,
       button: {
@@ -73,7 +75,7 @@ export const elementCommands = [
       timeoutMs: ACTION_TIMEOUT,
     },
     required: ['locator'],
-    result: ACTION_RESULT,
+    result: CLICK_RESULT,
     cli: { aliases: [['click']], positionals: ['locator'] },
     examples: [
       'tabctl click e12k3f',
@@ -87,7 +89,7 @@ export const elementCommands = [
     'Same actionability checks as el.click.',
     'dblclick',
     'tabctl dblclick e7k3f',
-    { force: true },
+    { force: true, result: CLICK_RESULT },
   ),
   elementAction(
     'el.hover',

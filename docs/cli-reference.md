@@ -1169,7 +1169,7 @@ tabctl el click <locator> [flags]
 
 method `el.click` · runs in extension · aliases: `tabctl click` · tab-scoped
 
-Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url. If the element is covered by an overlay, the error names the covering element.
+Uses trusted input via the debugger when available, otherwise synthetic events. If the click navigates, follow up with tab.wait or wait.url (the result has navigated: true when the page navigated away while the click was sent). If the element is covered by an overlay, the error names the covering element.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -1181,7 +1181,7 @@ Uses trusted input via the debugger when available, otherwise synthetic events. 
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, ref, count, driver, warning?}`
+**Result:** `{ok: true, locator, ref, count, driver, navigated?, warning?}`
 
 ```sh
 tabctl click e12k3f
@@ -1210,7 +1210,7 @@ Same actionability checks as el.click.
 | `--timeout-ms` | integer | `5000` | Max ms to auto-wait for the element to be attached, visible, enabled and stable (default 5000). |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{ok: true, locator, ref, count, driver, warning?}`
+**Result:** `{ok: true, locator, ref, count, driver, navigated?, warning?}`
 
 ```sh
 tabctl dblclick e7k3f
