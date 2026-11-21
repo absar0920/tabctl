@@ -71,6 +71,11 @@ The popup's **Pause agent control** stops everything at once. Every command fail
 injected scripts, dialog policies, console and network capture, request blocking, emulation and
 geolocation grants, debugger sessions. Resuming restores none of it.
 
+**Allow JavaScript evaluation** in the options (on by default) controls the commands that run your
+own JavaScript in agent tabs (`eval`, `js run`, `js inject`, `script exec`, `wait function`). The
+code only ever comes from your tabctl CLI over the paired daemon connection; the extension loads no
+code from anywhere else. Turn the option off and those commands fail with `E_PERMISSION`.
+
 **Release group** in the popup (or `tabctl group release`) ends control of a group. The tabs stay
 open and become yours again.
 

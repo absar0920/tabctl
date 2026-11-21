@@ -54,6 +54,11 @@ export interface CommandSpec {
   examples: readonly string[];
   /** Browser capabilities needed; without them the command fails with E_UNSUPPORTED. */
   requires?: readonly Capability[];
+  /**
+   * Evaluates caller-supplied JavaScript in the page. Fails with E_PERMISSION when the user turned off
+   * "Allow JavaScript evaluation" in the extension options.
+   */
+  evaluatesCode?: boolean;
 }
 
 /** Commands handled entirely by the CLI binary (no wire method). */

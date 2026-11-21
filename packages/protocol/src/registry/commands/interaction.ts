@@ -382,6 +382,7 @@ export const waitCommands = [
   }),
   defineCommand({
     method: 'wait.function',
+    evaluatesCode: true,
     summary: 'Wait until a JavaScript expression evaluates truthy in the page.',
     description: 'The expression runs in the main world (page globals visible), polled every pollMs.',
     readOnly: true,

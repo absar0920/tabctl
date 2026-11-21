@@ -1,9 +1,11 @@
 import { nativeBrowserApi } from '../background/browser/api.js';
 import type { ConnectionStatus } from '../background/connection/connection.js';
 import type { UiStatus } from '../shared/messages.js';
+import { StorageSettingsStore } from '../shared/settings-store.js';
 import { byId, sendUi, UNVERIFIED } from '../shared/ui-client.js';
 
 const api = nativeBrowserApi();
+const settings = new StorageSettingsStore(api.storage);
 const REFRESH_MS = 1000;
 
 /** Swatches for native group colors. */
@@ -25,6 +27,7 @@ const el = {
   state: byId('state'),
   detail: byId('detail'),
   paused: byId('paused'),
+  jsOff: byId('js-off'),
   tabState: byId('tab-state'),
   addTab: byId<HTMLButtonElement>('add-tab'),
   removeTab: byId<HTMLButtonElement>('remove-tab'),
@@ -161,6 +164,10 @@ action(el.reconnect, () => sendUi(api, { type: 'reconnect' }));
 el.options.addEventListener('click', () => {
   void api.runtime.openOptionsPage?.();
 });
+
+const showJsOff = (allowed: boolean) => el.jsOff.classList.toggle('hidden', allowed);
+void settings.load().then((s) => showJsOff(s.allowJsEvaluation));
+settings.onChange(({ next }) => showJsOff(next.allowJsEvaluation));
 
 void (async () => {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });

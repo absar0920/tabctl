@@ -22,12 +22,20 @@ describe('settings', () => {
       }),
     ).toEqual({ ...DEFAULT_SETTINGS, label: 'me' });
     expect(
-      normalizeSettings({ daemonUrl: 'wss://h:1/ext', autoCreateGroup: false, debugger: 'never' }),
+      normalizeSettings({
+        daemonUrl: 'wss://h:1/ext',
+        autoCreateGroup: false,
+        debugger: 'never',
+        allowJsEvaluation: false,
+      }),
     ).toMatchObject({
       daemonUrl: 'wss://h:1/ext',
       autoCreateGroup: false,
       debugger: 'never',
+      allowJsEvaluation: false,
     });
+    expect(DEFAULT_SETTINGS.allowJsEvaluation).toBe(true);
+    expect(normalizeSettings({ allowJsEvaluation: 'no' }).allowJsEvaluation).toBe(true);
     expect(isValidDaemonUrl('ws://127.0.0.1:47321/ext')).toBe(true);
     expect(isValidDaemonUrl('nope')).toBe(false);
   });

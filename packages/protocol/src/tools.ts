@@ -149,6 +149,10 @@ export function toolDescription(c: CommandSpec): string {
   if (c.requires && c.requires.length > 0) {
     text += `\n\nRequires browser capability: ${c.requires.join(', ')} (otherwise fails with E_UNSUPPORTED).`;
   }
+  if (c.evaluatesCode) {
+    text +=
+      '\n\nFails with E_PERMISSION if the user turned off "Allow JavaScript evaluation" in the extension options.';
+  }
   text += `\n\nReturns: ${c.result}`;
   return text;
 }

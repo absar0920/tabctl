@@ -1757,7 +1757,7 @@ Wait until a JavaScript expression evaluates truthy in the page.
 tabctl wait function <expression> [flags]
 ```
 
-method `wait.function` · runs in extension · tab-scoped
+method `wait.function` · runs in extension · tab-scoped · runs page JavaScript (off when the extension option is off)
 
 The expression runs in the main world (page globals visible), polled every pollMs.
 
@@ -1813,7 +1813,7 @@ Evaluate a JavaScript expression in the page and return its JSON value.
 tabctl js eval <expression> [flags]
 ```
 
-method `js.eval` · runs in extension · aliases: `tabctl eval` · tab-scoped
+method `js.eval` · runs in extension · aliases: `tabctl eval` · tab-scoped · runs page JavaScript (off when the extension option is off)
 
 Promises are awaited. The value must be JSON-serializable (DOM nodes become descriptions). Uses the debugger when available, which works even under strict page CSP; otherwise chrome.scripting. For multi-statement code use js.run.
 
@@ -1842,7 +1842,7 @@ Run a multi-statement script (function body); `return` gives the result, `args` 
 tabctl js run <code> [flags]
 ```
 
-method `js.run` · runs in extension · tab-scoped
+method `js.run` · runs in extension · tab-scoped · runs page JavaScript (off when the extension option is off)
 
 The code is wrapped in an async function, so `await` and `return` work. The CLI can read the code from a file with --file. Thrown errors come back as E_SCRIPT_ERROR with the stack.
 
@@ -1871,7 +1871,7 @@ Register an init script that runs at document start on every navigation of the t
 tabctl js inject <code> [flags]
 ```
 
-method `js.inject` · runs in extension · tab-scoped
+method `js.inject` · runs in extension · tab-scoped · runs page JavaScript (off when the extension option is off)
 
 Persistent until js.uninject or the tab closes. runAt=document_start (default) applies from the next navigation; runAt=now also runs it immediately in the current document. Runs in the main world.
 

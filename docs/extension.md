@@ -125,6 +125,7 @@ Each instance has its own agent groups. Agents that share a daemon should each u
 | Default group title / color | `🤖 Agent` / purple | used when a group is created |
 | Auto-create group | on | `tab open` creates a group when none exists |
 | Debugger usage | `auto` | `auto`: use CDP when a command benefits; `always`: prefer it for everything; `never`: scripting only |
+| Allow JavaScript evaluation | on | off: `eval`, `js run`, `js inject`, `script exec` and `wait function` fail with `E_PERMISSION` (the popup shows a banner). Scripts already injected with `js inject` stay until `js uninject` or the tab closes |
 
 ## The popup
 

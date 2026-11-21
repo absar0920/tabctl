@@ -4,6 +4,7 @@ import { ARGS, CODE_FILE_FLAG, WORLD } from '../params.js';
 export const jsCommands = [
   defineCommand({
     method: 'js.eval',
+    evaluatesCode: true,
     summary: 'Evaluate a JavaScript expression in the page and return its JSON value.',
     description:
       'Promises are awaited. The value must be JSON-serializable (DOM nodes become descriptions). Uses the debugger when available, which works even under strict page CSP; otherwise chrome.scripting. For multi-statement code use js.run.',
@@ -24,6 +25,7 @@ export const jsCommands = [
   }),
   defineCommand({
     method: 'js.run',
+    evaluatesCode: true,
     summary:
       'Run a multi-statement script (function body); `return` gives the result, `args` holds arguments.',
     description:
@@ -47,6 +49,7 @@ export const jsCommands = [
   }),
   defineCommand({
     method: 'js.inject',
+    evaluatesCode: true,
     summary: 'Register an init script that runs at document start on every navigation of the tab.',
     description:
       'Persistent until js.uninject or the tab closes. runAt=document_start (default) applies from the next navigation; runAt=now also runs it immediately in the current document. Runs in the main world.',

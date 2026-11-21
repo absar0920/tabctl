@@ -16,6 +16,7 @@ const field = {
   groupColor: byId<HTMLSelectElement>('groupColor'),
   autoCreateGroup: byId<HTMLInputElement>('autoCreateGroup'),
   debugger: byId<HTMLSelectElement>('debugger'),
+  allowJsEvaluation: byId<HTMLInputElement>('allowJsEvaluation'),
 };
 const form = byId<HTMLFormElement>('form');
 const saved = byId('saved');
@@ -30,6 +31,7 @@ function fill(settings: Settings): void {
   field.groupColor.value = settings.groupColor;
   field.autoCreateGroup.checked = settings.autoCreateGroup;
   field.debugger.value = settings.debugger;
+  field.allowJsEvaluation.checked = settings.allowJsEvaluation;
 }
 
 function read(): Partial<Settings> {
@@ -41,6 +43,7 @@ function read(): Partial<Settings> {
     groupColor: field.groupColor.value as Settings['groupColor'],
     autoCreateGroup: field.autoCreateGroup.checked,
     debugger: field.debugger.value as DebuggerMode,
+    allowJsEvaluation: field.allowJsEvaluation.checked,
   };
 }
 

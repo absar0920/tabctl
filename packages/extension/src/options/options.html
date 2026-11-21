@@ -53,6 +53,11 @@
           <option value="never">never — scripting only (no "is being debugged" bar; CDP-only commands fail)</option>
         </select>
       </label>
+      <label class="check">
+        <input id="allowJsEvaluation" type="checkbox">
+        Allow JavaScript evaluation
+      </label>
+      <small class="muted">Lets the commands that run your own JavaScript in agent tabs work: <code>tabctl eval</code>, <code>js run</code>, <code>js inject</code>, <code>script exec</code> and <code>wait function</code>. The code comes only from your tabctl CLI through the paired daemon. Turn it off and those commands fail with <code>E_PERMISSION</code>; everything else keeps working.</small>
 
       <div class="actions">
         <button type="submit" class="primary">Save</button>

@@ -251,7 +251,9 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   *Remove current tab*, *Release group*, *Pause/Resume*, shows instance label + connection status.
 * Options page: daemon URL (default `ws://127.0.0.1:47321/ext`), pairing token, instance label,
   default group title/color, debugger usage (`auto|always|never`), auto-create group when agent opens a
-  tab and none exists (default **on**).
+  tab and none exists (default **on**), allow JavaScript evaluation (default **on**; off: the registry
+  commands marked `evaluatesCode` — `js.eval`, `js.run`, `js.inject`, `wait.function`, and so
+  `script.exec` — fail with `E_PERMISSION`; the popup says so).
 * "Current tab": each controlled group tracks the last tab the agent acted on (or the active tab of
   that group). Commands without `--tab` use it. `tab.select` changes it explicitly. When the current
   tab leaves the group (closed, moved, released) the previously current tab of that group takes over

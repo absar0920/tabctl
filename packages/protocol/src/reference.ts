@@ -91,6 +91,7 @@ function renderCommand(c: CommandSpec): string[] {
     meta.push(`aliases: ${c.cli.aliases.map((a) => `\`tabctl ${a.join(' ')}\``).join(', ')}`);
   if (c.tabScoped) meta.push('tab-scoped');
   if (c.requires) meta.push(`requires: ${c.requires.join(', ')}`);
+  if (c.evaluatesCode) meta.push('runs page JavaScript (off when the extension option is off)');
   out.push(`${meta.join(' · ')}`, '');
   out.push(c.description, '');
   const required = new Set(c.params.required ?? []);

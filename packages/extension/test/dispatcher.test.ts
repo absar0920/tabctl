@@ -58,6 +58,8 @@ describe('Dispatcher', () => {
           'emulate.reset': () => ({ ok: true }),
           'tab.back': () => new Promise(() => undefined), // a page that never answers (e.g. a modal dialog)
           'page.accessibility': () => ({ ok: true }),
+          'js.eval': () => ({ value: 1 }),
+          'js.uninject': () => ({ removed: 0 }),
         }),
       },
     ]);
@@ -149,6 +151,27 @@ describe('Dispatcher', () => {
     expect(res).toMatchObject({ ok: false, error: { code: 'E_UNSUPPORTED' } });
     await settings.update({ debugger: 'auto' });
     expect(await d.handle({ t: 'req', id: 'y', method: 'emulate.reset' })).toMatchObject({ ok: true });
+  });
+
+  it('refuses code-evaluating commands when JavaScript evaluation is turned off', async () => {
+    const settings = await settingsFor(browser);
+    const d = new Dispatcher(
+      registry,
+      guard,
+      control,
+      chromeEnv(['tabGroups', 'scripting']),
+      settings,
+      silentLogger,
+      new PendingDialogs(),
+    );
+    const evalReq = { t: 'req' as const, id: 'x', method: 'js.eval', params: { expression: '1' } };
+    expect(await d.handle(evalReq)).toMatchObject({ ok: true });
+    await settings.update({ allowJsEvaluation: false });
+    const res = await d.handle(evalReq);
+    expect(res).toMatchObject({ ok: false, error: { code: 'E_PERMISSION' } });
+    if (!res.ok) expect(res.error.hint).toMatch(/Allow JavaScript evaluation/);
+    // Removing injected scripts stays allowed.
+    expect(await d.handle({ t: 'req', id: 'y', method: 'js.uninject' })).toMatchObject({ ok: true });
   });
 
   it('rejects everything while paused', async () => {

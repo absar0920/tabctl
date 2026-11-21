@@ -101,6 +101,15 @@ export class Dispatcher implements RequestHandler {
     }
     this.#checkRequirements(spec);
     if (this.control.isPaused()) throw pausedError();
+    if (spec.evaluatesCode && !this.settings.get().allowJsEvaluation) {
+      throw new TabctlError(
+        'E_PERMISSION',
+        `${spec.method} runs JavaScript in the page, which is turned off.`,
+        {
+          hint: 'The user can turn on "Allow JavaScript evaluation" in the tabctl extension options.',
+        },
+      );
+    }
     // The kill switch also stops commands already running: the response is E_PERMISSION at once, and
     // every further page step of the handler is refused (TabAccess), so loops end at their next step.
     // Likewise a JavaScript dialog opening in the command's tab (the page is blocked): E_DIALOG_OPEN.

@@ -27,6 +27,11 @@ export interface Settings {
   debugger: DebuggerMode;
   /** Create an agent group automatically when the agent opens a tab and none exists. */
   autoCreateGroup: boolean;
+  /**
+   * Let commands that run caller-supplied JavaScript in the page (`js.eval`, `js.run`, `js.inject`,
+   * `wait.function`) work. Off: they fail with E_PERMISSION.
+   */
+  allowJsEvaluation: boolean;
 }
 
 export const SETTINGS_KEY = 'settings';
@@ -39,6 +44,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   groupColor: DEFAULT_GROUP_COLOR,
   debugger: 'auto',
   autoCreateGroup: true,
+  allowJsEvaluation: true,
 });
 
 const isColor = (v: unknown): v is GroupColor => (GROUP_COLORS as readonly unknown[]).includes(v);
@@ -70,5 +76,7 @@ export function normalizeSettings(raw: unknown): Settings {
       : DEFAULT_SETTINGS.debugger,
     autoCreateGroup:
       typeof r.autoCreateGroup === 'boolean' ? r.autoCreateGroup : DEFAULT_SETTINGS.autoCreateGroup,
+    allowJsEvaluation:
+      typeof r.allowJsEvaluation === 'boolean' ? r.allowJsEvaluation : DEFAULT_SETTINGS.allowJsEvaluation,
   };
 }

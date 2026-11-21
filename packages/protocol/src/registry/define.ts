@@ -27,6 +27,7 @@ export interface CommandDef {
   };
   examples: readonly string[];
   requires?: readonly Capability[];
+  evaluatesCode?: boolean;
 }
 
 export const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -61,5 +62,6 @@ export function defineCommand(def: CommandDef): CommandSpec {
     examples: def.examples,
   };
   if (def.requires) spec.requires = def.requires;
+  if (def.evaluatesCode) spec.evaluatesCode = true;
   return spec;
 }
