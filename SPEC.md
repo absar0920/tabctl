@@ -254,6 +254,14 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   tab and none exists (default **on**), allow JavaScript evaluation (default **on**; off: the registry
   commands marked `evaluatesCode` — `js.eval`, `js.run`, `js.inject`, `wait.function`, and so
   `script.exec` — fail with `E_PERMISSION`; the popup says so).
+* **Named groups** (`--group <name>`, env `TABCTL_GROUP`; request frame field `group`, 1–40 characters):
+  the request works only in the controlled group titled `<default group title> · <name>` (e.g.
+  `🤖 Agent · shop`), so several agents in one browser keep their own group and current tab. `tab.open`
+  creates the group when it does not exist (subject to auto-create), `group.create` without a title
+  creates it (`E_INVALID_PARAMS` if it exists); other commands fail with `E_NO_GROUP` until it exists.
+  `tab.list` lists only its tabs; an explicit `tab` from another group fails with `E_TAB_NOT_CONTROLLED`.
+  The daemon passes `group` on to the extension and to every call a daemon command makes (batch steps,
+  `script.exec`). Without a name, commands use the most recently used group as before.
 * "Current tab": each controlled group tracks the last tab the agent acted on (or the active tab of
   that group). Commands without `--tab` use it. `tab.select` changes it explicitly. When the current
   tab leaves the group (closed, moved, released) the previously current tab of that group takes over
@@ -598,7 +606,7 @@ and by default leaves the browser running (`--detach false` stays attached; Ctrl
   `--quiet`, `--raw` (print bare result value, e.g. text content). NDJSON for streams.
 * Positional args map to registry params via `cli.positionals` in the registry entry; every param is
   also available as `--kebab-case` flag; `--params '<json>'` accepts raw JSON.
-* Global flags: `--browser/-b`, `--tab/-t`, `--timeout`, `--daemon-url` (env `TABCTL_URL`), `--token`, `--json`,
+* Global flags: `--browser/-b`, `--group` (env `TABCTL_GROUP`), `--tab/-t`, `--timeout`, `--daemon-url` (env `TABCTL_URL`), `--token`, `--json`,
   `--raw`, `--quiet/-q`, `--params`, `--no-autostart`, `--verbose/-v` (full list: `GLOBAL_FLAGS` in
   `@tabctl/protocol`). The daemon URL flag is `--daemon-url`, not `--url`, because `--url` is a command
   param (`tab.open`, `cookies.get`, …). Boolean flags accept an optional explicit `true`/`false` value
@@ -645,7 +653,7 @@ Implementation notes (`packages/cli`, the contract for scripts and agents):
 * **Batch.** Steps from repeated `-e "<command line>"` (per-step CLI flags such as a screenshot path are
   honoured), `--params '{"steps":…}'`, or stdin: a JSON array, `{steps, stopOnError?}`, or one step per line
   (NDJSON `{method, params}` or a command line; blank lines and `#` comments skipped). Steps may use tool
-  names. `--browser`/`--daemon-url`/`--token`/`--timeout` inside a step are rejected (they apply to the whole
+  names. `--browser`/`--group`/`--daemon-url`/`--token`/`--timeout` inside a step are rejected (they apply to the whole
   batch; a step's own wait is its `--timeout-ms`).
 * **Events.** `tabctl events [names…]` prints NDJSON `{event, instanceId?, data}`; without `-f` it exits
   after the first match (`--timeout` bounds the wait, `E_TIMEOUT`), with `-f` it streams until Ctrl-C.

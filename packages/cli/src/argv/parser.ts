@@ -18,6 +18,7 @@ import { closest } from './suggest.js';
 /** Global flags (SPEC §8), as parsed. Value flags are kept as strings; the app interprets them. */
 export interface GlobalOptions {
   browser?: string;
+  group?: string;
   tab?: string;
   timeout?: string;
   daemonUrl?: string;

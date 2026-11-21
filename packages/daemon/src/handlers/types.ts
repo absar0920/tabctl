@@ -4,6 +4,8 @@ import type { ClientSession } from '../connection.js';
 export interface CommandContext {
   /** Instance selector of the request (`--browser`). */
   readonly target: string | undefined;
+  /** Named agent group of the request (`--group`); every call made on its behalf uses it too. */
+  readonly group: string | undefined;
   /** The client connection that issued the request (absent for internal calls without a client). */
   readonly session: ClientSession | undefined;
   /** Aborted on timeout, client disconnect or daemon shutdown. */

@@ -13,9 +13,11 @@ import {
   extensionProofInput,
   type Frame,
   isErrorCode,
+  isGroupName,
   isPairingNonce,
   isPidFileOwnerRunning,
   isTabctlError,
+  namedGroupTitle,
   normalizeUrl,
   okResponse,
   procStatStartTime,
@@ -127,6 +129,7 @@ describe('frames', () => {
     { t: 'challenge', v: 1, nonce: 'a'.repeat(64) },
     { t: 'ping', ts: 1 },
     { t: 'pong', ts: 2 },
+    { t: 'req', id: '1', method: 'tab.info', group: 'shop' },
   ];
 
   it.each(valid)('decodes %j', (frame) => {
@@ -142,6 +145,9 @@ describe('frames', () => {
     '{"t":"req","id":"1"}',
     '{"t":"req","id":"1","method":"x","params":[]}',
     '{"t":"req","id":"1","method":"x","timeoutMs":0}',
+    '{"t":"req","id":"1","method":"x","group":""}',
+    '{"t":"req","id":"1","method":"x","group":" padded "}',
+    `{"t":"req","id":"1","method":"x","group":"${'g'.repeat(41)}"}`,
     '{"t":"res","id":"1","ok":false}',
     '{"t":"res","id":"1","ok":"yes"}',
     '{"t":"hello","v":2,"role":"client"}',
@@ -153,6 +159,13 @@ describe('frames', () => {
     '{"t":"ping"}',
   ])('rejects %s', (text) => {
     expect(decodeFrame(text)).toBeUndefined();
+  });
+
+  it('names agent groups', () => {
+    expect(isGroupName('shop')).toBe(true);
+    expect(isGroupName('a\nb')).toBe(false);
+    expect(isGroupName(3)).toBe(false);
+    expect(namedGroupTitle('🤖 Agent', 'shop')).toBe('🤖 Agent · shop');
   });
 
   it('builds responses', () => {

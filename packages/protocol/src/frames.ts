@@ -31,6 +31,11 @@ export interface RequestFrame {
   method: string;
   params?: Record<string, unknown>;
   target?: string;
+  /**
+   * Named agent group (`--group`, `TABCTL_GROUP`): the request works in that group only. Passed on to
+   * the extension, and to every step of a daemon command (batch, script.exec).
+   */
+  group?: string;
   timeoutMs?: number;
 }
 
@@ -148,6 +153,7 @@ export function isFrame(value: unknown): value is Frame {
         typeof value.method === 'string' &&
         (value.params === undefined || isObject(value.params)) &&
         (value.target === undefined || typeof value.target === 'string') &&
+        (value.group === undefined || isGroupName(value.group)) &&
         (value.timeoutMs === undefined || (typeof value.timeoutMs === 'number' && value.timeoutMs > 0))
       );
     case 'res':
@@ -199,3 +205,22 @@ export const errorResponse = (id: string, error: WireError): ErrorResponseFrame 
   ok: false,
   error,
 });
+
+/** Longest agent group name (`--group`). */
+export const MAX_GROUP_NAME_LENGTH = 40;
+
+/** A usable agent group name: 1–40 characters after trimming, no line breaks. */
+export function isGroupName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim() === value &&
+    value.length > 0 &&
+    value.length <= MAX_GROUP_NAME_LENGTH &&
+    !/[\r\n]/.test(value)
+  );
+}
+
+/** Title of a named agent group: the configured group title, a separator, then the name. */
+export function namedGroupTitle(baseTitle: string, name: string): string {
+  return `${baseTitle} · ${name}`;
+}

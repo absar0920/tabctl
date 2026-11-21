@@ -3,6 +3,8 @@ import {
   type CommandSpec,
   ENV,
   formatIssues,
+  isGroupName,
+  MAX_GROUP_NAME_LENGTH,
   MAX_TIMEOUT_MS,
   TabctlError,
   usageOf,
@@ -52,7 +54,7 @@ export function parseTimeout(text: string | undefined): number | undefined {
   return Math.min(ms, MAX_TIMEOUT_MS);
 }
 
-/** Call options from global flags: `--browser` (env TABCTL_BROWSER) and `--timeout`. */
+/** Call options from global flags: `--browser` (env TABCTL_BROWSER), `--group` (env TABCTL_GROUP) and `--timeout`. */
 export function callOptionsFor(
   globals: GlobalOptions,
   env: Readonly<Record<string, string | undefined>>,
@@ -60,6 +62,15 @@ export function callOptionsFor(
   const options: CallOptions = {};
   const target = globals.browser ?? (env[ENV.browser] || undefined);
   if (target !== undefined) options.target = target;
+  const group = globals.group ?? (env[ENV.group]?.trim() || undefined);
+  if (group !== undefined) {
+    if (!isGroupName(group)) {
+      throw new TabctlError('E_INVALID_PARAMS', `Invalid agent group name "${group}"`, {
+        hint: `Use 1 to ${MAX_GROUP_NAME_LENGTH} characters on one line, e.g. --group shop.`,
+      });
+    }
+    options.group = group;
+  }
   const timeoutMs = parseTimeout(globals.timeout);
   if (timeoutMs !== undefined) options.timeoutMs = timeoutMs;
   return options;

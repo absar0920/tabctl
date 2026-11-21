@@ -13,6 +13,8 @@ const fakeGuard = (): TabGuard & { resolve: ReturnType<typeof vi.fn> } => ({
   resolve: vi.fn(async (tab?: number) => tab ?? 7),
   assertControlled: vi.fn(async () => undefined),
   group: vi.fn(() => 1),
+  findNamed: vi.fn(() => undefined),
+  namedTitle: vi.fn((name: string) => `🤖 Agent · ${name}`),
 });
 
 describe('Dispatcher', () => {
@@ -96,13 +98,19 @@ describe('Dispatcher', () => {
   it('runs tab-scoped handlers with the guarded tab and validated params', async () => {
     const res = await call('tab.info', { tab: 3 });
     expect(res).toEqual({ t: 'res', id: 'r1', ok: true, result: { tab: 3 } });
-    expect(guard.resolve).toHaveBeenCalledWith(3);
-    expect(seen[0]?.ctx).toMatchObject({ method: 'tab.info', requestId: 'r1', tabId: 3 });
+    expect(guard.resolve).toHaveBeenCalledWith(3, undefined);
+    expect(seen[0]?.ctx).toMatchObject({ method: 'tab.info', requestId: 'r1', tabId: 3, group: undefined });
+  });
+
+  it('passes the named agent group to the guard and the handler', async () => {
+    await dispatcher.handle({ t: 'req', id: 'g', method: 'tab.info', group: 'shop' });
+    expect(guard.resolve).toHaveBeenCalledWith(undefined, 'shop');
+    expect(seen[0]?.ctx.group).toBe('shop');
   });
 
   it('uses the current tab when none is given and maps undefined results to null', async () => {
     expect((await call('tab.info')).ok).toBe(true);
-    expect(guard.resolve).toHaveBeenCalledWith(undefined);
+    expect(guard.resolve).toHaveBeenCalledWith(undefined, undefined);
     expect(await call('tab.list')).toMatchObject({ ok: true, result: null });
     expect(() => seen[1]?.ctx.tabId).toThrow(/not tab-scoped/);
   });

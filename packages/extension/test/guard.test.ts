@@ -12,9 +12,10 @@ describe('GroupTabGuard', () => {
   beforeEach(async () => {
     browser = new FakeBrowser();
     browser.createWindow();
-    groups = new NativeGroupProvider(browser.api, await settingsFor(browser));
+    const settings = await settingsFor(browser);
+    groups = new NativeGroupProvider(browser.api, settings);
     await groups.init();
-    guard = new GroupTabGuard(browser.api, groups);
+    guard = new GroupTabGuard(browser.api, groups, settings);
   });
 
   it('fails with E_NO_GROUP when there is no agent group', async () => {
@@ -55,5 +56,21 @@ describe('GroupTabGuard', () => {
     const { group } = await groups.create({ title: 'A', color: 'blue' });
     expect(guard.group(group.groupId)).toBe(group.groupId);
     expect(() => guard.group(1)).toThrow(expect.objectContaining({ code: 'E_NO_GROUP' }));
+  });
+
+  it('keeps named groups (--group) apart', async () => {
+    expect(guard.namedTitle('shop')).toBe('🤖 Agent · shop');
+    await expect(guard.resolve(undefined, 'shop')).rejects.toMatchObject({ code: 'E_NO_GROUP' });
+    const shop = await groups.create({ title: guard.namedTitle('shop'), color: 'blue' });
+    const zap = await groups.create({ title: guard.namedTitle('zap'), color: 'red' });
+    expect(guard.findNamed('shop')?.groupId).toBe(shop.group.groupId);
+    expect(guard.group(undefined, 'zap')).toBe(zap.group.groupId);
+    // Acting in "zap" (the most recent group) does not move "shop"'s current tab.
+    expect(await guard.resolve(undefined, 'zap')).toBe(zap.tabId);
+    expect(await guard.resolve(undefined, 'shop')).toBe(shop.tabId);
+    expect(await guard.resolve(undefined, 'zap')).toBe(zap.tabId);
+    // A tab of another group is refused under a group name.
+    await expect(guard.resolve(zap.tabId, 'shop')).rejects.toMatchObject({ code: 'E_TAB_NOT_CONTROLLED' });
+    expect(await guard.resolve(zap.tabId)).toBe(zap.tabId);
   });
 });

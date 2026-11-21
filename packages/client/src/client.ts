@@ -27,6 +27,8 @@ export interface ClientOptions extends DiscoveryOptions {
 export interface CallOptions {
   /** Browser instance selector (instance id, label or browser name). */
   target?: string;
+  /** Named agent group: the request works only in that tab group (created by its first `tab.open`). */
+  group?: string;
   /** Request timeout enforced by the daemon (default: daemon default, 30 s). */
   timeoutMs?: number;
   /** Abort waiting for the response (the daemon still finishes the command). */
@@ -186,6 +188,7 @@ export class TabctlClient {
     const frame: RequestFrame = { t: 'req', id, method };
     if (params !== undefined) frame.params = params;
     if (options.target !== undefined) frame.target = options.target;
+    if (options.group !== undefined) frame.group = options.group;
     if (options.timeoutMs !== undefined) frame.timeoutMs = options.timeoutMs;
     return new Promise<T>((resolve, reject) => {
       const pending: Pending = {

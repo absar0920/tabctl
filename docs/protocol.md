@@ -16,7 +16,8 @@ the CLI, MCP or tool export ([agents.md](agents.md)), and Node programs `@tabctl
 ```ts
 // client → daemon (and daemon → extension)
 type Request  = { t: 'req', id: string, method: string, params?: object,
-                  target?: string /* instance selector, client → daemon only */, timeoutMs?: number };
+                  target?: string /* instance selector, client → daemon only */,
+                  group?: string /* named agent group, 1–40 chars */, timeoutMs?: number };
 type Response = { t: 'res', id: string, ok: true, result: unknown }
               | { t: 'res', id: string, ok: false, error: WireError };
 // extension → daemon → subscribed clients
@@ -54,6 +55,10 @@ same `instanceId` connected again (the old connection is replaced), `1001` daemo
   then an id prefix (at least 4 characters). Matching is case-insensitive, and the first tier with
   matches wins. Several matches give `E_AMBIGUOUS_BROWSER` with `data.candidates`. Without a target,
   the pinned default is used (`browser.use`), else the only connected instance.
+- `group` (optional, 1–40 characters) keeps the request in one named agent group, titled
+  `<default group title> · <name>`: its current tab, its tab list. `tab.open` creates the group, other
+  commands fail with `E_NO_GROUP` until it exists. The daemon passes it on to the extension, also for
+  the steps of `batch` and `script.exec`.
 - Unknown methods fail with `E_UNKNOWN_METHOD` and a "did you mean" hint. Tool names (`tab_open`) are
   accepted as methods.
 - Commands whose registry entry `requires` a capability the instance lacks fail with

@@ -113,6 +113,7 @@ export class DefaultRouter implements Router {
         id: clientId,
         method: frame.method,
         target: frame.target,
+        group: frame.group,
       });
     }
     let spec: CommandSpec;
@@ -128,17 +129,24 @@ export class DefaultRouter implements Router {
           ext = this.#selectFor(spec, frame.target);
         } catch (error) {
           if (!this.#mayWait(error)) throw error;
-          this.#parkUntilInstance(session, clientId, spec, params, frame.target, timeoutMs);
+          this.#parkUntilInstance(session, clientId, spec, params, frame.target, timeoutMs, frame.group);
           return;
         }
-        this.#forward(ext, spec.method, params, timeoutMs, { kind: 'client', session, clientId });
+        this.#forward(
+          ext,
+          spec.method,
+          params,
+          timeoutMs,
+          { kind: 'client', session, clientId },
+          frame.group,
+        );
         return;
       }
     } catch (error) {
       session.conn.send(encodeFrame(errorResponse(clientId, this.#toWire(error, frame.method))));
       return;
     }
-    this.#runClientJob(session, clientId, spec, params, frame.target, timeoutMs);
+    this.#runClientJob(session, clientId, spec, params, frame.target, timeoutMs, frame.group);
   }
 
   /** E_NO_BROWSER while the daemon is young: the browser is probably about to (re)connect. */
@@ -157,6 +165,7 @@ export class DefaultRouter implements Router {
     params: Record<string, unknown>,
     target: string | undefined,
     timeoutMs: number,
+    group: string | undefined,
   ): void {
     const deadline = Date.now() + timeoutMs;
     let timer: NodeJS.Timeout | undefined;
@@ -194,7 +203,7 @@ export class DefaultRouter implements Router {
         );
         return;
       }
-      this.#forward(ext, spec.method, params, left, { kind: 'client', session, clientId });
+      this.#forward(ext, spec.method, params, left, { kind: 'client', session, clientId }, group);
     };
     // The hub sends `welcome` after registering an instance: route on the next turn, behind it.
     unsubscribe = this.#instances.onAdded(() => setImmediate(() => this.#jobs.has(job) && attempt(false)));
@@ -352,6 +361,7 @@ export class DefaultRouter implements Router {
     params: Record<string, unknown>,
     timeoutMs: number,
     sink: Sink,
+    group?: string,
   ): PendingEntry {
     const id = (++this.#seq).toString(36);
     const entry: PendingEntry = {
@@ -373,7 +383,7 @@ export class DefaultRouter implements Router {
     this.#pending.set(id, entry);
     ext.pending.add(id);
     if (sink.kind === 'client') sink.session.inflight.add(entry);
-    ext.conn.send(encodeFrame({ t: 'req', id, method, params, timeoutMs }));
+    ext.conn.send(encodeFrame({ t: 'req', id, method, params, timeoutMs, ...(group ? { group } : {}) }));
     return entry;
   }
 
@@ -414,6 +424,7 @@ export class DefaultRouter implements Router {
     params: Record<string, unknown>,
     target: string | undefined,
     timeoutMs: number,
+    group: string | undefined,
   ): void {
     const controller = new AbortController();
     let done = false;
@@ -446,7 +457,7 @@ export class DefaultRouter implements Router {
     );
     session.inflight.add(job);
     this.#jobs.add(job);
-    const ctx = this.#context(target, session, controller.signal, Date.now() + timeoutMs, false);
+    const ctx = this.#context(target, group, session, controller.signal, Date.now() + timeoutMs, false);
     this.#runHandler(spec, params, ctx).then(
       (result) => finish(encodeFrame(okResponse(clientId, result))),
       (error: unknown) => finish(encodeFrame(errorResponse(clientId, this.#toWire(error, spec.method)))),
@@ -455,6 +466,7 @@ export class DefaultRouter implements Router {
 
   #context(
     target: string | undefined,
+    group: string | undefined,
     session: ClientSession | undefined,
     signal: AbortSignal,
     deadline: number,
@@ -462,6 +474,7 @@ export class DefaultRouter implements Router {
   ): CommandContext {
     return {
       target,
+      group,
       session,
       signal,
       deadline,
@@ -470,7 +483,7 @@ export class DefaultRouter implements Router {
         this.#call(
           method,
           params,
-          this.#context(target, session, signal, deadline, options?.inBatch ?? inBatch),
+          this.#context(target, group, session, signal, deadline, options?.inBatch ?? inBatch),
         ),
     };
   }
@@ -492,17 +505,24 @@ export class DefaultRouter implements Router {
       const onAbort = () => {
         if (this.#release(entry)) reject(TabctlError.from(ctx.signal.reason));
       };
-      const entry = this.#forward(ext, method, params, Math.min(remaining, MAX_TIMEOUT_MS), {
-        kind: 'promise',
-        resolve: (value) => {
-          ctx.signal.removeEventListener('abort', onAbort);
-          resolve(value);
+      const entry = this.#forward(
+        ext,
+        method,
+        params,
+        Math.min(remaining, MAX_TIMEOUT_MS),
+        {
+          kind: 'promise',
+          resolve: (value) => {
+            ctx.signal.removeEventListener('abort', onAbort);
+            resolve(value);
+          },
+          reject: (error) => {
+            ctx.signal.removeEventListener('abort', onAbort);
+            reject(error);
+          },
         },
-        reject: (error) => {
-          ctx.signal.removeEventListener('abort', onAbort);
-          reject(error);
-        },
-      });
+        ctx.group,
+      );
       ctx.signal.addEventListener('abort', onAbort, { once: true });
     });
   }

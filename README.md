@@ -28,6 +28,8 @@ $ tabctl click e1r8r
   commands.
 - **Several browsers at once.** Every extension install (one per browser profile) is an *instance*.
   Address it with `--browser work`, `-b firefox`, or pin a default.
+- **Several agents at once.** `--group <name>` (or `TABCTL_GROUP`) gives each agent its own tab group
+  and current tab in the same browser.
 
 ## How it works
 

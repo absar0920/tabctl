@@ -23,6 +23,8 @@ export interface HandlerContext {
    * reading it in a non-tab-scoped handler throws.
    */
   readonly tabId: number;
+  /** Named agent group of the request (`--group`, `TABCTL_GROUP`), if any. */
+  readonly group: string | undefined;
   /** Absolute time (ms epoch) by which the response must be sent; waits should finish before it. */
   readonly deadline: number;
   /** Milliseconds left until {@link deadline} (minus a small safety margin), never negative. */

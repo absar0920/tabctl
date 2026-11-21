@@ -168,6 +168,29 @@ describe('DefaultRouter', () => {
     expect(fake(client.conn).last()).toEqual({ t: 'res', id: 's', ok: true, result: { value: 1 } });
   });
 
+  it('passes the named agent group on, also to calls made by daemon commands', async () => {
+    const { router, client, forwarded, respond } = setup({
+      'script.exec': (_p, ctx) => ctx.call('js.run', { code: 'return 1' }),
+    });
+    router.handleClientRequest(client, { t: 'req', id: 'a', method: 'tab.info', group: 'shop' });
+    expect(forwarded()[0]).toMatchObject({ method: 'tab.info', group: 'shop' });
+    router.handleClientRequest(client, { t: 'req', id: 'b', method: 'tab.info' });
+    expect(forwarded()[1]).not.toHaveProperty('group');
+    router.handleClientRequest(client, {
+      t: 'req',
+      id: 's',
+      method: 'script.exec',
+      params: { name: 'x' },
+      group: 'shop',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const step = forwarded()[2] as { id: string; method: string; group?: string };
+    expect(step).toMatchObject({ method: 'js.run', group: 'shop' });
+    respond(step.id, { value: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake(client.conn).last()).toMatchObject({ id: 's', ok: true });
+  });
+
   it('fails all pending work on shutdown', async () => {
     const { router, client } = setup({ 'wait.time': () => new Promise(() => {}) });
     router.handleClientRequest(client, { t: 'req', id: 'e', method: 'tab.info' });

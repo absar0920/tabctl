@@ -99,9 +99,14 @@ export class BatchHook implements CommandHook {
     if (invocation.kind !== 'wire') throw invalid(`batch step "${line}" is not a browser command`);
     const { command, globals } = invocation;
     if (NOT_IN_BATCH.has(command.method)) throw invalid(`${command.method} cannot be a batch step`);
-    if (globals.browser !== undefined || globals.daemonUrl !== undefined || globals.token !== undefined) {
+    if (
+      globals.browser !== undefined ||
+      globals.group !== undefined ||
+      globals.daemonUrl !== undefined ||
+      globals.token !== undefined
+    ) {
       throw invalid(
-        `batch step "${line}": --browser/--daemon-url/--token apply to the whole batch`,
+        `batch step "${line}": --browser/--group/--daemon-url/--token apply to the whole batch`,
         'Put them on the batch command itself.',
       );
     }

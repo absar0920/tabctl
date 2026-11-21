@@ -31,12 +31,27 @@ async function boot(options: { nativeGroups?: boolean } = {}) {
   await startBackground(container);
   const dispatcher = container.resolve(TOKENS.dispatcher);
   let n = 0;
-  const call = async (method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> => {
-    const req: RequestFrame = { t: 'req', id: `r${++n}`, method, params, timeoutMs: 2000 };
+  const call = async (
+    method: string,
+    params: Record<string, unknown> = {},
+    group?: string,
+  ): Promise<ResponseFrame> => {
+    const req: RequestFrame = {
+      t: 'req',
+      id: `r${++n}`,
+      method,
+      params,
+      timeoutMs: 2000,
+      ...(group ? { group } : {}),
+    };
     return dispatcher.handle(req);
   };
-  const ok = async <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => {
-    const res = await call(method, params);
+  const ok = async <T = Record<string, unknown>>(
+    method: string,
+    params: Record<string, unknown> = {},
+    group?: string,
+  ) => {
+    const res = await call(method, params, group);
     if (!res.ok) throw new Error(`${method}: ${res.error.code} ${res.error.message}`);
     return res.result as T;
   };
@@ -87,6 +102,36 @@ describe('group and tab handlers (wired through the composition root)', () => {
       ok: false,
       error: { code: 'E_NO_GROUP' },
     });
+  });
+
+  it('keeps named groups (--group) apart: own group, own current tab, own tab list', async () => {
+    const shop = await h.ok<TabInfo>('tab.open', { url: 'https://shop.test' }, 'shop');
+    const zap = await h.ok<TabInfo>('tab.open', { url: 'https://zap.test' }, 'zap');
+    expect(shop.groupId).not.toBe(zap.groupId);
+    const { groups } = await h.ok<{ groups: { title: string }[] }>('group.list');
+    expect(groups.map((g) => g.title).sort()).toEqual(['🤖 Agent · shop', '🤖 Agent · zap']);
+    // "zap" acted last, yet "shop" still gets its own tab.
+    expect((await h.ok<TabInfo>('tab.info', {}, 'shop')).id).toBe(shop.id);
+    expect((await h.ok<TabInfo>('tab.info', {}, 'zap')).id).toBe(zap.id);
+    const second = await h.ok<TabInfo>('tab.open', { url: 'https://shop.test/2' }, 'shop');
+    expect(second.groupId).toBe(shop.groupId);
+    const { tabs } = await h.ok<{ tabs: TabInfo[] }>('tab.list', {}, 'shop');
+    expect(tabs.map((t) => t.id).sort()).toEqual([shop.id, second.id].sort());
+    expect(await h.ok('tab.list', {}, 'nobody')).toEqual({ tabs: [] });
+    expect(await h.call('tab.info', {}, 'nobody')).toMatchObject({
+      ok: false,
+      error: { code: 'E_NO_GROUP' },
+    });
+    expect(await h.call('tab.info', { tab: zap.id }, 'shop')).toMatchObject({
+      ok: false,
+      error: { code: 'E_TAB_NOT_CONTROLLED' },
+    });
+    expect(await h.call('group.create', {}, 'shop')).toMatchObject({
+      ok: false,
+      error: { code: 'E_INVALID_PARAMS' },
+    });
+    expect(await h.ok('group.create', {}, 'new')).toMatchObject({ title: '🤖 Agent · new' });
+    expect(await h.ok('group.close', {}, 'zap')).toMatchObject({ closed: zap.groupId });
   });
 
   it('only lists controlled tabs and filters by group', async () => {

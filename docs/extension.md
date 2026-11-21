@@ -112,8 +112,15 @@ without `--browser` fails with `E_AMBIGUOUS_BROWSER` and lists the candidates (`
 JSON). A pinned default that is not connected fails with `E_NO_BROWSER` instead of silently using
 another browser.
 
-Each instance has its own agent groups. Agents that share a daemon should each use their own
-`--browser` (or their own launched browser), so that they do not act on each other's current tab.
+Each instance has its own agent groups. Agents that share one browser should each use their own
+**named group**: `--group <name>` (or `TABCTL_GROUP=<name>`) keeps an agent in the group titled
+`🤖 Agent · <name>`, with its own current tab, so agents do not act on each other's tabs. The first
+`tabctl open … --group <name>` creates the group.
+
+```sh
+TABCTL_GROUP=shop tabctl open https://shop.example   # agent 1
+TABCTL_GROUP=zap  tabctl open https://zapier.com     # agent 2, same browser
+```
 
 ## Options
 

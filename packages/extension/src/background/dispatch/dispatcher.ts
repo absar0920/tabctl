@@ -36,6 +36,7 @@ class Context implements HandlerContext {
     readonly method: string,
     readonly requestId: string,
     private readonly tab: number | undefined,
+    readonly group: string | undefined,
     readonly deadline: number,
     readonly signal: AbortSignal,
   ) {}
@@ -121,7 +122,9 @@ export class Dispatcher implements RequestHandler {
     ];
     try {
       const params = checked.value;
-      const tabId = spec.tabScoped ? await this.guard.resolve(params.tab as number | undefined) : undefined;
+      const tabId = spec.tabScoped
+        ? await this.guard.resolve(params.tab as number | undefined, request.group)
+        : undefined;
       if (tabId !== undefined && !spec.method.startsWith('dialog.')) {
         unsubscribes.push(
           this.dialogs.onOpen((event) => {
@@ -140,7 +143,7 @@ export class Dispatcher implements RequestHandler {
       );
       unsubscribes.push(() => clearTimeout(overdue));
       const running = Promise.resolve(
-        handler(params, new Context(spec.method, request.id, tabId, deadline, abort.signal)),
+        handler(params, new Context(spec.method, request.id, tabId, request.group, deadline, abort.signal)),
       );
       return await Promise.race([running, aborted(abort.signal)]);
     } finally {

@@ -66,6 +66,19 @@ describe('CLI against a real daemon and a fake extension (in-process)', () => {
     expect(ext.requests[0]?.params).toMatchObject({ locator: 'e3', tab: 12, clickCount: 2 });
   });
 
+  it('sends the named agent group from --group or TABCTL_GROUP, and rejects bad names', async () => {
+    ext.handler = () => ({ ok: true });
+    expect((await env.run(['tab', 'info', '--group', 'shop'])).code).toBe(0);
+    expect(ext.requests[0]).toMatchObject({ method: 'tab.info', group: 'shop' });
+    expect((await env.run(['tab', 'info'], { env: { TABCTL_GROUP: 'zap' } })).code).toBe(0);
+    expect(ext.requests[1]).toMatchObject({ group: 'zap' });
+    expect((await env.run(['tab', 'info'])).code).toBe(0);
+    expect(ext.requests[2]).not.toHaveProperty('group');
+    const bad = await env.run(['tab', 'info', '--group', 'x'.repeat(41)]);
+    expect(bad.code).toBe(2);
+    expect(bad.io.json()).toMatchObject({ ok: false, error: { code: 'E_INVALID_PARAMS' } });
+  });
+
   it('prints raw text with --raw', async () => {
     ext.handler = () => ({ text: 'Hello world', length: 11, truncated: false });
     const { io } = await env.run(['text', '--raw']);

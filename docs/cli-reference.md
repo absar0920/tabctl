@@ -39,6 +39,7 @@ and `--params '<json>'` passes raw JSON. Run `tabctl schema <method>` for the ma
 | Flag | Type | Description |
 |---|---|---|
 | `--browser` / `-b` | string | Target browser instance: id, label or browser name (env TABCTL_BROWSER). |
+| `--group` | string | Named agent group: work only in your own tab group, created by the first `open` (env TABCTL_GROUP). |
 | `--tab` / `-t` | string | Target tab id for tab-scoped commands. |
 | `--timeout` | string | Request timeout in ms (default 30000). |
 | `--daemon-url` | string | Daemon URL, e.g. ws://127.0.0.1:47321 (env TABCTL_URL). |

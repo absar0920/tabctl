@@ -8,6 +8,12 @@ export const GLOBAL_FLAGS: readonly CliFlag[] = [
     type: 'string',
     description: 'Target browser instance: id, label or browser name (env TABCTL_BROWSER).',
   },
+  {
+    name: 'group',
+    type: 'string',
+    description:
+      'Named agent group: work only in your own tab group, created by the first `open` (env TABCTL_GROUP).',
+  },
   { name: 'tab', short: 't', type: 'string', description: 'Target tab id for tab-scoped commands.' },
   { name: 'timeout', type: 'string', description: 'Request timeout in ms (default 30000).' },
   {

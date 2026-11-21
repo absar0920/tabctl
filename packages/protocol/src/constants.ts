@@ -51,6 +51,7 @@ export const ENV = {
   url: 'TABCTL_URL',
   token: 'TABCTL_TOKEN',
   browser: 'TABCTL_BROWSER',
+  group: 'TABCTL_GROUP',
   configDir: 'TABCTL_CONFIG_DIR',
   chrome: 'TABCTL_CHROME',
   logLevel: 'TABCTL_LOG_LEVEL',

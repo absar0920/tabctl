@@ -199,6 +199,8 @@ Two things to get right in every client:
   `tabctl` symlink if `node` is on the system PATH.
 - **Which browser.** With several browser instances connected, pin one: add `"--browser", "<label>"`
   to the arguments, or set the environment variable `TABCTL_BROWSER`.
+- **Several agents, one browser.** Give each MCP server its own named group: add `"--group",
+  "<name>"` to the arguments, or set `TABCTL_GROUP`. Each agent then works in its own tab group.
 
 **Claude Code**
 
@@ -408,8 +410,10 @@ These hold whichever way the agent reaches tabctl.
 **Throughput.**
 - Batch sequences you already know: `batch -e "goto …" -e "wait text …" -e "map --max 60"` is one
   round trip. Keep decisions (which ref to click) outside the batch.
-- Several agents at once: give each one its own browser instance (`tabctl launch --profile … --label
-  …` and `--browser <label>`), since commands without `--tab` act on the group's current tab.
+- Several agents at once: give each one its own named group (`--group <name>` or `TABCTL_GROUP`),
+  since commands without `--tab` act on the group's current tab. Each group keeps its own current tab.
+  For full separation (cookies, logins) use separate browser instances (`tabctl launch --profile …
+  --label …` and `--browser <label>`).
 
 **Checking results.**
 - Navigation results carry `httpStatus` (a 404 page is still a page) and `navigated` (false = nothing

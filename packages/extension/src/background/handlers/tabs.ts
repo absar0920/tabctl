@@ -38,8 +38,14 @@ export class TabHandlers implements HandlerModule {
   ) {}
 
   readonly handlers = defineHandlers({
-    'tab.list': async (p: { groupId?: number }) => {
-      const only = p.groupId === undefined ? undefined : this.guard.group(p.groupId);
+    'tab.list': async (p: { groupId?: number }, ctx: HandlerContext) => {
+      // With --group: only that group's tabs (none while the group does not exist yet).
+      const only =
+        p.groupId !== undefined
+          ? this.guard.group(p.groupId)
+          : ctx.group !== undefined
+            ? (this.guard.findNamed(ctx.group)?.groupId ?? -1)
+            : undefined;
       const tabs = (await this.api.tabs.query({}))
         .filter((t) => {
           if (t.id === undefined) return false;
@@ -53,15 +59,22 @@ export class TabHandlers implements HandlerModule {
     'tab.open': async (p: TabOpenParams, ctx: HandlerContext) => {
       const url = p.url === undefined ? 'about:blank' : normalizeUrl(p.url);
       assertNavigable(url);
-      const groupId = p.groupId === undefined ? this.groups.defaultGroupId() : this.guard.group(p.groupId);
+      const groupId =
+        p.groupId !== undefined
+          ? this.guard.group(p.groupId)
+          : ctx.group !== undefined
+            ? this.guard.findNamed(ctx.group)?.groupId
+            : this.groups.defaultGroupId();
       let tabId: number;
       if (groupId === undefined) {
         const settings = this.settings.get();
         if (!settings.autoCreateGroup) {
-          throw new TabctlError('E_NO_GROUP', 'There is no agent tab group and auto-create is off.');
+          throw new TabctlError('E_NO_GROUP', 'There is no agent tab group and auto-create is off.', {
+            hint: 'Create one with `tabctl group create`, or turn on auto-create in the extension options.',
+          });
         }
         ({ tabId } = await this.groups.create({
-          title: settings.groupTitle,
+          title: ctx.group === undefined ? settings.groupTitle : this.guard.namedTitle(ctx.group),
           color: settings.groupColor,
           url,
           active: p.active,

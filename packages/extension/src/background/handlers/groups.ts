@@ -1,7 +1,7 @@
-import { normalizeUrl } from '@tabctl/protocol';
+import { normalizeUrl, TabctlError } from '@tabctl/protocol';
 import type { SettingsStore } from '../../shared/settings-store.js';
 import type { BrowserApi, Tab } from '../browser/api.js';
-import { defineHandlers, type HandlerModule } from '../dispatch/handler.js';
+import { defineHandlers, type HandlerContext, type HandlerModule } from '../dispatch/handler.js';
 import type { ControlledGroup, GroupProvider } from '../groups/provider.js';
 import type { TabGuard } from '../tabs/guard.js';
 import { type TabInfo, toTabInfo } from '../tabs/info.js';
@@ -31,12 +31,17 @@ export class GroupHandlers implements HandlerModule {
   ) {}
 
   readonly handlers = defineHandlers({
-    'group.create': async (p: GroupCreateParams) => {
+    'group.create': async (p: GroupCreateParams, ctx: HandlerContext) => {
       const settings = this.settings.get();
+      if (ctx.group !== undefined && p.title === undefined && this.guard.findNamed(ctx.group)) {
+        throw new TabctlError('E_INVALID_PARAMS', `Agent group "${ctx.group}" already exists.`, {
+          hint: `Use it (\`tabctl open <url> --group ${ctx.group}\`), or close it first.`,
+        });
+      }
       const url = p.url === undefined ? undefined : normalizeUrl(p.url);
       if (url !== undefined) assertNavigable(url);
       const { group, tabId } = await this.groups.create({
-        title: p.title ?? settings.groupTitle,
+        title: p.title ?? (ctx.group === undefined ? settings.groupTitle : this.guard.namedTitle(ctx.group)),
         color: p.color ?? settings.groupColor,
         ...(p.windowId !== undefined ? { windowId: p.windowId } : {}),
         ...(url !== undefined ? { url } : {}),
@@ -66,20 +71,20 @@ export class GroupHandlers implements HandlerModule {
     'group.adoptByTitle': async (p: { title: string }) =>
       this.describe(await this.groups.adoptByTitle(p.title), await this.#tabsById()),
 
-    'group.release': async (p: { groupId?: number }) => {
-      const groupId = this.guard.group(p.groupId);
+    'group.release': async (p: { groupId?: number }, ctx: HandlerContext) => {
+      const groupId = this.guard.group(p.groupId, ctx.group);
       await this.groups.release(groupId);
       return { released: groupId };
     },
 
-    'group.close': async (p: { groupId?: number }) => {
-      const groupId = this.guard.group(p.groupId);
+    'group.close': async (p: { groupId?: number }, ctx: HandlerContext) => {
+      const groupId = this.guard.group(p.groupId, ctx.group);
       const tabs = await this.groups.close(groupId);
       return { closed: groupId, tabs };
     },
 
-    'group.update': async (p: GroupUpdateParams) => {
-      const groupId = this.guard.group(p.groupId);
+    'group.update': async (p: GroupUpdateParams, ctx: HandlerContext) => {
+      const groupId = this.guard.group(p.groupId, ctx.group);
       const patch: { title?: string; color?: string; collapsed?: boolean } = {};
       if (p.title !== undefined) patch.title = p.title;
       if (p.color !== undefined) patch.color = p.color;

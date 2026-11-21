@@ -124,7 +124,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
         ? new NativeGroupProvider(r.resolve(T.browser), r.resolve(T.settings))
         : new VirtualGroupProvider(r.resolve(T.browser)),
   });
-  c.register(T.tabGuard, { useClass: GroupTabGuard, deps: [T.browser, T.groups] });
+  c.register(T.tabGuard, { useClass: GroupTabGuard, deps: [T.browser, T.groups, T.settings] });
   c.register(T.pendingDialogs, { useFactory: () => new PendingDialogs() });
   c.register(T.tabAccess, { useClass: AgentTabAccess, deps: [T.groups, T.control, T.pendingDialogs] });
   c.register(T.pageScripts, { useClass: ScriptingPageScripts, deps: [T.browser, T.tabAccess] });
