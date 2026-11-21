@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Node SDK for the tabctl daemon: connect, call, batch, subscribe, autostart.",
   "license": "MIT",
-  "author": "Justin Rondeau",
+  "author": "Muhammad Absar",
   "type": "module",
   "sideEffects": false,
   "exports": {

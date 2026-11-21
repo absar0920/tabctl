@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "tabctl: control real browsers from the command line (built for AI agents).",
   "license": "MIT",
-  "author": "Justin Rondeau",
+  "author": "Muhammad Absar",
   "type": "module",
   "sideEffects": false,
   "exports": {

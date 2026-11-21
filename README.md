@@ -159,4 +159,4 @@ All 106 commands with flags and results: [docs/cli-reference.md](docs/cli-refere
 
 The design contract between the packages is [SPEC.md](SPEC.md).
 
-License: MIT © Justin Rondeau
+License: MIT © Muhammad Absar

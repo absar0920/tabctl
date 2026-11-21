@@ -5,7 +5,7 @@
   "description": "Control real browsers (Chrome, Chromium, Edge, Brave, Vivaldi, Opera, Firefox) from a CLI so any AI agent can drive them.",
   "type": "module",
   "license": "MIT",
-  "author": "Justin Rondeau",
+  "author": "Muhammad Absar",
   "packageManager": "pnpm@10.34.7",
   "engines": {
     "node": ">=22.12"

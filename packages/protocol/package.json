@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "tabctl wire protocol, error codes, command registry, validator and locator grammar. Zero dependencies, browser-safe.",
   "license": "MIT",
-  "author": "Justin Rondeau",
+  "author": "Muhammad Absar",
   "type": "module",
   "sideEffects": false,
   "exports": {
