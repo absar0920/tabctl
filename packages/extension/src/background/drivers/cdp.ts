@@ -1,5 +1,6 @@
 import { TabctlError } from '@tabctl/protocol';
 import { MAX_RESULT_BYTES, toJsonSafe } from '../../shared/json-safe.js';
+import { isExtensionFrameBlock } from '../dispatch/errors.js';
 import type { CdpSessions } from './cdp-sessions.js';
 import type {
   Driver,
@@ -93,9 +94,92 @@ const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
 export class CdpDriver implements Driver {
   readonly kind = 'cdp' as const;
 
-  constructor(private readonly sessions: CdpSessions) {}
+  /**
+   * @param fallback Driver for a tab whose page refuses the debugger (a frame of another extension in it,
+   * see {@link CdpSessions.isBlocked}): the primitive runs there instead of failing.
+   */
+  constructor(
+    private readonly sessions: CdpSessions,
+    private readonly fallback?: Driver,
+  ) {}
 
-  async evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult> {
+  evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult> {
+    return this.#orFallback(
+      tabId,
+      () => this.#evaluate(tabId, options),
+      (d) => d.evaluate(tabId, options),
+    );
+  }
+
+  mouse(tabId: number, input: MouseInput): Promise<MouseResult> {
+    return this.#orFallback(
+      tabId,
+      () => this.#mouse(tabId, input),
+      (d) => d.mouse(tabId, input),
+    );
+  }
+
+  press(tabId: number, chord: string): Promise<void> {
+    return this.#orFallback(
+      tabId,
+      () => this.#press(tabId, chord),
+      (d) => d.press(tabId, chord),
+    );
+  }
+
+  insertText(tabId: number, text: string): Promise<void> {
+    return this.#orFallback(
+      tabId,
+      () => this.#insertText(tabId, text),
+      (d) => d.insertText(tabId, text),
+    );
+  }
+
+  async type(tabId: number, text: string, delayMs: number): Promise<void> {
+    // Only before the first key: falling back half way would type the start twice.
+    if (this.fallback && this.sessions.isBlocked(tabId)) return this.fallback.type(tabId, text, delayMs);
+    let first = true;
+    for (const step of typingSteps(text)) {
+      if (!first && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      try {
+        if ('text' in step) await this.#insertText(tabId, step.text);
+        else await this.#typeKey(tabId, step.key);
+      } catch (error) {
+        if (first && this.fallback && isExtensionFrameBlock(error))
+          return this.fallback.type(tabId, text, delayMs);
+        throw error;
+      }
+      first = false;
+    }
+  }
+
+  screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot> {
+    // Page scripts cannot capture beyond the viewport: a full-page or clipped capture keeps its error.
+    if (options.fullPage || options.clip) return this.#screenshot(tabId, options);
+    return this.#orFallback(
+      tabId,
+      () => this.#screenshot(tabId, options),
+      (d) => d.screenshot(tabId, options),
+    );
+  }
+
+  /** Runs over CDP, or with the fallback driver when the tab's page refuses the debugger. */
+  async #orFallback<T>(
+    tabId: number,
+    run: () => Promise<T>,
+    fallback: (driver: Driver) => Promise<T>,
+  ): Promise<T> {
+    if (this.fallback && this.sessions.isBlocked(tabId)) return fallback(this.fallback);
+    try {
+      return await run();
+    } catch (error) {
+      // The refused command never reached the page, so running it another way does it once.
+      if (this.fallback && isExtensionFrameBlock(error)) return fallback(this.fallback);
+      throw error;
+    }
+  }
+
+  async #evaluate(tabId: number, options: EvaluateOptions): Promise<EvalResult> {
     const params: Record<string, unknown> = {
       expression: withArgs(options.expression, options.args),
       awaitPromise: options.awaitPromise,
@@ -125,7 +209,7 @@ export class CdpDriver implements Driver {
     }
   }
 
-  async mouse(tabId: number, input: MouseInput): Promise<MouseResult> {
+  async #mouse(tabId: number, input: MouseInput): Promise<MouseResult> {
     const button = BUTTONS[input.button ?? 'left'];
     const base = { x: input.x, y: input.y, modifiers: input.modifiers ?? 0 };
     const send = (type: string, extra: Record<string, unknown> = {}) =>
@@ -169,7 +253,7 @@ export class CdpDriver implements Driver {
     return { navigated: false };
   }
 
-  async press(tabId: number, chord: string): Promise<void> {
+  async #press(tabId: number, chord: string): Promise<void> {
     const parsed = parseChord(chord);
     let bits = 0;
     for (const modifier of parsed.modifiers) {
@@ -184,21 +268,11 @@ export class CdpDriver implements Driver {
     }
   }
 
-  async insertText(tabId: number, text: string): Promise<void> {
+  async #insertText(tabId: number, text: string): Promise<void> {
     await this.sessions.send(tabId, 'Input.insertText', { text });
   }
 
-  async type(tabId: number, text: string, delayMs: number): Promise<void> {
-    let first = true;
-    for (const step of typingSteps(text)) {
-      if (!first && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
-      first = false;
-      if ('text' in step) await this.insertText(tabId, step.text);
-      else await this.#typeKey(tabId, step.key);
-    }
-  }
-
-  async screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot> {
+  async #screenshot(tabId: number, options: ScreenshotOptions): Promise<Screenshot> {
     const params: Record<string, unknown> = { format: options.format, fromSurface: true };
     if (options.quality !== undefined && options.format !== 'png') params.quality = options.quality;
     const scale = options.scale ?? 1;

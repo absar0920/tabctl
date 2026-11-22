@@ -321,7 +321,7 @@ describe('command registry', () => {
   });
 
   it('lists required capabilities only from the known set', () => {
-    expect(getCommand('el.upload')?.requires).toEqual(['debugger']);
+    expect(getCommand('el.upload')?.requires).toBeUndefined(); // page-script fallback without the debugger
     expect(getCommand('capture.pdf')?.requires).toEqual(['debugger']);
     expect(getCommand('el.click')?.requires).toBeUndefined();
   });

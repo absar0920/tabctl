@@ -86,7 +86,7 @@ export class NetworkService {
       existing.captureBodies ||= captureBodies;
       return { recording: true, driver: existing.driver };
     }
-    const cdp = this.drivers.select('preferred').kind === 'cdp';
+    const cdp = this.drivers.select('preferred', tabId).kind === 'cdp';
     if (!cdp && !this.api.webRequest) {
       throw new TabctlError('E_UNSUPPORTED', 'Network recording needs the debugger or the webRequest API.');
     }

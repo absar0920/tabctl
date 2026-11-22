@@ -31,6 +31,24 @@ export function pageEvaluate(
     error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
     stack: error instanceof Error ? (error.stack ?? null) : null,
   });
+  /** `a.b["c"][0]` → ['a', 'b', 'c', '0']; undefined for anything that is not a plain property path. */
+  const propertyPath = (source: string): string[] | undefined => {
+    let rest = source.trim().replace(/;$/, '').trim();
+    const root = /^[A-Za-z_$][\w$]*/.exec(rest);
+    if (!root) return undefined;
+    const keys = [root[0]];
+    rest = rest.slice(root[0].length);
+    const segment = /^\s*(?:\??\.\s*([A-Za-z_$][\w$]*)|(?:\?\.)?\[\s*(?:(\d+)|'([^'\\]*)'|"([^"\\]*)")\s*\])/;
+    while (rest.length > 0) {
+      const match = segment.exec(rest);
+      if (!match) return undefined;
+      keys.push(match[1] ?? match[2] ?? match[3] ?? match[4] ?? '');
+      rest = rest.slice(match[0].length);
+    }
+    // Leading `window.` / `globalThis.` / `self.` name the global object itself.
+    while (keys.length > 1 && ['window', 'globalThis', 'self'].includes(keys[0] as string)) keys.shift();
+    return keys;
+  };
   // Chromium throws EvalError; Firefox "call to Function() blocked by CSP" / "call to eval() blocked by CSP".
   const evalBlocked = (error: unknown) =>
     error instanceof EvalError ||
@@ -50,7 +68,40 @@ export function pageEvaluate(
       run = () => indirectEval(expression);
     }
   } catch (error) {
-    return { ...fail(error), evalBlocked: evalBlocked(error) };
+    if (!evalBlocked(error)) return fail(error);
+    // The CSP forbids evaluating strings. A plain property path (`ytInitialData.contents`,
+    // `document.title`, `a["b"][0]`) needs no evaluation: walk it from the global object instead.
+    const path = propertyPath(expression);
+    if (!path) return { ...fail(error), evalBlocked: true };
+    run = () => {
+      let value: unknown = globalThis;
+      for (const key of path) {
+        if (value === null || value === undefined) return undefined;
+        value = (value as Record<string, unknown>)[key];
+      }
+      return value;
+    };
+    serialize = (value, max) => {
+      const seen = new WeakSet<object>();
+      const json =
+        JSON.stringify(value, (_key, v: unknown) => {
+          if (typeof v === 'bigint') return v.toString();
+          if (typeof v === 'function') return `[Function ${(v as { name?: string }).name || 'anonymous'}]`;
+          if (typeof Node !== 'undefined' && v instanceof Node) return `[${v.nodeName}]`;
+          if (typeof v === 'object' && v !== null) {
+            if (seen.has(v)) return '[Circular]';
+            seen.add(v);
+          }
+          return v;
+        }) ?? 'null';
+      if (json.length > max) {
+        throw new Error(
+          `Result is too large (${json.length} bytes > ${max}). Read a deeper path, e.g. ${expression.trim()}.someField.`,
+        );
+      }
+      const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+      return { json, type };
+    };
   }
   const finish = (value: unknown) => {
     try {

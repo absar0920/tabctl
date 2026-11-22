@@ -130,6 +130,12 @@ describe('frames', () => {
     { t: 'ping', ts: 1 },
     { t: 'pong', ts: 2 },
     { t: 'req', id: '1', method: 'tab.info', group: 'shop' },
+    {
+      t: 'req',
+      id: '1',
+      method: 'el.upload',
+      files: [{ name: 'a.txt', type: 'text/plain', lastModified: 1, data: 'YQ==' }],
+    },
   ];
 
   it.each(valid)('decodes %j', (frame) => {
@@ -146,6 +152,8 @@ describe('frames', () => {
     '{"t":"req","id":"1","method":"x","params":[]}',
     '{"t":"req","id":"1","method":"x","timeoutMs":0}',
     '{"t":"req","id":"1","method":"x","group":""}',
+    '{"t":"req","id":"1","method":"x","files":[{"name":"a"}]}',
+    '{"t":"req","id":"1","method":"x","files":"a"}',
     '{"t":"req","id":"1","method":"x","group":" padded "}',
     `{"t":"req","id":"1","method":"x","group":"${'g'.repeat(41)}"}`,
     '{"t":"res","id":"1","ok":false}',

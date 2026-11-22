@@ -27,6 +27,11 @@ export interface PendingNavigation {
    * history and bfcache restores, `data:`/`about:` documents and same-document navigations have none.
    */
   httpStatus(): number | undefined;
+  /**
+   * How far the new document got: `domcontentloaded` once its DOM was parsed, `committed` once it
+   * replaced the old one, undefined before. Tells a page that never fired `load` from a dead one.
+   */
+  reached(): Progress | undefined;
   cancel(): void;
 }
 
@@ -48,10 +53,33 @@ export interface NavigationWaiter {
   networkIdle(tabId: number, idleMs: number, timeoutMs: number): Promise<boolean>;
 }
 
-const timeoutError = (what: string, ms: number) =>
+/** How far a new document got while a waiter watched it. */
+export type Progress = 'committed' | 'domcontentloaded' | 'load';
+
+/**
+ * E_TIMEOUT of a load wait. `data.reached` says how far the document got: navigation commands treat a
+ * page whose DOM is ready (`domcontentloaded` or later) as loaded, with a warning (see
+ * {@link domReadyTimeout}); heavy pages often never fire `load` or never go network-idle.
+ */
+const timeoutError = (what: string, ms: number, reached?: Progress) =>
   new TabctlError('E_TIMEOUT', `Timed out after ${ms} ms waiting for ${what}.`, {
-    hint: 'Increase --timeout, or pass --wait none and poll with `tabctl tab wait`.',
+    hint: 'Pass --wait domcontentloaded (or --wait none, then `tabctl wait` for an element), or increase --timeout.',
+    ...(reached ? { data: { reached } } : {}),
   });
+
+/**
+ * For a load wait that timed out after the document's DOM was ready: the state it did reach and a
+ * warning for the result. Undefined for any other error (which should be rethrown).
+ */
+export function domReadyTimeout(error: unknown): { reached: Progress; warning: string } | undefined {
+  if (!(error instanceof TabctlError) || error.code !== 'E_TIMEOUT') return undefined;
+  const reached = (error.data as { reached?: Progress } | undefined)?.reached;
+  if (reached !== 'domcontentloaded' && reached !== 'load') return undefined;
+  return {
+    reached,
+    warning: `${error.message} The page is there (reached "${reached}") but still loading; returned anyway. Check for the element you need with \`tabctl wait\`.`,
+  };
+}
 
 const closedError = (tabId: number) => new TabctlError('E_TAB_NOT_FOUND', `Tab ${tabId} was closed.`);
 
@@ -111,11 +139,41 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
 
 /**
  * `webNavigation.onErrorOccurred` errors of a cancelled load: Chromium's `net::ERR_ABORTED`, Gecko's
- * NS_BINDING_ABORTED (reported as "Error code 2152398850"). Firefox also emits the latter when it restarts
- * a navigation in another content process, right before the same URL commits.
+ * NS_BINDING_ABORTED ("Error code 2152398850") and NS_ERROR_ABORT ("Error code 2147500036"). Firefox emits
+ * these when it restarts a navigation in another content process (right before the same URL commits) and
+ * when a site's script or redirect replaces the navigation with another one.
  */
 export function isAbortedNavigation(error: string | undefined): boolean {
-  return error === 'net::ERR_ABORTED' || /^Error code 2152398850\b/.test(error ?? '');
+  return error === 'net::ERR_ABORTED' || /^Error code (2152398850|2147500036)\b/.test(error ?? '');
+}
+
+/** Gecko's numeric `nsresult` navigation errors ("Error code N") → their names. */
+const GECKO_ERRORS: Readonly<Record<string, string>> = {
+  '2147500036': 'NS_ERROR_ABORT (the navigation was cancelled, e.g. replaced by a redirect)',
+  '2147500037': 'NS_ERROR_FAILURE',
+  '2152398850': 'NS_BINDING_ABORTED (the load was cancelled)',
+  '2152398858': 'NS_ERROR_MALFORMED_URI (invalid URL)',
+  '2152398861': 'NS_ERROR_CONNECTION_REFUSED (connection refused)',
+  '2152398862': 'NS_ERROR_NET_TIMEOUT (the connection timed out)',
+  '2152398864': 'NS_ERROR_OFFLINE (the browser is offline)',
+  '2152398866': 'NS_ERROR_UNKNOWN_PROTOCOL (unknown URL scheme)',
+  '2152398867': 'NS_ERROR_PORT_ACCESS_NOT_ALLOWED (port blocked by the browser)',
+  '2152398868': 'NS_ERROR_NET_RESET (the connection was reset)',
+  '2152398877': 'NS_ERROR_CORRUPTED_CONTENT (corrupted response)',
+  '2152398878': 'NS_ERROR_UNKNOWN_HOST (DNS lookup failed)',
+  '2152398879': 'NS_ERROR_REDIRECT_LOOP (too many redirects)',
+  '2152398890': 'NS_ERROR_UNKNOWN_PROXY_HOST (proxy not found)',
+  '2152398919': 'NS_ERROR_NET_INTERRUPT (the connection was interrupted)',
+  '2152398920': 'NS_ERROR_PROXY_CONNECTION_REFUSED (proxy refused the connection)',
+  '2152857618': 'NS_ERROR_FILE_NOT_FOUND (file not found)',
+};
+
+/** A navigation error as people read it: Firefox's "Error code 2152398878" gets its name. */
+export function describeNavigationError(error: string | undefined): string {
+  if (!error) return 'unknown error';
+  const code = /^Error code (\d+)\b/.exec(error)?.[1];
+  const name = code === undefined ? undefined : GECKO_ERRORS[code];
+  return name ? `${name}, ${error}` : error;
 }
 
 const settledLoad = (tab: Tab): boolean => tab.status === 'complete' && !tab.pendingUrl;
@@ -137,6 +195,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     if (alreadyStarted) markStarted();
     let cleanup = (): void => {};
     let httpStatus: number | undefined;
+    let progress: Progress | undefined;
     // Response headers of the tab's top-frame documents (the last one wins: redirects come first).
     const web = this.api.webRequest;
     const onHeaders = (d: WebRequestDetails) => {
@@ -152,7 +211,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     let finish: (error?: Error) => void = () => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     const done = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => finish(timeoutError(`"${state}"`, timeoutMs)), timeoutMs);
+      timer = setTimeout(() => finish(timeoutError(`"${state}"`, timeoutMs, progress)), timeoutMs);
       finish = (error) => {
         cleanup();
         clearTimeout(timer);
@@ -163,11 +222,12 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
       const reached = () => {
         if (reachedLoad) return;
         reachedLoad = true;
+        progress = 'load';
         if (state !== 'networkidle') return finish();
         cleanup();
         const left = Math.max(0, timeoutMs - (Date.now() - started));
         this.networkIdle(tabId, NETWORK_IDLE_MS, left).then(
-          (idle) => finish(idle ? undefined : timeoutError('network idle', timeoutMs)),
+          (idle) => finish(idle ? undefined : timeoutError('network idle', timeoutMs, 'load')),
           (error: Error) => finish(error),
         );
       };
@@ -188,13 +248,19 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
         navigating = true;
         markStarted();
       };
+      const onCommitted = (d: WebNavigationDetails) => {
+        onStart(d);
+        if (top(d)) progress = 'committed';
+      };
       const onSameDocument = (d: WebNavigationDetails) => {
         if (!top(d)) return;
         markStarted();
         reached();
       };
       const onDcl = (d: WebNavigationDetails) => {
-        if (top(d) && navigating && state === 'domcontentloaded') confirm(false);
+        if (!top(d) || !navigating) return;
+        progress = 'domcontentloaded';
+        if (state === 'domcontentloaded') confirm(false);
       };
       const onCompleted = (d: WebNavigationDetails) => {
         if (top(d) && navigating) loaded();
@@ -207,7 +273,10 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
           return;
         }
         finish(
-          new TabctlError('E_NAVIGATION', `Navigation to ${d.url} failed: ${d.error ?? 'unknown error'}.`),
+          new TabctlError(
+            'E_NAVIGATION',
+            `Navigation to ${d.url} failed: ${describeNavigationError(d.error)}.`,
+          ),
         );
       };
       const onUpdated = (id: number, change: TabChangeInfo) => {
@@ -226,7 +295,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
       tabs.onRemoved.addListener(onRemoved);
       if (nav) {
         nav.onBeforeNavigate.addListener(onStart);
-        nav.onCommitted.addListener(onStart);
+        nav.onCommitted.addListener(onCommitted);
         nav.onHistoryStateUpdated.addListener(onSameDocument);
         nav.onReferenceFragmentUpdated.addListener(onSameDocument);
         nav.onDOMContentLoaded.addListener(onDcl);
@@ -239,7 +308,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
         tabs.onRemoved.removeListener(onRemoved);
         if (nav) {
           nav.onBeforeNavigate.removeListener(onStart);
-          nav.onCommitted.removeListener(onStart);
+          nav.onCommitted.removeListener(onCommitted);
           nav.onHistoryStateUpdated.removeListener(onSameDocument);
           nav.onReferenceFragmentUpdated.removeListener(onSameDocument);
           nav.onDOMContentLoaded.removeListener(onDcl);
@@ -254,6 +323,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
       done,
       started: startSeen,
       httpStatus: () => httpStatus,
+      reached: () => progress,
       cancel: () => {
         cleanup();
         stopHeaders();
@@ -276,7 +346,7 @@ export class BrowserNavigationWaiter implements NavigationWaiter {
     pending.cancel();
     if (state !== 'networkidle') return;
     if (!(await this.networkIdle(tabId, NETWORK_IDLE_MS, timeoutMs)))
-      throw timeoutError('network idle', timeoutMs);
+      throw timeoutError('network idle', timeoutMs, 'load');
   }
 
   waitForUrl(tabId: number, pattern: string, timeoutMs: number): Promise<string> {

@@ -60,6 +60,9 @@ Treat browser profiles created by `launch` like the token file.
 - **Downloads** belong to the agent when it started them (`download.url`), or when their referrer page
   or URL comes from a controlled tab and from no tab outside the agent groups. Your own downloads
   never show up in `download.list` or download events.
+- **Uploads** (`el.upload`) read the files you name from the daemon's machine, with the daemon's file
+  permissions, and give them to the page, as the file picker would. Only name files you mean the site
+  to receive.
 - **Network blocking** rules apply only to the controlled tab (DNR session rules with `tabIds`).
 - **Geolocation emulation** grants the `location` permission for the tab's origin only while an
   agent tab needs it, and revokes it afterwards.

@@ -39,6 +39,7 @@ export function createOps(refs: RefStore): AgentOps {
     dragMouse: (a) => actions.syntheticDragMouse(refs, a.from, a.to),
     mark: (a) => actions.mark(refs, a.ref, a.attr, a.nonce),
     unmark: (a) => actions.unmark(refs, a.ref, a.attr),
+    setFiles: (a) => actions.setFiles(refs, a.ref, a.files),
 
     storageGet: (a) => storage.storageGet(a.area, a.key),
     storageSet: (a) => storage.storageSet(a.area, a.key, a.value),

@@ -13,7 +13,11 @@ import type { Driver } from './driver.js';
 export type CdpBenefit = 'required' | 'preferred' | 'none';
 
 export interface DriverSelector {
-  select(benefit?: CdpBenefit): Driver;
+  /**
+   * The driver for a command. With `tabId`, a tab whose page currently refuses the debugger (a frame of
+   * another extension, see {@link CdpSessions.isBlocked}) gets page scripts; `required` then fails.
+   */
+  select(benefit?: CdpBenefit, tabId?: number): Driver;
   /** True when the debugger exists in this browser and is not disabled in the options. */
   cdpAvailable(): boolean;
 }
@@ -25,15 +29,26 @@ export class OptionDriverSelector implements DriverSelector {
     private readonly env: Environment,
     private readonly scripting: Driver,
     private readonly cdp: Driver | undefined,
+    private readonly sessions?: CdpSessions,
   ) {}
 
   cdpAvailable(): boolean {
     return this.cdp !== undefined && this.env.has('debugger') && this.settings.get().debugger !== 'never';
   }
 
-  select(benefit: CdpBenefit = 'none'): Driver {
+  select(benefit: CdpBenefit = 'none', tabId?: number): Driver {
     const available = this.cdpAvailable();
+    const blocked = available && tabId !== undefined && this.sessions?.isBlocked(tabId) === true;
     if (benefit === 'required') {
+      if (blocked) {
+        throw new TabctlError(
+          'E_PERMISSION',
+          `The page in tab ${tabId} contains a frame of another extension, so the browser refuses the debugger this command needs.`,
+          {
+            hint: 'Disable the other extension (password manager, wallet, ad blocker) on this site, or reload the tab and retry.',
+          },
+        );
+      }
       if (available && this.cdp) return this.cdp;
       throw new TabctlError(
         'E_UNSUPPORTED',
@@ -47,7 +62,7 @@ export class OptionDriverSelector implements DriverSelector {
         },
       );
     }
-    if (!available || !this.cdp) return this.scripting;
+    if (!available || !this.cdp || blocked) return this.scripting;
     const mode = this.settings.get().debugger;
     if (mode === 'always' || (mode === 'auto' && benefit === 'preferred')) return this.cdp;
     return this.scripting;
@@ -58,8 +73,12 @@ export class OptionDriverSelector implements DriverSelector {
  * Raw CDP access for commands that only exist in the DevTools protocol (PDF, accessibility tree,
  * uploads): applies the same availability rules as `select('required')`.
  */
-export function requireCdp(drivers: DriverSelector, sessions: CdpSessions | undefined): CdpSessions {
-  drivers.select('required');
+export function requireCdp(
+  drivers: DriverSelector,
+  sessions: CdpSessions | undefined,
+  tabId?: number,
+): CdpSessions {
+  drivers.select('required', tabId);
   if (!sessions) throw new TabctlError('E_UNSUPPORTED', 'The debugger is unavailable in this browser.');
   return sessions;
 }

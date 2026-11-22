@@ -180,7 +180,7 @@ export class DialogService implements DocumentScriptOwner {
     if (promptText === undefined) delete state.promptText;
     else state.promptText = promptText;
     if (action !== 'none') {
-      const driver = this.drivers.select('preferred').kind;
+      const driver = this.drivers.select('preferred', tabId).kind;
       state.stop =
         driver === 'cdp' ? await this.#startCdp(tabId) : await this.#startHook(tabId, action, promptText);
       state.driver = driver;

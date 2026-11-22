@@ -607,4 +607,37 @@ describe('pageEvaluate', () => {
     const blocked = '(() => { throw new EvalError("call to Function() blocked by CSP"); })()';
     expect(await evaluate('1', blocked)).toMatchObject({ ok: false, evalBlocked: true });
   });
+
+  it('reads a plain property path without evaluating it when the CSP forbids eval', async () => {
+    const blocked = '(() => { throw new EvalError("call to Function() blocked by CSP"); })()';
+    const data = { items: [{ name: 'a' }, { name: 'b', n: 10n }], self: undefined as unknown };
+    data.self = data;
+    (globalThis as Record<string, unknown>).__peData = data;
+    try {
+      expect(await evaluate('window.__peData.items[1]["name"]', blocked)).toEqual({
+        ok: true,
+        value: { json: '"b"', type: 'string' },
+      });
+      expect(await evaluate('__peData?.items[1]', blocked)).toEqual({
+        ok: true,
+        value: { json: '{"name":"b","n":"10"}', type: 'object' },
+      });
+      expect(await evaluate('__peData.missing.deeper', blocked)).toEqual({
+        ok: true,
+        value: { json: 'null', type: 'undefined' },
+      });
+      expect(await evaluate('__peData', blocked)).toMatchObject({
+        ok: true,
+        value: { json: expect.stringContaining('"self":"[Circular]"') },
+      });
+      // Anything that needs evaluation is still refused.
+      expect(await evaluate('__peData.items.length + 1', blocked)).toMatchObject({
+        ok: false,
+        evalBlocked: true,
+      });
+      expect(await evaluate('fetch("/x")', blocked)).toMatchObject({ ok: false, evalBlocked: true });
+    } finally {
+      delete (globalThis as Record<string, unknown>).__peData;
+    }
+  });
 });

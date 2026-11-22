@@ -19,7 +19,7 @@ export class JsHandlers implements HandlerModule {
       p: { expression: string; world: JsWorld; awaitPromise: boolean; args?: unknown[] },
       ctx: HandlerContext,
     ) => {
-      const driver = this.drivers.select('preferred');
+      const driver = this.drivers.select('preferred', ctx.tabId);
       const result = await driver.evaluate(ctx.tabId, {
         expression: p.expression,
         world: p.world,
@@ -30,7 +30,7 @@ export class JsHandlers implements HandlerModule {
     },
 
     'js.run': async (p: { code: string; args?: unknown[]; world: JsWorld }, ctx: HandlerContext) => {
-      const driver = this.drivers.select('preferred');
+      const driver = this.drivers.select('preferred', ctx.tabId);
       const result = await driver.evaluate(ctx.tabId, {
         expression: functionBody(p.code, p.args),
         world: p.world,

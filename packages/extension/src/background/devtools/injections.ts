@@ -56,7 +56,7 @@ export class InjectionService implements DocumentScriptOwner {
 
   async inject(tabId: number, code: string, runNow: boolean): Promise<{ id: string; driver: DriverKind }> {
     const id = `inj-${await this.store.next('inject')}`;
-    const driver = this.drivers.select('preferred');
+    const driver = this.drivers.select('preferred', tabId);
     let injection: Injection;
     if (driver.kind === 'cdp' && this.sessions && this.domains) {
       const sessions = this.sessions;

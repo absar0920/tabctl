@@ -8,6 +8,7 @@ import {
   type RequestFrame,
   type ResponseFrame,
   TabctlError,
+  type UploadFile,
   validate,
 } from '@tabctl/protocol';
 import type { Logger } from '../../shared/logger.js';
@@ -39,6 +40,7 @@ class Context implements HandlerContext {
     readonly group: string | undefined,
     readonly deadline: number,
     readonly signal: AbortSignal,
+    readonly files: readonly UploadFile[] | undefined,
   ) {}
 
   get tabId(): number {
@@ -143,7 +145,10 @@ export class Dispatcher implements RequestHandler {
       );
       unsubscribes.push(() => clearTimeout(overdue));
       const running = Promise.resolve(
-        handler(params, new Context(spec.method, request.id, tabId, request.group, deadline, abort.signal)),
+        handler(
+          params,
+          new Context(spec.method, request.id, tabId, request.group, deadline, abort.signal, request.files),
+        ),
       );
       return await Promise.race([running, aborted(abort.signal)]);
     } finally {

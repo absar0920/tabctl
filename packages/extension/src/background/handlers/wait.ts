@@ -99,7 +99,7 @@ export class WaitHandlers implements HandlerModule {
       p: { expression: string; pollMs: number; timeoutMs: number },
       ctx: HandlerContext,
     ) => {
-      const driver = this.drivers.select('preferred');
+      const driver = this.drivers.select('preferred', ctx.tabId);
       const { value, waitedMs } = await poll(
         async () => {
           const result = await unlessNavigating(() =>

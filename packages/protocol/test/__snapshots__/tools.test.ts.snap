@@ -7,7 +7,7 @@ exports[`toToolDefinitions > anthropic export matches snapshot 1`] = `
 
 Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
 
-Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current, warning?}",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -27,7 +27,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
         },
         "wait": {
           "default": "load",
-          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms). Heavy pages may never fire \`load\` or go idle: when the DOM is ready by the timeout, the command succeeds with a \`warning\` instead of E_TIMEOUT.",
           "enum": [
             "none",
             "domcontentloaded",
@@ -170,7 +170,7 @@ exports[`toToolDefinitions > gemini export matches snapshot 1`] = `
 
 Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
 
-Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current, warning?}",
         "name": "tab_open",
         "parameters": {
           "properties": {
@@ -190,7 +190,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
             },
             "wait": {
               "default": "load",
-              "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+              "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms). Heavy pages may never fire \`load\` or go idle: when the DOM is ready by the timeout, the command succeeds with a \`warning\` instead of E_TIMEOUT.",
               "enum": [
                 "none",
                 "domcontentloaded",
@@ -343,7 +343,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
         },
         "wait": {
           "default": "load",
-          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms). Heavy pages may never fire \`load\` or go idle: when the DOM is ready by the timeout, the command succeeds with a \`warning\` instead of E_TIMEOUT.",
           "enum": [
             "none",
             "domcontentloaded",
@@ -357,7 +357,7 @@ exports[`toToolDefinitions > json-schema export matches snapshot 1`] = `
     },
     "method": "tab.open",
     "name": "tab_open",
-    "result": "{id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+    "result": "{id, title, url, active, status, groupId, windowId, pinned, muted, current, warning?}",
     "summary": "Open a new tab in the agent group and make it current.",
   },
   {
@@ -494,7 +494,7 @@ exports[`toToolDefinitions > mcp export matches snapshot 1`] = `
 
 Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
 
-Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current, warning?}",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -514,7 +514,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
         },
         "wait": {
           "default": "load",
-          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+          "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms). Heavy pages may never fire \`load\` or go idle: when the DOM is ready by the timeout, the command succeeds with a \`warning\` instead of E_TIMEOUT.",
           "enum": [
             "none",
             "domcontentloaded",
@@ -673,7 +673,7 @@ exports[`toToolDefinitions > openai export matches snapshot 1`] = `
 
 Creates the tab inside an agent group (auto-creating a group if none exists and the option is on), waits for it to load by default, and makes it the current tab. Opens in the background unless active=true.
 
-Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current}",
+Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, current, warning?}",
       "name": "tab_open",
       "parameters": {
         "additionalProperties": false,
@@ -694,7 +694,7 @@ Returns: {id, title, url, active, status, groupId, windowId, pinned, muted, curr
           },
           "wait": {
             "default": "load",
-            "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms).",
+            "description": "When to return: \`none\` (immediately), \`domcontentloaded\`, \`load\` (default), or \`networkidle\` (no requests for 500 ms). Heavy pages may never fire \`load\` or go idle: when the DOM is ready by the timeout, the command succeeds with a \`warning\` instead of E_TIMEOUT.",
             "enum": [
               "none",
               "domcontentloaded",

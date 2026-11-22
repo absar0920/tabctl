@@ -82,8 +82,9 @@ async function boot(caps = ALL_CAPS) {
     method: string,
     params: Record<string, unknown> = {},
     timeoutMs = 3000,
+    frame: Partial<RequestFrame> = {},
   ): Promise<ResponseFrame> => {
-    const req: RequestFrame = { t: 'req', id: `r${++n}`, method, params, timeoutMs };
+    const req: RequestFrame = { t: 'req', id: `r${++n}`, method, params, timeoutMs, ...frame };
     return dispatcher.handle(req);
   };
   const ok = async <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => {
@@ -371,6 +372,67 @@ describe('element handlers', () => {
     const mark = h.agent.calls.find((c) => c.op === 'mark')?.args as { nonce: string };
     expect(String(sent(h.browser, 'Runtime.evaluate')[0]?.expression)).toContain(JSON.stringify(mark.nonce));
     expect(h.agent.ops().at(-1)).toBe('unmark');
+  });
+
+  const FILES = [{ name: 'a.txt', type: 'text/plain', lastModified: 1, data: 'YWxwaGE=' }];
+
+  it('el.upload sets the daemon-read files from the page when the debugger is off (Firefox)', async () => {
+    await h.container.resolve(TOKENS.settings).update({ debugger: 'never' });
+    h.agent.answers.probe = () => probe({ tag: 'input', visible: false });
+    h.agent.answers.setFiles = (args: { files: unknown[] }) => ({ files: args.files.length });
+    const res = await h.call('el.upload', { locator: '#file', files: ['/tmp/a.txt'] }, 3000, {
+      files: FILES,
+    });
+    expect(res).toMatchObject({ ok: true, result: { files: 1, driver: 'scripting', ref: 'e7' } });
+    expect(h.agent.calls.at(-1)).toEqual({ op: 'setFiles', args: { ref: 'e7', files: FILES } });
+    expect(sent(h.browser, 'DOM.setFileInputFiles')).toEqual([]);
+    // Without the contents (the files were too large for the daemon to send) there is no way.
+    const big = await h.call('el.upload', { locator: '#file', files: ['/tmp/big.bin'] });
+    expect(big.ok ? undefined : big.error).toMatchObject({ code: 'E_UNSUPPORTED', message: /32 MiB/ });
+  });
+
+  it('a page with a frame of another extension refuses the debugger: page scripts take over', async () => {
+    h.browser.extensionFramed.add(h.tabId);
+    h.agent.answers.probe = () => probe({ tag: 'input', visible: false });
+    h.agent.answers.mark = () => null;
+    h.agent.answers.unmark = () => null;
+    h.agent.answers.setFiles = (args: { files: unknown[] }) => ({ files: args.files.length });
+    const res = await h.call('el.upload', { locator: '#file', files: ['/tmp/a.txt'] }, 3000, {
+      files: FILES,
+    });
+    expect(res).toMatchObject({ ok: true, result: { files: 1, driver: 'scripting' } });
+    const sessions = h.container.resolve(TOKENS.cdpSessions);
+    expect(sessions?.isBlocked(h.tabId)).toBe(true);
+    // Later commands go straight to page scripts on that tab, without trying the debugger again.
+    h.agent.answers.probe = () => probe();
+    h.agent.answers.click = () => ({ tag: 'button' });
+    expect((await h.ok('el.click', { locator: 'e7' })).driver).toBe('scripting');
+    expect(h.agent.ops().at(-1)).toBe('click');
+    // Commands that only exist in the debugger say why they cannot run there.
+    const pdf = await h.call('capture.pdf', {});
+    expect(pdf.ok ? undefined : pdf.error).toMatchObject({
+      code: 'E_PERMISSION',
+      message: expect.stringMatching(/frame of another extension/),
+    });
+    // A new document may not have that frame: the debugger is tried again.
+    h.browser.extensionFramed.delete(h.tabId);
+    h.browser.events.tabUpdated.emit(h.tabId, { status: 'loading' }, await h.browser.api.tabs.get(h.tabId));
+    expect(sessions?.isBlocked(h.tabId)).toBe(false);
+    expect((await h.ok('el.click', { locator: 'e7' })).driver).toBe('cdp');
+  });
+
+  it('a debugger refusal in the middle of a CDP command falls back to page input for that step', async () => {
+    h.agent.answers.probe = () => probe();
+    h.browser.extensionFramed.add(h.tabId);
+    const scripted: string[] = [];
+    h.browser.scriptHandler = (func) => {
+      scripted.push(func.name);
+      return { ok: true, value: 'button' };
+    };
+    const result = await h.ok('el.click', { locator: 'e7' });
+    expect(result.ok).toBe(true);
+    expect(scripted).toContain('pageMouse');
+    expect(sent(h.browser, 'Input.dispatchMouseEvent')).toEqual([]);
   });
 
   it('el.drag uses HTML5 events for draggable sources and trusted mouse moves otherwise', async () => {

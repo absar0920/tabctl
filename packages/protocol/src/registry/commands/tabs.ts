@@ -6,9 +6,10 @@ const TAB_INFO = '{id, title, url, active, status, groupId, windowId, pinned, mu
 /**
  * tab.navigate/back/forward/reload. `navigated` is false when nothing navigated (back/forward without
  * an entry); `httpStatus` is the top-frame document's HTTP status when a response was seen (a waited
- * network load; not for history/bfcache restores, data: or --wait none).
+ * network load; not for history/bfcache restores, data: or --wait none). `warning` is set when the
+ * page's DOM was ready but the wanted load state never came in time (returned instead of E_TIMEOUT).
  */
-const NAVIGATION_RESULT = '{tabId, url, title, status, navigated, httpStatus?}';
+const NAVIGATION_RESULT = '{tabId, url, title, status, navigated, httpStatus?, warning?}';
 
 export const groupCommands = [
   defineCommand({
@@ -146,7 +147,7 @@ export const tabCommands = [
       },
       wait: WAIT_UNTIL,
     },
-    result: `${TAB_INFO}`,
+    result: `${TAB_INFO.slice(0, -1)}, warning?}`,
     cli: { aliases: [['open']], positionals: ['url'] },
     examples: ['tabctl open https://example.com', 'tabctl tab open https://news.ycombinator.com --wait none'],
   }),

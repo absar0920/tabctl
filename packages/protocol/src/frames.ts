@@ -37,7 +37,36 @@ export interface RequestFrame {
    */
   group?: string;
   timeoutMs?: number;
+  /**
+   * daemon → extension only: the contents of the files of an `el.upload`, read by the daemon (which runs
+   * on the browser's machine). Lets the extension set them without the debugger (Firefox). Absent when
+   * the files are larger than {@link MAX_UPLOAD_BYTES} together.
+   */
+  files?: UploadFile[];
 }
+
+/** One file of an upload, as the daemon read it. */
+export interface UploadFile {
+  /** Base name, e.g. `report.pdf`. */
+  name: string;
+  /** MIME type guessed from the extension (`application/octet-stream` when unknown). */
+  type: string;
+  /** Modification time, epoch ms. */
+  lastModified: number;
+  /** File contents, base64. */
+  data: string;
+}
+
+/** Largest total size of the files the daemon sends along with an `el.upload` (32 MiB). */
+export const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
+
+const isUploadFile = (v: unknown): v is UploadFile =>
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as UploadFile).name === 'string' &&
+  typeof (v as UploadFile).type === 'string' &&
+  typeof (v as UploadFile).lastModified === 'number' &&
+  typeof (v as UploadFile).data === 'string';
 
 export interface SuccessResponseFrame {
   t: 'res';
@@ -154,6 +183,7 @@ export function isFrame(value: unknown): value is Frame {
         (value.params === undefined || isObject(value.params)) &&
         (value.target === undefined || typeof value.target === 'string') &&
         (value.group === undefined || isGroupName(value.group)) &&
+        (value.files === undefined || (Array.isArray(value.files) && value.files.every(isUploadFile))) &&
         (value.timeoutMs === undefined || (typeof value.timeoutMs === 'number' && value.timeoutMs > 0))
       );
     case 'res':

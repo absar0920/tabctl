@@ -223,6 +223,32 @@ describe('group and tab handlers (wired through the composition root)', () => {
     expect(headers.listeners.size).toBe(0);
   });
 
+  it('a page whose DOM is ready but never fires load is returned with a warning, not E_TIMEOUT', async () => {
+    const { id } = await h.ok<{ id: number }>('tab.open', { url: 'https://a.test' });
+    const finish = h.browser.finishLoad.bind(h.browser);
+    // A heavy app: its DOM is parsed, but some resource keeps the load event from ever firing.
+    h.browser.finishLoad = (tabId: number, title?: string) => {
+      const tab = h.browser.query({}).find((t) => t.id === tabId);
+      if (!tab?.url?.includes('heavy')) return finish(tabId, title);
+      const nav = { tabId, frameId: 0, url: tab.url, timeStamp: Date.now() };
+      h.browser.events.navCommitted.emit(nav);
+      h.browser.events.navDcl.emit(nav);
+    };
+    const result = await h.ok('tab.navigate', { tab: id, url: 'https://heavy.test/' });
+    expect(result).toMatchObject({
+      url: 'https://heavy.test/',
+      navigated: true,
+      warning: expect.stringMatching(/reached "domcontentloaded"/),
+    });
+    // With nothing parsed by the deadline it is still a timeout.
+    h.browser.finishLoad = () => {};
+    const dead = await h.call('tab.navigate', { tab: id, url: 'https://dead.test/' });
+    expect(dead.ok ? undefined : dead.error).toMatchObject({
+      code: 'E_TIMEOUT',
+      hint: expect.stringMatching(/--wait domcontentloaded/),
+    });
+  });
+
   it("back/forward return when the browser's goBack is a silent no-op (Firefox without an entry)", async () => {
     await h.ok('tab.open', { url: 'https://a.test' });
     h.browser.api.tabs.goBack = async () => {};

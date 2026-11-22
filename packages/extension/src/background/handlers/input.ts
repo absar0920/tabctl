@@ -49,7 +49,7 @@ export class InputHandlers implements HandlerModule {
       ctx: HandlerContext,
     ) =>
       this.#locked(ctx, async () => {
-        const driver = this.drivers.select('preferred');
+        const driver = this.drivers.select('preferred', ctx.tabId);
         await driver.mouse(ctx.tabId, { action: p.action, x: p.x, y: p.y, button: p.button });
         return { ok: true, driver: driver.kind };
       }),
@@ -63,7 +63,7 @@ export class InputHandlers implements HandlerModule {
       });
       await this.agent.call(ctx.tabId, 'focus', { ref: target.ref });
     }
-    const driver = this.drivers.select('preferred');
+    const driver = this.drivers.select('preferred', ctx.tabId);
     for (let i = 0; i < p.keys.length; i++) {
       if (i > 0 && p.delayMs > 0) await sleep(p.delayMs);
       await driver.press(ctx.tabId, p.keys[i] as string);

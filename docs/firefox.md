@@ -56,7 +56,7 @@ ESR.
 Commands that **fail with `E_UNSUPPORTED`** (exit 10) on Firefox, because their registry entry
 requires the debugger or `pageCapture`:
 
-- `page.accessibility` (`a11y`), `el.upload`, `capture.pdf`, `capture.snapshot` (MHTML),
+- `page.accessibility` (`a11y`), `capture.pdf`, `capture.snapshot` (MHTML),
   `network.body`, `network.har`
 - every `emulate.*` command (`viewport`, `user-agent`, `device`, `media`, `geolocation`, `timezone`,
   `offline`, `reset`)
@@ -64,7 +64,13 @@ requires the debugger or `pageCapture`:
 Also refused at run time: full-page screenshots (`screenshot --full-page`), `dialog accept` /
 `dialog dismiss` (set `dialog policy accept|dismiss` beforehand instead), and `js eval --world
 isolated` (Firefox applies the extension's CSP to its content scripts, which forbids evaluating
-strings). The error says so and suggests the alternative:
+strings). The error says so and suggests the alternative.
+
+`upload` works: the daemon reads the files (up to 32 MiB per call) and the page sets them on the
+input, as the file picker would. A page whose CSP forbids eval (YouTube, Google) still answers `eval`
+of a plain property path such as `ytInitialData.contents` or `document.title`; anything else needs
+`text`/`html`, or a Chromium browser. Firefox does not let extensions open `data:` URLs
+(`E_PERMISSION` "Illegal URL"); serve test pages over http instead.
 
 ```console
 $ tabctl -b ff pdf

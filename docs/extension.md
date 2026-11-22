@@ -49,7 +49,7 @@ that need the debugger then fail with `E_UNSUPPORTED`.
 
 Firefox has no `debugger` API for extensions, so a Firefox instance runs everything through page
 scripts and extension APIs. The commands that need the debugger fail there with `E_UNSUPPORTED`:
-`capture.pdf`, full-page screenshots, `emulate.*`, `page.accessibility`, `el.upload`,
+`capture.pdf`, full-page screenshots, `emulate.*`, `page.accessibility`,
 `network.body`, `network.har` and `dialog.accept`/`dismiss`. `capture.snapshot` (MHTML) also needs
 the Chromium-only `pageCapture` API. `tabctl browsers` shows each instance's `capabilities`. The same
 limits apply on Chromium with **Debugger usage** set to `never`.

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstanceInfo } from '@tabctl/protocol';
@@ -233,6 +233,16 @@ describe.skipIf(!firefox)('Firefox (gecko, scripting driver)', () => {
       expect(error.message).toContain('boom');
     });
 
+    it('a page CSP that forbids eval still answers plain property paths', async () => {
+      await goto('/csp.html');
+      expect(await value('document.title')).toBe('Strict CSP');
+      expect(await value('document.getElementById')).toBe('[Function getElementById]');
+      const blocked = await cli.fail(t('eval', 'document.title.length + 1'));
+      expect(blocked).toMatchObject({ code: 'E_SCRIPT_ERROR' });
+      expect(blocked.hint).toMatch(/property path/);
+      await goto('/interact.html');
+    });
+
     it('js run with args', async () => {
       expect(
         await cli.ok(t('js', 'run', '--code', 'return args[0] + document.title', '--args', '["x-"]')),
@@ -241,6 +251,25 @@ describe.skipIf(!firefox)('Firefox (gecko, scripting driver)', () => {
   });
 
   describe('interaction (synthetic events)', () => {
+    it('upload: the daemon reads the files and the page sets them on the input', async () => {
+      await goto('/interact.html');
+      const a = join(out, 'a.txt');
+      const b = join(out, 'b.csv');
+      await writeFile(a, 'alpha');
+      await writeFile(b, 'x,y\n1,2\n');
+      expect(await cli.ok(t('upload', '#file', a, b))).toMatchObject({
+        ok: true,
+        files: 2,
+        driver: 'scripting',
+      });
+      expect(await value('window.files')).toEqual(['a.txt', 'b.csv']);
+      expect(await value('document.getElementById("file").files[0].text()')).toBe('alpha');
+      expect(await value('document.getElementById("file").files[1].type')).toBe('text/csv');
+      expect(await cli.fail(t('upload', '#file', join(out, 'missing.txt')))).toMatchObject({
+        code: 'E_INVALID_PARAMS',
+      });
+    });
+
     it('click by css, text and ref', async () => {
       await goto('/interact.html');
       expect(await cli.ok(t('click', '#counter'))).toMatchObject({ ok: true, driver: 'scripting' });

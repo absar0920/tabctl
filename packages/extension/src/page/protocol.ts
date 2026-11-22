@@ -12,7 +12,15 @@ import type { SyntheticKey } from '../background/drivers/page-input.js';
 /** Global property (isolated world) holding the installed agent. */
 export const AGENT_KEY = '__tabctlPageAgent';
 /** Bumped whenever the agent API changes; a stale agent in a long-lived document is replaced. */
-export const AGENT_VERSION = '3'; // 2: document-tagged refs (e12k3f); 3: focused op, scroll targets
+/** A file to put on a file input: what the daemon read (`UploadFile`), contents in base64. */
+export interface PageFile {
+  name: string;
+  type: string;
+  lastModified: number;
+  data: string;
+}
+
+export const AGENT_VERSION = '4'; // 2: document-tagged refs (e12k3f); 3: focused op, scroll targets; 4: setFiles
 /** Path of the agent bundle inside the extension. */
 export const AGENT_FILE = 'page-agent.js';
 
@@ -302,6 +310,8 @@ export interface AgentOps {
   /** Tags the element with a one-off attribute so main-world code (CDP) can find it. */
   mark(args: { ref: string; attr: string; nonce: string }): null;
   unmark(args: { ref: string; attr: string }): null;
+  /** Sets files on an `<input type=file>` (no debugger: upload on Firefox), then fires input/change. */
+  setFiles(args: { ref: string; files: PageFile[] }): { files: number };
 
   storageGet(args: { area: StorageAreaName; key?: string }): {
     origin: string;

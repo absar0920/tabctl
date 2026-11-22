@@ -21,9 +21,14 @@ import type { CommandContext, HandlerTable } from './handlers/types.js';
 import type { InstanceRegistry } from './instances.js';
 import type { Logger } from './logger.js';
 import { closest } from './suggest.js';
+import { readUploadFiles } from './upload-files.js';
 
 /** Extra time granted over a command's own `timeoutMs`/`ms` param so its own error wins. */
 const TIMEOUT_MARGIN_MS = 1_000;
+/** The command whose files the daemon reads and sends along (see {@link readUploadFiles}). */
+const UPLOAD_METHOD = 'el.upload';
+/** Frame fields the daemon adds to a request it forwards to an extension. */
+type ForwardExtra = Pick<RequestFrame, 'files'>;
 /**
  * Daemon commands are aborted (`ctx.signal`) at their deadline and get this long to answer with what
  * they have (a batch returns the results of the steps that ran) before a bare E_TIMEOUT is sent.
@@ -124,22 +129,16 @@ export class DefaultRouter implements Router {
       params = this.#validate(spec, frame.params);
       timeoutMs = this.#timeoutFor(spec, params, frame.timeoutMs);
       if (spec.executor === 'extension') {
-        let ext: ExtensionSession;
-        try {
-          ext = this.#selectFor(spec, frame.target);
-        } catch (error) {
-          if (!this.#mayWait(error)) throw error;
-          this.#parkUntilInstance(session, clientId, spec, params, frame.target, timeoutMs, frame.group);
+        if (spec.method === UPLOAD_METHOD) {
+          // The files are read first (an async step): this request is answered from there.
+          this.#withUploadFiles(params).then(
+            (extra) => this.#routeToExtension(session, clientId, spec, params, frame, timeoutMs, extra),
+            (error: unknown) =>
+              session.conn.send(encodeFrame(errorResponse(clientId, this.#toWire(error, frame.method)))),
+          );
           return;
         }
-        this.#forward(
-          ext,
-          spec.method,
-          params,
-          timeoutMs,
-          { kind: 'client', session, clientId },
-          frame.group,
-        );
+        this.#routeToExtension(session, clientId, spec, params, frame, timeoutMs, {});
         return;
       }
     } catch (error) {
@@ -147,6 +146,44 @@ export class DefaultRouter implements Router {
       return;
     }
     this.#runClientJob(session, clientId, spec, params, frame.target, timeoutMs, frame.group);
+  }
+
+  #routeToExtension(
+    session: ClientSession,
+    clientId: string,
+    spec: CommandSpec,
+    params: Record<string, unknown>,
+    frame: RequestFrame,
+    timeoutMs: number,
+    extra: ForwardExtra,
+  ): void {
+    let ext: ExtensionSession;
+    try {
+      ext = this.#selectFor(spec, frame.target);
+    } catch (error) {
+      if (!this.#mayWait(error)) {
+        session.conn.send(encodeFrame(errorResponse(clientId, this.#toWire(error, frame.method))));
+        return;
+      }
+      this.#parkUntilInstance(session, clientId, spec, params, frame.target, timeoutMs, frame.group, extra);
+      return;
+    }
+    this.#forward(
+      ext,
+      spec.method,
+      params,
+      timeoutMs,
+      { kind: 'client', session, clientId },
+      frame.group,
+      extra,
+    );
+  }
+
+  /** `el.upload`: the file contents, for an extension that sets them without the debugger. */
+  async #withUploadFiles(params: Record<string, unknown>): Promise<ForwardExtra> {
+    const paths = Array.isArray(params.files) ? params.files.filter((f) => typeof f === 'string') : [];
+    const files = await readUploadFiles(paths);
+    return files ? { files } : {};
   }
 
   /** E_NO_BROWSER while the daemon is young: the browser is probably about to (re)connect. */
@@ -166,6 +203,7 @@ export class DefaultRouter implements Router {
     target: string | undefined,
     timeoutMs: number,
     group: string | undefined,
+    extra: ForwardExtra,
   ): void {
     const deadline = Date.now() + timeoutMs;
     let timer: NodeJS.Timeout | undefined;
@@ -203,7 +241,7 @@ export class DefaultRouter implements Router {
         );
         return;
       }
-      this.#forward(ext, spec.method, params, left, { kind: 'client', session, clientId }, group);
+      this.#forward(ext, spec.method, params, left, { kind: 'client', session, clientId }, group, extra);
     };
     // The hub sends `welcome` after registering an instance: route on the next turn, behind it.
     unsubscribe = this.#instances.onAdded(() => setImmediate(() => this.#jobs.has(job) && attempt(false)));
@@ -362,6 +400,7 @@ export class DefaultRouter implements Router {
     timeoutMs: number,
     sink: Sink,
     group?: string,
+    extra: ForwardExtra = {},
   ): PendingEntry {
     const id = (++this.#seq).toString(36);
     const entry: PendingEntry = {
@@ -383,7 +422,9 @@ export class DefaultRouter implements Router {
     this.#pending.set(id, entry);
     ext.pending.add(id);
     if (sink.kind === 'client') sink.session.inflight.add(entry);
-    ext.conn.send(encodeFrame({ t: 'req', id, method, params, timeoutMs, ...(group ? { group } : {}) }));
+    ext.conn.send(
+      encodeFrame({ t: 'req', id, method, params, timeoutMs, ...(group ? { group } : {}), ...extra }),
+    );
     return entry;
   }
 
@@ -500,6 +541,7 @@ export class DefaultRouter implements Router {
     const remaining = ctx.deadline - Date.now();
     if (remaining <= 0) throw new TabctlError('E_TIMEOUT', `${method}: request deadline exceeded`);
     if (spec.executor === 'daemon') return this.#runHandler(spec, params, ctx);
+    const extra = spec.method === UPLOAD_METHOD ? await this.#withUploadFiles(params) : {};
     const ext = await this.#selectWaiting(spec, ctx);
     return new Promise((resolve, reject) => {
       const onAbort = () => {
@@ -522,6 +564,7 @@ export class DefaultRouter implements Router {
           },
         },
         ctx.group,
+        extra,
       );
       ctx.signal.addEventListener('abort', onAbort, { once: true });
     });

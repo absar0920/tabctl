@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ScriptingPageScripts } from '../src/background/drivers/scripts.js';
-import { BrowserNavigationWaiter, isAbortedNavigation } from '../src/background/tabs/navigation.js';
+import {
+  BrowserNavigationWaiter,
+  describeNavigationError,
+  domReadyTimeout,
+  isAbortedNavigation,
+} from '../src/background/tabs/navigation.js';
 import { FakeBrowser, settle } from './fakes/fake-browser.js';
 import { allowAllTabs } from './fakes/helpers.js';
 
@@ -113,8 +118,51 @@ describe('BrowserNavigationWaiter', () => {
     await pending.done;
     expect(isAbortedNavigation('net::ERR_ABORTED')).toBe(true);
     expect(isAbortedNavigation('Error code 2152398850')).toBe(true);
+    expect(isAbortedNavigation('Error code 2147500036')).toBe(true); // NS_ERROR_ABORT (a redirect)
     expect(isAbortedNavigation('Error code 2152398861')).toBe(false);
     expect(isAbortedNavigation(undefined)).toBe(false);
+  });
+
+  it('names Gecko error codes in navigation errors', async () => {
+    expect(describeNavigationError('Error code 2152398878')).toBe(
+      'NS_ERROR_UNKNOWN_HOST (DNS lookup failed), Error code 2152398878',
+    );
+    expect(describeNavigationError('Error code 1234')).toBe('Error code 1234');
+    expect(describeNavigationError('net::ERR_NAME_NOT_RESOLVED')).toBe('net::ERR_NAME_NOT_RESOLVED');
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'load', 1000);
+    browser.events.navError.emit({
+      tabId,
+      frameId: 0,
+      url: 'https://nx.test/',
+      timeStamp: 0,
+      error: 'Error code 2152398861',
+    });
+    await expect(pending.done).rejects.toMatchObject({
+      code: 'E_NAVIGATION',
+      message: expect.stringMatching(/NS_ERROR_CONNECTION_REFUSED/),
+    });
+  });
+
+  it('a load timeout says how far the page got (DOM ready counts for navigation commands)', async () => {
+    const { browser, tabId, waiter } = setup();
+    const pending = waiter.expect(tabId, 'load', 80);
+    browser.navigate(tabId, 'https://heavy.test/');
+    browser.events.navCommitted.emit({ tabId, frameId: 0, url: 'https://heavy.test/', timeStamp: 0 });
+    expect(pending.reached()).toBe('committed');
+    browser.events.navDcl.emit({ tabId, frameId: 0, url: 'https://heavy.test/', timeStamp: 0 });
+    expect(pending.reached()).toBe('domcontentloaded');
+    const error = await pending.done.catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'E_TIMEOUT', data: { reached: 'domcontentloaded' } });
+    expect(domReadyTimeout(error)).toEqual({
+      reached: 'domcontentloaded',
+      warning: expect.stringMatching(/reached "domcontentloaded"/),
+    });
+    // A page that never got its DOM is a real timeout.
+    const dead = waiter.expect(tabId, 'load', 40);
+    browser.navigate(tabId, 'https://dead.test/');
+    const deadError = await dead.done.catch((e: unknown) => e);
+    expect(domReadyTimeout(deadError)).toBeUndefined();
   });
 
   it('times out with E_TIMEOUT and rejects when the tab closes', async () => {

@@ -87,6 +87,8 @@ export class FakeBrowser {
   attached = new Set<number>();
   /** Tabs another debugger client (DevTools, another extension) is attached to. */
   foreignAttached = new Set<number>();
+  /** Tabs whose page has a frame of another extension: Chromium refuses the debugger there. */
+  extensionFramed = new Set<number>();
   /** Answers CDP commands in tests. */
   cdpHandler: (method: string, params: object | undefined, target: DebuggerSession) => unknown = () => ({});
   /** Runs inside `tabs.captureVisibleTab` (e.g. the user switching tabs while the capture runs). */
@@ -322,6 +324,8 @@ export class FakeBrowser {
           // Chromium uses this one message for every double attach, its own included.
           if (this.attached.has(t.tabId as number) || this.foreignAttached.has(t.tabId as number))
             throw new Error(`Another debugger is already attached to the tab with id: ${t.tabId}.`);
+          if (this.extensionFramed.has(t.tabId as number))
+            throw new Error('Cannot access a chrome-extension:// URL of different extension');
           this.#tab(t.tabId as number);
           this.attached.add(t.tabId as number);
         },

@@ -67,7 +67,7 @@ export class PageHandlers implements HandlerModule {
       p: { interestingOnly: boolean; maxDepth?: number; format: 'text' | 'json' },
       ctx: HandlerContext,
     ) => {
-      const cdp = requireCdp(this.drivers, this.sessions);
+      const cdp = requireCdp(this.drivers, this.sessions, ctx.tabId);
       const { nodes } = await cdp.send<{ nodes: AXNode[] }>(ctx.tabId, 'Accessibility.getFullAXTree', {});
       const tree = compactAxTree(nodes, {
         interestingOnly: p.interestingOnly,

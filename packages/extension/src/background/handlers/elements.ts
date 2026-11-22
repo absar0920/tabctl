@@ -1,10 +1,11 @@
-import { parseLocator, TabctlError } from '@tabctl/protocol';
+import { MAX_UPLOAD_BYTES, parseLocator, TabctlError } from '@tabctl/protocol';
 import type { ProbeResult } from '../../page/protocol.js';
+import { isExtensionFrameBlock } from '../dispatch/errors.js';
 import { defineHandlers, type HandlerContext, type HandlerModule } from '../dispatch/handler.js';
 import type { CdpSessions } from '../drivers/cdp-sessions.js';
 import type { Driver, MouseButton } from '../drivers/driver.js';
 import { MODIFIER_BITS, type Modifier } from '../drivers/keys.js';
-import { type DriverSelector, requireCdp } from '../drivers/selector.js';
+import type { DriverSelector } from '../drivers/selector.js';
 import type { Actionability, ActionRequirements } from '../page/actionability.js';
 import type { PageAgent } from '../page/agent.js';
 import type { TabLocks } from '../tabs/locks.js';
@@ -91,7 +92,7 @@ export class ElementHandlers implements HandlerModule {
     'el.hover': (p: ForceParams, ctx: HandlerContext) =>
       this.#locked(ctx, async () => {
         const target = await this.#wait(ctx, p, { stable: true, hitTest: true, force: p.force === true });
-        const driver = this.drivers.select('preferred');
+        const driver = this.drivers.select('preferred', ctx.tabId);
         if (driver.kind === 'cdp') await driver.mouse(ctx.tabId, { action: 'move', ...target.point });
         else await this.agent.call(ctx.tabId, 'hover', { ref: target.ref });
         return this.#acted(p.locator, target, driver.kind);
@@ -192,14 +193,13 @@ export class ElementHandlers implements HandlerModule {
         warning = `The focused element ${focused.element} does not accept text; the keys were sent to it anyway.`;
       }
     }
-    const driver = this.drivers.select('preferred');
+    const driver = this.drivers.select('preferred', ctx.tabId);
     await driver.type(ctx.tabId, p.text, p.delayMs);
     if (target && p.locator !== undefined) return this.#acted(p.locator, target, driver.kind);
     return { ok: true, locator: null, driver: driver.kind, ...withWarnings(warning) };
   }
 
   async #upload(p: LocatorParams & { files: string[] }, ctx: HandlerContext) {
-    const cdp = requireCdp(this.drivers, this.sessions);
     // File inputs are usually visually hidden: only wait for the element to exist.
     const target = await this.#wait(ctx, p, { force: true });
     if (target.tag !== 'input') {
@@ -208,6 +208,38 @@ export class ElementHandlers implements HandlerModule {
         `${p.locator} is a <${target.tag}>, not an <input type=file>.`,
       );
     }
+    if (this.drivers.select('preferred', ctx.tabId).kind === 'cdp' && this.sessions) {
+      try {
+        await this.#uploadCdp(p, target, ctx, this.sessions);
+        return this.#acted(p.locator, target, 'cdp', { files: p.files.length });
+      } catch (error) {
+        // The page refused the debugger (another extension's frame): set the files from the page.
+        if (!isExtensionFrameBlock(error) || !ctx.files) throw error;
+      }
+    }
+    if (!ctx.files) {
+      throw new TabctlError(
+        'E_UNSUPPORTED',
+        `Without the debugger, tabctl uploads up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MiB of files at once; these are larger.`,
+        {
+          hint: 'Upload fewer or smaller files per call, or use a Chromium browser with the debugger enabled.',
+        },
+      );
+    }
+    const { files } = await this.agent.call(ctx.tabId, 'setFiles', {
+      ref: target.ref,
+      files: [...ctx.files],
+    });
+    return this.#acted(p.locator, target, 'scripting', { files });
+  }
+
+  /** `DOM.setFileInputFiles`: the browser reads the paths itself (trusted, any size). */
+  async #uploadCdp(
+    p: LocatorParams & { files: string[] },
+    target: ProbeResult,
+    ctx: HandlerContext,
+    cdp: CdpSessions,
+  ): Promise<void> {
     const nonce = crypto.randomUUID();
     await this.agent.call(ctx.tabId, 'mark', { ref: target.ref, attr: MARK_ATTR, nonce });
     try {
@@ -231,7 +263,6 @@ export class ElementHandlers implements HandlerModule {
     } finally {
       await this.agent.call(ctx.tabId, 'unmark', { ref: target.ref, attr: MARK_ATTR }).catch(() => undefined);
     }
-    return this.#acted(p.locator, target, 'cdp', { files: p.files.length });
   }
 
   async #drag(p: { from: string; to: string; force?: boolean; timeoutMs: number }, ctx: HandlerContext) {
@@ -256,7 +287,7 @@ export class ElementHandlers implements HandlerModule {
       await this.agent.call(ctx.tabId, 'dragHtml5', { from: source.ref, to: target.ref });
       return result('scripting');
     }
-    const driver = this.drivers.select('preferred');
+    const driver = this.drivers.select('preferred', ctx.tabId);
     if (driver.kind !== 'cdp') {
       await this.agent.call(ctx.tabId, 'dragMouse', { from: source.ref, to: target.ref });
       return result(driver.kind);
@@ -329,7 +360,7 @@ export class ElementHandlers implements HandlerModule {
     clickCount: number,
     modifiers: number,
   ): Promise<{ driver: Driver; navigated: boolean }> {
-    const driver = this.drivers.select('preferred');
+    const driver = this.drivers.select('preferred', tabId);
     if (driver.kind === 'cdp') {
       const { navigated } = await driver.mouse(tabId, {
         action: 'click',
@@ -346,7 +377,7 @@ export class ElementHandlers implements HandlerModule {
 
   async #fill(p: LocatorParams, value: string, ctx: HandlerContext) {
     const target = await this.#wait(ctx, p, { editable: true });
-    const driver = this.drivers.select('preferred');
+    const driver = this.drivers.select('preferred', ctx.tabId);
     if (driver.kind === 'cdp' && (await this.agent.call(ctx.tabId, 'selectAll', { ref: target.ref }))) {
       // Trusted input (beforeinput/input with isTrusted) for text fields; verified below.
       if (value) await driver.insertText(ctx.tabId, value);

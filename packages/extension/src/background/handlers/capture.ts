@@ -32,7 +32,7 @@ export class CaptureHandlers implements HandlerModule {
 
   readonly handlers = defineHandlers({
     'capture.screenshot': async (p: ScreenshotParams, ctx: HandlerContext) => {
-      const driver = this.drivers.select('preferred');
+      const driver = this.drivers.select('preferred', ctx.tabId);
       const cdp = driver.kind === 'cdp';
       let clip = p.clip;
       if (p.locator !== undefined) {
@@ -72,7 +72,7 @@ export class CaptureHandlers implements HandlerModule {
       },
       ctx: HandlerContext,
     ) => {
-      const cdp = requireCdp(this.drivers, this.sessions);
+      const cdp = requireCdp(this.drivers, this.sessions, ctx.tabId);
       const paper = PAPER_SIZES[p.paperFormat] ?? (PAPER_SIZES.A4 as { width: number; height: number });
       try {
         const { data } = await cdp.send<{ data: string }>(ctx.tabId, 'Page.printToPDF', {

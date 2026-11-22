@@ -53,7 +53,7 @@ export const WAIT_UNTIL: JsonSchema = {
   enum: ['none', 'domcontentloaded', 'load', 'networkidle'],
   default: 'load',
   description:
-    'When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms).',
+    'When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). Heavy pages may never fire `load` or go idle: when the DOM is ready by the timeout, the command succeeds with a `warning` instead of E_TIMEOUT.',
 };
 
 export const GROUP_ID: JsonSchema = {

@@ -17,7 +17,9 @@ the CLI, MCP or tool export ([agents.md](agents.md)), and Node programs `@tabctl
 // client → daemon (and daemon → extension)
 type Request  = { t: 'req', id: string, method: string, params?: object,
                   target?: string /* instance selector, client → daemon only */,
-                  group?: string /* named agent group, 1–40 chars */, timeoutMs?: number };
+                  group?: string /* named agent group, 1–40 chars */, timeoutMs?: number,
+                  files?: UploadFile[] /* el.upload contents, daemon → extension only */ };
+type UploadFile = { name: string, type: string /* MIME */, lastModified: number, data: string /* base64 */ };
 type Response = { t: 'res', id: string, ok: true, result: unknown }
               | { t: 'res', id: string, ok: false, error: WireError };
 // extension → daemon → subscribed clients
@@ -59,6 +61,9 @@ same `instanceId` connected again (the old connection is replaced), `1001` daemo
   `<default group title> · <name>`: its current tab, its tab list. `tab.open` creates the group, other
   commands fail with `E_NO_GROUP` until it exists. The daemon passes it on to the extension, also for
   the steps of `batch` and `script.exec`.
+- `files` is set by the daemon on `el.upload` requests it forwards: it reads the paths in `params.files`
+  (absolute, up to 32 MiB together) so the extension can set them without the debugger (Firefox). A
+  client's own `files` field is ignored.
 - Unknown methods fail with `E_UNKNOWN_METHOD` and a "did you mean" hint. Tool names (`tab_open`) are
   accepted as methods.
 - Commands whose registry entry `requires` a capability the instance lacks fail with

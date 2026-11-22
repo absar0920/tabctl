@@ -117,7 +117,7 @@ export class ConsoleService implements DocumentScriptOwner {
   async start(tabId: number): Promise<{ capturing: true; driver: DriverKind }> {
     const existing = this.#tabs.get(tabId);
     if (existing) return { capturing: true, driver: existing.driver };
-    const driver = this.drivers.select('preferred').kind;
+    const driver = this.drivers.select('preferred', tabId).kind;
     const buffer = new RingBuffer<ConsoleMessage>(CONSOLE_CAPACITY);
     const state: TabConsole = { driver, buffer, stop: async () => undefined };
     this.#tabs.set(tabId, state);

@@ -21,6 +21,7 @@ import type {
   ClickArgs,
   FocusedInfo,
   KeyStep,
+  PageFile,
   Point,
   ProbeArgs,
   ProbeResult,
@@ -515,4 +516,36 @@ export function mark(refs: RefStore, ref: string, attr: string, nonce: string): 
 export function unmark(refs: RefStore, ref: string, attr: string): null {
   refs.get(ref)?.removeAttribute(attr);
   return null;
+}
+
+const fileBytes = (base64: string): Uint8Array<ArrayBuffer> => {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+};
+
+/**
+ * Puts files on an `<input type=file>` the way the file picker does: `input.files` replaced through a
+ * DataTransfer, then `input` and `change` events (frameworks listen to either). Used when the debugger
+ * (`DOM.setFileInputFiles`) is unavailable.
+ */
+export function setFiles(refs: RefStore, ref: string, files: readonly PageFile[]): { files: number } {
+  const el = refs.require(ref);
+  if (el.tagName !== 'INPUT' || (el as HTMLInputElement).type !== 'file')
+    throw notInteractable(`${describe(el)} is not an <input type=file>.`);
+  const input = el as HTMLInputElement;
+  if (input.disabled) throw notInteractable(`${describe(el)} is disabled.`);
+  if (files.length > 1 && !input.multiple)
+    throw notInteractable(`${describe(el)} takes one file (no \`multiple\` attribute), not ${files.length}.`);
+  const transfer = new DataTransfer();
+  for (const file of files) {
+    transfer.items.add(
+      new File([fileBytes(file.data)], file.name, { type: file.type, lastModified: file.lastModified }),
+    );
+  }
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return { files: input.files?.length ?? 0 };
 }

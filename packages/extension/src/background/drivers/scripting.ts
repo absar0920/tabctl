@@ -36,7 +36,7 @@ function unwrap<T>(outcome: PageOutcome<T> | undefined, hint?: string): T {
 const SERIALIZER_SOURCE = toJsonSafe.toString();
 
 const EVAL_HINT =
-  'If the page forbids eval (Content-Security-Policy), use a Chromium browser with the debugger option enabled.';
+  'If the page forbids eval (Content-Security-Policy): a plain property path still works (e.g. `ytInitialData.contents`, `document.title`), or read the page with `tabctl text` / `tabctl html`, or use a Chromium browser with the debugger enabled.';
 
 /**
  * Portable driver built on `scripting.executeScript` (works on Firefox and when the debugger is

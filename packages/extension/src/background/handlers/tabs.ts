@@ -7,7 +7,12 @@ import { tabId as idOf } from '../groups/open-tab.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { TabGuard } from '../tabs/guard.js';
 import { toTabInfo } from '../tabs/info.js';
-import type { LoadState, NavigationWaiter, WaitUntil } from '../tabs/navigation.js';
+import {
+  domReadyTimeout,
+  type LoadState,
+  type NavigationWaiter,
+  type WaitUntil,
+} from '../tabs/navigation.js';
 import { assertNavigable } from '../tabs/url-policy.js';
 
 /** How long a history traversal may take to start before it counts as a no-op (no such entry). */
@@ -90,8 +95,17 @@ export class TabHandlers implements HandlerModule {
         await this.groups.addTab(tabId, groupId);
         this.groups.touch(tabId);
       }
-      if (p.wait !== 'none') await this.navigation.waitForState(tabId, p.wait, ctx.remainingMs());
-      return this.#info(tabId);
+      let warning: string | undefined;
+      if (p.wait !== 'none') {
+        try {
+          await this.navigation.waitForState(tabId, p.wait, ctx.remainingMs());
+        } catch (error) {
+          warning = domReadyTimeout(error)?.warning;
+          if (warning === undefined) throw error;
+        }
+      }
+      const info = await this.#info(tabId);
+      return warning === undefined ? info : { ...info, warning };
     },
 
     'tab.close': async (_p: unknown, ctx: HandlerContext) => {
@@ -195,6 +209,7 @@ export class TabHandlers implements HandlerModule {
     const pending =
       armed === undefined ? undefined : this.navigation.expect(ctx.tabId, armed, ctx.remainingMs());
     let navigated: boolean;
+    let warning: string | undefined;
     try {
       let navigates = await trigger();
       if (navigates && pending && startGraceMs !== undefined) {
@@ -209,7 +224,14 @@ export class TabHandlers implements HandlerModule {
       }
       navigated = navigates;
       if (!navigates || wait === 'none') pending?.cancel();
-      else await pending?.done;
+      else {
+        try {
+          await pending?.done;
+        } catch (error) {
+          warning = domReadyTimeout(error)?.warning;
+          if (warning === undefined) throw error;
+        }
+      }
     } catch (error) {
       pending?.cancel();
       throw error;
@@ -219,6 +241,7 @@ export class TabHandlers implements HandlerModule {
       tab: await this.api.tabs.get(ctx.tabId),
       navigated,
       ...(httpStatus === undefined ? {} : { httpStatus }),
+      ...(warning === undefined ? {} : { warning }),
     };
   }
 
@@ -255,6 +278,8 @@ interface NavigationOutcome {
   navigated: boolean;
   /** HTTP status of the top-frame document response, when one was seen. */
   httpStatus?: number;
+  /** The page's DOM is ready but it did not reach the wanted load state in time. */
+  warning?: string;
 }
 
 /**
@@ -262,7 +287,7 @@ interface NavigationOutcome {
  * httpStatus?}`. A 404 page loads like any page: `httpStatus` is how the agent tells it is an error page.
  */
 function navigationResult(tabId: number, outcome: NavigationOutcome, fallbackUrl = '') {
-  const { tab, navigated, httpStatus } = outcome;
+  const { tab, navigated, httpStatus, warning } = outcome;
   return {
     tabId,
     url: tab.url ?? fallbackUrl,
@@ -270,6 +295,7 @@ function navigationResult(tabId: number, outcome: NavigationOutcome, fallbackUrl
     status: tab.status ?? 'complete',
     navigated,
     ...(httpStatus === undefined ? {} : { httpStatus }),
+    ...(warning === undefined ? {} : { warning }),
   };
 }
 

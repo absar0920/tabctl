@@ -11,7 +11,7 @@ import {
   type TabsApi,
 } from '../browser/api.js';
 import { dialogOpenError, HANDLE_DIALOG, type PendingDialogs } from '../devtools/pending-dialogs.js';
-import { toTabctlError } from '../dispatch/errors.js';
+import { isExtensionFrameBlock, toTabctlError } from '../dispatch/errors.js';
 import type { GroupProvider } from '../groups/provider.js';
 import type { TabAccess } from '../tabs/access.js';
 import { extensionPageError, isExtensionUrl } from '../tabs/url-policy.js';
@@ -28,6 +28,12 @@ export type CdpEventListener = (params: unknown, method: string, sessionId?: str
 
 /** How long the ownership probe of an existing attachment may take before it counts as ours. */
 const ADOPT_PROBE_MS = 1_000;
+
+/**
+ * How long a tab whose page refused the debugger (a frame of another extension in it) is left to page
+ * scripts before the debugger is tried again. Also cleared when the tab loads a new document.
+ */
+export const DEBUGGER_BLOCKED_MS = 60_000;
 
 interface TabSession {
   attached: Promise<void>;
@@ -65,6 +71,12 @@ export interface CdpSessions {
   /** Fires once the debugger attached to a tab (before any command of the caller is sent). */
   onAttach(listener: (event: { tabId: number }) => void): () => void;
   isAttached(tabId: number): boolean;
+  /**
+   * True for a while after the browser refused the debugger on this tab because its page contains a
+   * frame of another extension ({@link DEBUGGER_BLOCKED_MS}, or until the tab loads a new document).
+   * Drivers use page scripts for such a tab.
+   */
+  isBlocked(tabId: number): boolean;
   detach(tabId: number): Promise<void>;
   /** Detaches from every tab (pause): drops all CDP state (init scripts, overrides, captures). */
   detachAll(): Promise<void>;
@@ -80,6 +92,8 @@ export class DebuggerSessions implements CdpSessions {
   readonly #inflight = new Map<number, Set<(error: unknown) => void>>();
   /** tabId → detach in progress: a new attach waits for it (else Chrome reports "already attached"). */
   readonly #detaching = new Map<number, Promise<void>>();
+  /** tabId → until when the debugger is not tried on it (its page refused it). */
+  readonly #blocked = new Map<number, number>();
   readonly #unsubscribeGroups: () => void;
   readonly #unsubscribeDialogs: () => void;
 
@@ -91,6 +105,7 @@ export class DebuggerSessions implements CdpSessions {
     private readonly dialogs: PendingDialogs,
     private readonly logger: Logger,
     private readonly idleMs = DEBUGGER_IDLE_DETACH_MS,
+    private readonly blockedMs = DEBUGGER_BLOCKED_MS,
   ) {
     this.#unsubscribeDialogs = dialogs.onOpen(({ tabId, dialog }) => {
       // A blocked page never answers: fail what is in flight instead of letting it time out.
@@ -102,11 +117,24 @@ export class DebuggerSessions implements CdpSessions {
     this.#unsubscribeGroups = groups.onEvent((event) => {
       if (event.type !== 'tab.removed') return;
       this.#listeners.delete(event.tabId);
+      this.#blocked.delete(event.tabId);
       void this.detach(event.tabId);
     });
   }
 
   async send<T = unknown>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
+    try {
+      return await this.#send<T>(tabId, method, params, sessionId);
+    } catch (error) {
+      if (isExtensionFrameBlock(error)) {
+        this.#blocked.set(tabId, Date.now() + this.blockedMs);
+        this.logger.debug(`tab ${tabId} refused the debugger (a frame of another extension)`);
+      }
+      throw error;
+    }
+  }
+
+  async #send<T>(tabId: number, method: string, params?: object, sessionId?: string): Promise<T> {
     const session = await this.#ready(tabId, method);
     const target: DebuggerSession = sessionId ? { tabId, sessionId } : { tabId };
     try {
@@ -249,6 +277,14 @@ export class DebuggerSessions implements CdpSessions {
 
   isAttached(tabId: number): boolean {
     return this.#sessions.has(tabId);
+  }
+
+  isBlocked(tabId: number): boolean {
+    const until = this.#blocked.get(tabId);
+    if (until === undefined) return false;
+    if (Date.now() < until) return true;
+    this.#blocked.delete(tabId);
+    return false;
   }
 
   async detach(tabId: number): Promise<void> {
@@ -408,6 +444,8 @@ export class DebuggerSessions implements CdpSessions {
 
   /** A tab that starts showing an extension page (typed by the user, history) loses the debugger. */
   readonly #onTabUpdated = (tabId: number, change: TabChangeInfo, tab: Tab): void => {
+    // A new document may not have the other extension's frame: try the debugger again.
+    if (change.status === 'loading') this.#blocked.delete(tabId);
     if (!this.#sessions.has(tabId)) return;
     if (isExtensionUrl(change.url) || isExtensionUrl(tab.pendingUrl)) {
       this.logger.debug(`tab ${tabId} shows an extension page: detaching the debugger`);

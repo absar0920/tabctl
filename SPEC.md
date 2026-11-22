@@ -290,6 +290,12 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   `E_PERMISSION`). A command that finds its session detached without an `onDetach` event reports the
   detach (`reason: 'not_attached'`, so features drop their CDP state and re-enable domains) before it
   re-attaches once and retries.
+  Chromium refuses the debugger on a page that contains a frame of another extension (a password
+  manager's inline menu, a wallet; "Cannot access a chrome-extension:// URL of different extension"),
+  and drops it when such a frame appears. The tab is then marked blocked for 60 s or until it loads a new
+  document: the refused primitive runs on the `ScriptingDriver` instead (it never reached the page, so
+  it runs once), `select(..., tabId)` picks Scripting for that tab, and `required` commands fail with
+  `E_PERMISSION` naming the cause.
 * `ScriptingDriver` (via `chrome.scripting` / `browser.scripting`): works everywhere (Firefox).
   Synthetic events, `captureVisibleTab` screenshots (activates tab first), DOM-based everything else.
   `captureVisibleTab` captures whatever its window shows, so the agent tab must be under agent control and
@@ -299,6 +305,10 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   Scripting. Each command result includes `driver: 'cdp' | 'scripting'` when relevant.
   `DriverSelector.select('required' | 'preferred' | 'none')`; `always` prefers CDP for everything,
   `never` disables it (commands whose registry entry `requires: ['debugger']` then fail with `E_UNSUPPORTED`).
+  `el.upload` needs no debugger: the daemon reads the files (absolute paths, up to 32 MiB together;
+  missing files fail with `E_INVALID_PARAMS`) and adds their contents to the request frame (`files`,
+  daemon → extension only). With CDP the paths go to `DOM.setFileInputFiles`; without it the page agent
+  sets them through a `DataTransfer` and fires `input` and `change`.
 * Hidden tabs: agent tabs are usually background tabs, which Chromium hides (no compositor frames, so
   rAF-aligned input such as `mouseMoved` and `Page.captureScreenshot` can wait forever). Every debugger
   attach therefore enables `Emulation.setFocusEmulationEnabled` (the page sees itself visible and focused
@@ -310,7 +320,12 @@ exactly one response per request (timeout → `E_TIMEOUT`; instance disconnect �
   finished; the service worker polls it and owns the deadline (page timers are throttled in background tabs).
   An aborted top-frame load (`net::ERR_ABORTED`, Gecko's NS_BINDING_ABORTED "Error code 2152398850", which
   Firefox also reports when it restarts a navigation in another process) is not an error: the wait goes on
-  until a document loads. `tab.back`/`tab.forward` are no-ops without an entry; Firefox's
+  until a document loads; so is Gecko's NS_ERROR_ABORT ("Error code 2147500036", a redirect or script
+  that replaced the navigation). Other Gecko codes are named in the `E_NAVIGATION` message
+  (`NS_ERROR_UNKNOWN_HOST (DNS lookup failed), Error code 2152398878`). A `load`/`networkidle` wait that
+  times out after the new document's DOMContentLoaded does not fail navigation commands (`tab.open`,
+  `tab.navigate/back/forward/reload`): they return with a `warning` (heavy apps often never fire `load`).
+  `tab.back`/`tab.forward` are no-ops without an entry; Firefox's
   `goBack`/`goForward` then resolve silently, so a traversal that has not started 1.5 s after the call
   counts as none (also with `--wait none`, which then waits for the start only).
   `tab.navigate/back/forward/reload` return `{tabId, url, title, status, navigated, httpStatus?}`:
@@ -512,7 +527,7 @@ commands accept `tab?: number` (CLI `--tab/-t`), browser selection via `--browse
 - `el.click {locator, button?, clickCount?, modifiers?}` (alias `tabctl click`) · `el.dblclick` · `el.hover`
 - `el.type {locator?, text, delayMs?}` (types into locator or focused element) · `el.fill {locator, value}` (sets value, fires input/change) · `el.clear`
 - `el.select {locator, values: string[]}` · `el.check` · `el.uncheck` · `el.focus` · `el.scrollIntoView`
-- `el.upload {locator, files: string[]}` (CDP; file paths must be readable by the browser host)
+- `el.upload {locator, files: string[]}` (absolute paths on the daemon's machine; CDP when available, else set from the page, up to 32 MiB)
 - `el.drag {from, to}` · `el.info {locator}` (rect, visible, enabled, attributes, computed role/name)
 - `input.press {keys}` (e.g. `Enter`, `Control+A`, `Shift+Tab`; alias `tabctl press`) · `input.scroll {x?, y?, to?: 'top'|'bottom', locator?}`
   → `{scroll, atBottom, moved, scrollable, target}`: without a locator, a page that cannot scroll along the

@@ -148,7 +148,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   c.register(T.cdpDriver, {
     useFactory: (r) => {
       const sessions = r.resolve(T.cdpSessions);
-      return sessions ? new CdpDriver(sessions) : undefined;
+      return sessions ? new CdpDriver(sessions, r.resolve(T.scriptingDriver)) : undefined;
     },
   });
   c.register(T.pageAgent, { useClass: ScriptingPageAgent, deps: [T.browser, T.tabAccess] });
@@ -160,7 +160,7 @@ export function createBackgroundContainer(options: BackgroundOptions): Container
   });
   c.register(T.drivers, {
     useClass: OptionDriverSelector,
-    deps: [T.settings, T.environment, T.scriptingDriver, T.cdpDriver],
+    deps: [T.settings, T.environment, T.scriptingDriver, T.cdpDriver, T.cdpSessions],
   });
 
   c.register(T.eventSink, {

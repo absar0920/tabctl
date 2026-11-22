@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { encodeFrame, TabctlError } from '@tabctl/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandler } from '../src/handlers/types.js';
@@ -189,6 +192,59 @@ describe('DefaultRouter', () => {
     respond(step.id, { value: 1 });
     await vi.advanceTimersByTimeAsync(0);
     expect(fake(client.conn).last()).toMatchObject({ id: 's', ok: true });
+  });
+
+  it('el.upload: reads the files and sends their contents along (no debugger needed)', async () => {
+    vi.useRealTimers();
+    const dir = await mkdtemp(join(tmpdir(), 'tabctl-upload-'));
+    try {
+      const photo = join(dir, 'photo.PNG');
+      await writeFile(photo, 'png-bytes');
+      const { router, client, forwarded, respond } = setup({
+        'script.exec': (_p, ctx) => ctx.call('el.upload', { locator: '#f', files: [photo] }),
+      });
+      router.handleClientRequest(client, {
+        t: 'req',
+        id: 'u',
+        method: 'el.upload',
+        params: { locator: '#f', files: [photo] },
+        // A client cannot pass contents of its own: the daemon reads them.
+        files: [{ name: 'x', type: 'x', lastModified: 0, data: 'eA==' }],
+      });
+      await vi.waitFor(() => expect(forwarded()).toHaveLength(1));
+      const req = forwarded()[0] as { id: string; files?: unknown[] };
+      expect(req.files).toEqual([
+        {
+          name: 'photo.PNG',
+          type: 'image/png',
+          lastModified: expect.any(Number),
+          data: Buffer.from('png-bytes').toString('base64'),
+        },
+      ]);
+      respond(req.id, { ok: true, files: 1 });
+      await vi.waitFor(() => expect(fake(client.conn).last()).toMatchObject({ id: 'u', ok: true }));
+      // Daemon commands' calls get them too.
+      router.handleClientRequest(client, { t: 'req', id: 'b', method: 'script.exec', params: { name: 'x' } });
+      await vi.waitFor(() => expect(forwarded()).toHaveLength(2));
+      expect((forwarded()[1] as { files?: unknown[] }).files).toHaveLength(1);
+      // A missing file fails before the browser is involved.
+      router.handleClientRequest(client, {
+        t: 'req',
+        id: 'm',
+        method: 'el.upload',
+        params: { locator: '#f', files: [join(dir, 'missing.txt')] },
+      });
+      await vi.waitFor(() =>
+        expect(fake(client.conn).last()).toMatchObject({
+          id: 'm',
+          ok: false,
+          error: { code: 'E_INVALID_PARAMS', message: expect.stringMatching(/missing\.txt does not exist/) },
+        }),
+      );
+      expect(forwarded()).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('fails all pending work on shutdown', async () => {

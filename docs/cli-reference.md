@@ -531,9 +531,9 @@ Creates the tab inside an agent group (auto-creating a group if none exists and 
 | `--url` | string |  | Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like `example.com` gets https:// prepended. Default about:blank. |
 | `--active` | boolean | `false` | Focus the tab in the browser UI (default false). |
 | `--group-id` | integer |  | Agent group to open the tab in (default: most recently used group). |
-| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
+| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). Heavy pages may never fire `load` or go idle: when the DOM is ready by the timeout, the command succeeds with a `warning` instead of E_TIMEOUT. |
 
-**Result:** `{id, title, url, active, status, groupId, windowId, pinned, muted, current}`
+**Result:** `{id, title, url, active, status, groupId, windowId, pinned, muted, current, warning?}`
 
 ```sh
 tabctl open https://example.com
@@ -632,10 +632,10 @@ Refs from a previous `map` become invalid after navigation; run `map` again. Fai
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--url` | string | **required** | Absolute URL: http, https, data, or about:blank (extension pages, browser-internal pages, file: and javascript: URLs fail with E_PERMISSION). A bare host like `example.com` gets https:// prepended. |
-| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
+| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). Heavy pages may never fire `load` or go idle: when the DOM is ready by the timeout, the command succeeds with a `warning` instead of E_TIMEOUT. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?, warning?}`
 
 ```sh
 tabctl goto https://example.com
@@ -658,10 +658,10 @@ Like the browser back button. Returns the new URL; a no-op without a history ent
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
+| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). Heavy pages may never fire `load` or go idle: when the DOM is ready by the timeout, the command succeeds with a `warning` instead of E_TIMEOUT. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?, warning?}`
 
 ```sh
 tabctl back
@@ -683,10 +683,10 @@ Like the browser forward button. A no-op without a history entry, then `navigate
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
+| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). Heavy pages may never fire `load` or go idle: when the DOM is ready by the timeout, the command succeeds with a `warning` instead of E_TIMEOUT. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?, warning?}`
 
 ```sh
 tabctl forward
@@ -709,10 +709,10 @@ hard=true bypasses the cache. Refs become invalid.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--hard` | boolean | `false` | Bypass the cache (default false). |
-| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). |
+| `--wait` | `none`, `domcontentloaded`, `load`, `networkidle` | `"load"` | When to return: `none` (immediately), `domcontentloaded`, `load` (default), or `networkidle` (no requests for 500 ms). Heavy pages may never fire `load` or go idle: when the DOM is ready by the timeout, the command succeeds with a `warning` instead of E_TIMEOUT. |
 | `--tab` | integer |  | Tab id (from `tab list`). Defaults to the current tab of the agent group (the last tab acted on, or set with `tab select`). |
 
-**Result:** `{tabId, url, title, status, navigated, httpStatus?}`
+**Result:** `{tabId, url, title, status, navigated, httpStatus?, warning?}`
 
 ```sh
 tabctl reload
@@ -1472,9 +1472,9 @@ Set files on an <input type=file>.
 tabctl el upload <locator> <files...> [flags]
 ```
 
-method `el.upload` · runs in extension · aliases: `tabctl upload` · tab-scoped · requires: debugger
+method `el.upload` · runs in extension · aliases: `tabctl upload` · tab-scoped
 
-Paths must exist on the machine where the browser runs (same machine as the daemon in typical setups). Requires the debugger (Chromium).
+Paths must exist on the machine where the daemon and the browser run. Uses the debugger when it is available (Chromium); otherwise (Firefox, or the debugger off or blocked) the daemon reads the files and the page script sets them on the input, up to 32 MiB in total. Selects the files as the file picker would; submit the form separately.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

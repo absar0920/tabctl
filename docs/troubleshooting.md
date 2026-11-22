@@ -117,7 +117,13 @@ before the action that opens it. Without the debugger (Firefox), dialogs cannot 
 that hangs until `E_TIMEOUT` with a hint about an unseen dialog needs a policy set beforehand.
 
 **`E_TIMEOUT` on `goto` / `wait idle`.** Some pages never go network-idle (long polling, analytics
-beacons). Use `--wait load` (the default) or `--wait domcontentloaded` instead of `networkidle`.
+beacons), and heavy apps may never fire `load`. Use `--wait load` (the default) or `--wait
+domcontentloaded` instead of `networkidle`. When the page's DOM is ready by the timeout, `goto`/`open`
+return anyway with a `warning`; then `tabctl wait <locator>` for what you need.
+
+**`E_NAVIGATION` "showing error page".** The browser shows its own error page instead of the site (the
+site refused the request, e.g. HTTP 403 or 429 with no body, or the load failed). Look at `httpStatus`
+in the `goto` result; wait or use another page.
 
 **A page shows an error but `goto` succeeded.** HTTP errors are pages too. Check `httpStatus` in the
 result.
@@ -129,6 +135,12 @@ result.
 **`E_PERMISSION` … "another debugger is attached".** DevTools (or another extension) is attached to
 the tab. Close DevTools for that tab.
 
+**`E_PERMISSION` … "chrome-extension:// URL of different extension".** The page contains a frame of
+another extension (a password manager's inline menu, a wallet, Brave's built-in ones), and Chromium
+refuses the debugger on such a page. tabctl switches that tab to page scripts (for 60 s, or until it
+loads a new page), so clicks, typing, `eval` and `upload` keep working. Debugger-only commands (PDF,
+emulation, accessibility tree) fail there; disable the other extension on that site to use them.
+
 **The "started debugging this browser" bar.** That is Chromium showing that the debugger is in use.
 Set **Debugger usage** to `never` to avoid it. Debugger-only commands then fail with
 `E_UNSUPPORTED`.
@@ -139,7 +151,7 @@ Set **Debugger usage** to `never` to avoid it. Debugger-only commands then fail 
 ## Firefox specifics
 
 Firefox has no debugger API for extensions, so some commands fail with `E_UNSUPPORTED` there (PDF,
-MHTML, full-page screenshots, emulation, accessibility tree, HAR, uploads, closing an open dialog),
+MHTML, full-page screenshots, emulation, accessibility tree, HAR, closing an open dialog),
 `js eval --world isolated` is refused, and dialogs need a policy set beforehand.
 [firefox.md](firefox.md) has the full list and the alternatives.
 

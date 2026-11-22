@@ -15,6 +15,8 @@
  * Handlers throw {@link TabctlError}s (or let browser errors propagate; they are mapped to codes).
  */
 
+import type { UploadFile } from '@tabctl/protocol';
+
 export interface HandlerContext {
   readonly method: string;
   readonly requestId: string;
@@ -25,6 +27,8 @@ export interface HandlerContext {
   readonly tabId: number;
   /** Named agent group of the request (`--group`, `TABCTL_GROUP`), if any. */
   readonly group: string | undefined;
+  /** `el.upload`: the file contents the daemon read (absent when too large; see `MAX_UPLOAD_BYTES`). */
+  readonly files?: readonly UploadFile[];
   /** Absolute time (ms epoch) by which the response must be sent; waits should finish before it. */
   readonly deadline: number;
   /** Milliseconds left until {@link deadline} (minus a small safety margin), never negative. */

@@ -5,7 +5,26 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **File upload without the debugger.** `tabctl upload` works in Firefox (and with the debugger off):
+  the daemon reads the files (up to 32 MiB together) and the page sets them on the input, firing
+  `input` and `change`. Missing or relative paths fail with `E_INVALID_PARAMS` before the browser is
+  involved. The request frame has a new optional `files` field (daemon → extension).
+- In Firefox, `eval` of a plain property path (`ytInitialData.contents`, `document.title`) works on
+  pages whose CSP forbids eval.
+
+### Fixed
+
+- Brave/Chrome: a page with a frame of another extension (password manager, wallet) made commands fail
+  at random with `E_PERMISSION` "Cannot access a chrome-extension:// URL of different extension". tabctl
+  now falls back to page scripts for that tab, and debugger-only commands explain the cause.
+- A navigation whose page never fires `load` (heavy apps) returns with a `warning` once the DOM is ready,
+  instead of `E_TIMEOUT`. The timeout hint suggests `--wait domcontentloaded`.
+- "Frame with ID 0 is showing error page" is `E_NAVIGATION` with a hint (the site refused the request or
+  failed to load), not `E_INTERNAL`.
+- Firefox: numeric navigation errors are named (`NS_ERROR_UNKNOWN_HOST`, ...), and NS_ERROR_ABORT from a
+  redirect no longer fails the navigation. "Illegal URL" (e.g. `data:` URLs) is `E_PERMISSION` with a hint.
 
 ## [0.1.1] - 2026-11-21
 

@@ -202,7 +202,7 @@ export const elementCommands = [
     method: 'el.upload',
     summary: 'Set files on an <input type=file>.',
     description:
-      'Paths must exist on the machine where the browser runs (same machine as the daemon in typical setups). Requires the debugger (Chromium).',
+      'Paths must exist on the machine where the daemon and the browser run. Uses the debugger when it is available (Chromium); otherwise (Firefox, or the debugger off or blocked) the daemon reads the files and the page script sets them on the input, up to 32 MiB in total. Selects the files as the file picker would; submit the form separately.',
     params: {
       locator: LOCATOR,
       files: {
@@ -217,7 +217,6 @@ export const elementCommands = [
     result: '{ok: true, locator, ref, count, files: number, driver, warning?}',
     cli: { aliases: [['upload']], positionals: ['locator', 'files'] },
     examples: ['tabctl upload "css=input[type=file]" /home/me/report.pdf'],
-    requires: ['debugger'],
   }),
   defineCommand({
     method: 'el.drag',
